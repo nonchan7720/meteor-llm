@@ -18,6 +18,7 @@ func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream
 	if c.bridge != nil {
 		t.stream = c.bridge.stream(c.req.Body, model, c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
+		t.sniff = c.in.CallType == hook.CallTypeAnthropicMessages
 		if m, ok := t.stream.(answeredModeler); ok {
 			// the call is priced by the model the stream names so far
 			t.answered = func() { c.answeredModel = m.AnsweredModel() }
@@ -36,6 +37,10 @@ type streamTranslation struct {
 	passErr error
 	// answered, if set, keeps the model the provider's stream named for the call
 	answered func()
+	// sniff is set when providerModel is kept: the model the provider's chunks named last, which
+	// the log of a translated Messages stream names (see loggedModel)
+	sniff         bool
+	providerModel string
 }
 
 func (t *streamTranslation) emit(name string, data []byte) {
@@ -54,6 +59,11 @@ func (t *streamTranslation) emit(name string, data []byte) {
 func (t *streamTranslation) event(ev sse.Event) error {
 	if t.stream == nil {
 		return t.pass(ev)
+	}
+	if t.sniff {
+		if m := eventModel(ev.Data); m != "" {
+			t.providerModel = m
+		}
 	}
 	err := t.stream.Event(ev.Name, []byte(ev.Data), t.emit)
 	if t.answered != nil {
@@ -88,6 +98,17 @@ func (t *streamTranslation) fail(status int, message string) {
 	}
 }
 
+// eventModel is the model a chunk of a provider's Chat Completions stream names.
+func eventModel(data string) string {
+	var ev struct {
+		Model string `json:"model"`
+	}
+	if json.Unmarshal([]byte(data), &ev) != nil {
+		return ""
+	}
+	return ev.Model
+}
+
 // chatCompletion is the chat response the translation assembled, if it is a bridge to Chat
 // Completions that keeps it (nil otherwise).
 func (t *streamTranslation) chatCompletion() map[string]any {
@@ -102,6 +123,9 @@ type chatCompleter interface{ ChatCompletion() map[string]any }
 
 // answeredModeler is a translation that keeps the model the provider's stream named.
 type answeredModeler interface{ AnsweredModel() string }
+
+// loggedModeler is a translation whose log may name another model than its last event.
+type loggedModeler interface{ LoggedModel() string }
 
 // failureReporter is a translation that keeps the error it failed the client's stream with.
 type failureReporter interface{ Failure() error }

@@ -21,14 +21,15 @@ func partTextField(part map[string]any) string {
 	return "text"
 }
 
-// responsesRequestSlots: `instructions`, then `input` (a string, or each item's string content, the
-// texts of its content parts, and the text of a tool output).
+// responsesRequestSlots: `instructions` and `system` (see passedSystemSlots), then `input` (a string, or each
+// item's string content, the texts of its content parts, and the text of a tool output).
 func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 	var slots []Slot
 	var images []string
 	if s, ok := fieldSlot(body, "instructions"); ok && s.Text != "" {
 		slots = append(slots, s)
 	}
+	slots = append(slots, passedSystemSlots(body)...)
 	if s, ok := fieldSlot(body, "input"); ok {
 		return append(slots, s), nil
 	}
@@ -58,6 +59,27 @@ func responsesRequestSlots(body map[string]any) ([]Slot, []string) {
 		images = append(images, partImages(asList(item["content"]))...)
 	}
 	return slots, images
+}
+
+// passedSystemSlots are the texts of a `system` in a request of an API without that field, a string or a list
+// of blocks: a translated call passes it on, and Anthropic reads it as its system prompt. LiteLLM's guardrails
+// do not read it.
+func passedSystemSlots(body map[string]any) []Slot {
+	if s, ok := fieldSlot(body, "system"); ok {
+		if s.Text == "" {
+			return nil
+		}
+		return []Slot{s}
+	}
+	var slots []Slot
+	for _, b := range asList(body["system"]) {
+		if block, ok := asMap(b); ok {
+			if s, ok := fieldSlot(block, "text"); ok {
+				slots = append(slots, s)
+			}
+		}
+	}
+	return slots
 }
 
 // partImages are the image URLs of the input_image parts among parts.

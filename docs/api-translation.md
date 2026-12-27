@@ -47,6 +47,13 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 
 `drop_params` を有効にしても、続きを要求する `thread`（`type: continue`）は会話が失われるので 404、Messages → OpenAI の `stop_sequences` は外すと応答が変わる（LiteLLM は Chat Completions に回して効かせる）ので 400 のままです。
 
+## `extra_body`
+
+Responses API の `extra_body` の項目は、LiteLLM と同じく、上流へのリクエストに最後に重ねます。ただし次の項目は重ねません。
+
+- OpenAI・Azure OpenAI: `model` と `stream`（書いても無視します）。キーが使えるモデルかどうかは、リクエストの `model` だけで確かめているためです。LiteLLM はそのまま送ります。
+- Anthropic: `model`・`messages`・`system`・`tools`・`stream`。LiteLLM と同じく 400 にします。リクエストの上限を超える `max_tokens` と、オブジェクトでない `extra_body` も 400 です。`drop_params` を有効にすると、これらの項目を外し、`max_tokens` はリクエストの上限まで下げて送ります（オブジェクトでない `extra_body` は 400 のままです）。
+
 ## レスポンス ID
 
 レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`/v1/responses/{id}` は元のデプロイメントへ届きます。`previous_response_id` は、元のデプロイメントが要求されたモデルグループにあればそこへ送り、なければ要求されたグループのデプロイメントへ送ります。LiteLLM では `router_settings.optional_pre_call_checks` に `responses_api_deployment_check` を書いたときの動きで、meteor-llm は常にこうします（LiteLLM の既定はグループ内でランダムに選ぶため、前のレスポンスを持たないデプロイメントに当たることがあります）。
