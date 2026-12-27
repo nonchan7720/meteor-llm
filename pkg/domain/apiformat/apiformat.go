@@ -16,16 +16,38 @@ type Slot struct {
 // RequestSlots returns the texts of a request body in a fixed order, and the images it carries. Call
 // types without a request body to check return nothing.
 func RequestSlots(callType hook.CallType, body map[string]any) ([]Slot, []string) {
+	var slots []Slot
+	var images []string
 	switch callType {
 	case hook.CallTypeResponses:
-		return responsesRequestSlots(body)
+		slots, images = responsesRequestSlots(body)
 	case hook.CallTypeAnthropicMessages:
-		return anthropicRequestSlots(body)
+		slots, images = anthropicRequestSlots(body)
 	case hook.CallTypeCompletion:
-		return chatRequestSlots(body)
+		slots, images = chatRequestSlots(body)
 	default:
 		return nil, nil
 	}
+	return append(compactionSlots(body), slots...), images
+}
+
+// compactionSlots are the instructions of the compaction edits of a request's context_management (Anthropic's
+// edits, or OpenAI's list, whose entries a translated call passes on whole): a prompt Claude follows when it
+// sums the conversation up. LiteLLM's guardrails do not read it.
+func compactionSlots(body map[string]any) []Slot {
+	edits := asList(body["context_management"])
+	if cm, ok := asMap(body["context_management"]); ok {
+		edits = asList(cm["edits"])
+	}
+	var slots []Slot
+	for _, e := range edits {
+		if edit, ok := asMap(e); ok {
+			if s, ok := fieldSlot(edit, "instructions"); ok && s.Text != "" {
+				slots = append(slots, s)
+			}
+		}
+	}
+	return slots
 }
 
 // RequestAttachments names the content of a request that is neither text nor an image given inline

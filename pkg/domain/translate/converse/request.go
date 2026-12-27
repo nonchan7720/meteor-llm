@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicmsg"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -518,6 +519,25 @@ func (r *request) topK(inference map[string]any) (map[string]any, error) {
 	return nil, nil
 }
 
+// compactBeta is the beta the compaction edits of a context_management need.
+const compactBeta = "compact-2026-01-12"
+
+// compactEditsOnly is _filter_context_management_for_bedrock_converse: the context_management of additional
+// keeps its compaction edits alone, all that Bedrock takes, or is left out. It is whether any is left.
+func (*request) compactEditsOnly(additional map[string]any) bool {
+	cm, _ := jsonvalue.Object(additional["context_management"])
+	edits, _ := jsonvalue.Array(cm["edits"])
+	edits = slices.DeleteFunc(slices.Clone(edits), func(e any) bool { return jsonvalue.Map(e)["type"] != anthropicmsg.CompactEdit })
+	if len(edits) == 0 {
+		delete(additional, "context_management")
+		return false
+	}
+	cm = maps.Clone(cm)
+	cm["edits"] = edits
+	additional["context_management"] = cm
+	return true
+}
+
 // tools is _process_tools_and_beta: the toolConfig tools, and anthropic_beta on Claude.
 func (r *request) tools(tools []any, additional map[string]any) ([]any, error) {
 	model := r.model
@@ -558,7 +578,9 @@ func (r *request) tools(tools []any, additional map[string]any) ([]any, error) {
 				betas = append(betas, "effort-2025-11-24")
 			}
 		}
-		delete(additional, "context_management")
+		if r.compactEditsOnly(additional) && !slices.Contains(betas, any(compactBeta)) {
+			betas = append(betas, compactBeta)
+		}
 		if len(betas) > 0 {
 			additional["anthropic_beta"] = betas
 		}

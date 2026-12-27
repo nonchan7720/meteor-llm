@@ -198,10 +198,10 @@ func (m *mapper) apply(param string, value any) error {
 			out["output_config"] = mapped
 		}
 	case "context_management":
-		// Not ported (see the package documentation): the value is kept as given, as LiteLLM does
-		// for the Anthropic-native dict shape; transform_request drops it.
-		if _, ok := value.(map[string]any); ok {
-			out["context_management"] = value
+		if cm, ok := jsonvalue.Object(value); ok {
+			out["context_management"] = cm
+		} else if cm := anthropicmsg.ContextManagement(value); cm != nil {
+			out["context_management"] = cm
 		}
 	case "requestMetadata":
 		if md, ok := jsonvalue.Object(value); ok {

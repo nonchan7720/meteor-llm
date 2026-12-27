@@ -43,8 +43,8 @@
 //     guardContent: Request refuses it with a 400 (guarded_text parts are translated). Guardrails
 //     belong to the gateway.
 //   - Computer-use and other Anthropic hosted tools on Bedrock (hosted MCP tools are dropped).
-//   - context_management (dropped), cache_control_injection_points, and capping the number of
-//     cache points at MAX_CACHE_CONTROL_BLOCKS.
+//   - cache_control_injection_points, and capping the number of cache points at
+//     MAX_CACHE_CONTROL_BLOCKS.
 //   - Inlining "$ref" in tool schemas: a tool schema with "$ref" is a 400. Unreferenced "$defs" are
 //     dropped as LiteLLM does. (Output schemas need no inlining: one whose refs all resolve to root
 //     definitions without a cycle goes native as is, like LiteLLM's.)

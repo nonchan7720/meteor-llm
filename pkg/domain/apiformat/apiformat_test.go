@@ -89,6 +89,27 @@ func TestResponsesRequestStringInput(t *testing.T) {
 	}
 }
 
+// The instructions of a compaction edit are a prompt: every API's guardrails read and mask them.
+func TestCompactionInstructions(t *testing.T) {
+	t.Parallel()
+	for _, cm := range []string{
+		`{"edits": [{"type": "clear_tool_uses_20250919"}, {"type": "compact_20260112", "instructions": "sum up"}]}`,
+		`[{"type": "compaction", "instructions": "sum up"}]`,
+	} {
+		for _, api := range []hook.CallType{hook.CallTypeResponses, hook.CallTypeCompletion, hook.CallTypeAnthropicMessages} {
+			body := decode(t, `{"input": "hi", "messages": [{"role": "user", "content": "hi"}], "context_management": `+cm+`}`)
+			slots, _ := apiformat.RequestSlots(api, body)
+			if got := strings.Join(texts(slots), "|"); got != "sum up|hi" {
+				t.Errorf("%s: texts = %s", api, got)
+			}
+			upper(slots)
+			if sent, _ := json.Marshal(body["context_management"]); !strings.Contains(string(sent), "SUM UP") {
+				t.Errorf("%s: context_management = %s", api, sent)
+			}
+		}
+	}
+}
+
 func TestResponsesResponse(t *testing.T) {
 	t.Parallel()
 	resp := decode(t, `{"id": "resp_1", "output": [

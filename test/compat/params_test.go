@@ -147,6 +147,18 @@ func TestLiteLLMParams(t *testing.T) {
 		// a thinking is mapped to what the model takes
 		responses("responses-to-anthropic/thinking", "claude-native", `"thinking":{"type":"adaptive"},"max_output_tokens":1500`, jsonReply(anthropicText)),
 		responses("responses-to-anthropic/thinking-legacy", "claude-opus", `"thinking":{"type":"enabled","budget_tokens":3000}`, jsonReply(anthropicText)),
+		// a context_management is mapped to Anthropic's edits, of which Bedrock takes the compactions alone
+		responses("responses-to-anthropic/context-management", "claude-native", `"context_management":[{"type":"compaction","compact_threshold":1000}]`,
+			jsonReply(anthropicText)),
+		responses("responses-to-anthropic/context-edits", "claude-native",
+			`"context_management":{"edits":[{"type":"compact_20260112"},{"type":"clear_tool_uses_20250919"}]}`, jsonReply(anthropicText)),
+		responses("responses-converse/nova-context-management", "nova-bedrock", `"context_management":[{"type":"compaction"}]`, jsonReply(converseText)),
+		responses("responses-converse/nova-context-management-dropped", "nova-bedrock", `"drop_params":true,"context_management":[{"type":"compaction"}]`,
+			jsonReply(converseText)),
+		responses("responses-converse/web-search", "claude-bedrock", `"tools":[{"type":"web_search"},`+
+			`{"type":"function","name":"f","parameters":{"type":"object","properties":{}}}]`, jsonReply(converseText)),
+		responses("responses-converse/web-search-alone", "claude-bedrock", `"tools":[{"type":"web_search_preview"}],"tool_choice":"required"`, jsonReply(converseText)),
+		responses("responses-converse/untranslatable-dropped", "nova-bedrock", `"max_tool_calls":3,"drop_params":true`, jsonReply(converseText)),
 		// what the call allows is sent beside what it is mapped to
 		responses("responses-to-anthropic/allowed", "claude-native",
 			`"seed":3,"stop":["x"],"max_tool_calls":3,"service_tier":"auto","allowed_openai_params":["seed","stop","max_tool_calls","service_tier"]`,
@@ -208,6 +220,9 @@ func TestLiteLLMParams(t *testing.T) {
 		chat("chat/openai-null", "gpt-mini-chat", `"temperature":null,"top_p":0.5,"unknown_field":null`, jsonReply(openAIChatText)),
 		chat("chat/openai-metadata", "gpt-mini-chat", clientMetadata, jsonReply(openAIChatText)),
 		chat("chat/converse-owned", "nova-bedrock", ownedParams, jsonReply(converseText)),
+		// the log leaves out what is named as a credential
+		chat("chat/openai-sensitive-names", "gpt-mini-chat", `"prompt_cache_key":"k","response_format":{"type":"json_schema","json_schema":{"name":"x",`+
+			`"schema":`+sensitiveSchema+`}}`, jsonReply(openAIChatText)),
 		chat("chat/converse-allowed", "nova-bedrock", `"seed":3,"stop":["x"],"reasoning_effort":"low","allowed_openai_params":["seed","stop","reasoning_effort"]`,
 			jsonReply(converseText)),
 

@@ -765,8 +765,7 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		}
 		translated, chat, err := c.bridge.request(body, model, opts)
 		switch {
-		case chat == nil:
-		case c.in.CallType == hook.CallTypeCompletion:
+		case c.in.CallType == hook.CallTypeCompletion && err == nil:
 			logged := maps.Clone(c.attempted().Body)
 			for k := range logged {
 				if v, ok := c.continued[k]; ok {
@@ -778,8 +777,11 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			if c.deployment.Provider != llm.ProviderBedrock {
 				delete(logged, "system")
 			}
-			effortlevels.Log(logged, chat)
-			c.logsParams(logged)
+			if chat != nil {
+				effortlevels.Log(logged, chat)
+			}
+			c.logsParams(chatparams.WithoutSensitiveKeys(logged))
+		case chat == nil:
 		default:
 			// the bridges ask the chat call for a stream with its usage; the Responses API's says so too when
 			// the client asks for none

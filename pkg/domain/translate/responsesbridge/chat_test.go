@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
 
@@ -25,7 +26,7 @@ func TestToChatRequestBridgesKwargs(t *testing.T) {
 		"moderation":      nil,
 		"extra_body":      map[string]any{"b": 2},
 	}
-	_, chat, err := responsesbridge.ToChatRequest(body, "bedrock", "amazon.nova-lite-v1:0")
+	_, chat, err := responsesbridge.ToChatRequest(body, "bedrock", "amazon.nova-lite-v1:0", translate.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +42,7 @@ func TestToChatRequestBridgesKwargs(t *testing.T) {
 	}
 
 	// The translation wins over a field of the same name.
-	_, chat, err = responsesbridge.ToChatRequest(map[string]any{"input": "hi", "max_output_tokens": 9, "max_tokens": 7}, "bedrock", "m")
+	_, chat, err = responsesbridge.ToChatRequest(map[string]any{"input": "hi", "max_output_tokens": 9, "max_tokens": 7}, "bedrock", "m", translate.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func TestToChatRequestBridgesKwargs(t *testing.T) {
 
 func TestToChatRequestRefusesUntranslatableFields(t *testing.T) {
 	body := map[string]any{"input": "hi", "partial_images": 2, "max_tool_calls": 3}
-	_, _, err := responsesbridge.ToChatRequest(body, "bedrock", "amazon.nova-lite-v1:0")
+	_, _, err := responsesbridge.ToChatRequest(body, "bedrock", "amazon.nova-lite-v1:0", translate.RequestOptions{})
 	httpErr, ok := errors.AsType[*hook.HTTPError](err)
 	if !ok || httpErr.StatusCode != http.StatusBadRequest {
 		t.Fatalf("err = %v, want a 400", err)

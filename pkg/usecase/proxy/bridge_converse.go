@@ -84,14 +84,25 @@ func (c converseCall) request(upstream string, opts translate.RequestOptions, er
 	return body, c.chat, hook.RefusedAt(hook.RefusedUnsent, err)
 }
 
+// webSearchOptions is the Chat Completions parameter a web search tool of the Responses API becomes.
+const webSearchOptions = "web_search_options"
+
 // newConverseCall is the call of a Responses request.
 func newConverseCall(body map[string]any, upstream string, opts translate.RequestOptions) (converseCall, error) {
-	messages, chat, err := responsesbridge.ToChatRequest(responsesbridge.RoundReasoning(body, opts), "bedrock", converseModel(upstream))
+	messages, chat, err := responsesbridge.ToChatRequest(body, "bedrock", converseModel(upstream), opts)
 	if err != nil {
 		if hook.RefusalOf(err) == hook.RefusedLate {
 			err = hook.RefusedAt(hook.RefusedBeforeProvider, err)
 		}
 		return converseCall{}, err
+	}
+	if !slices.Contains(converse.SupportedParams(converseModel(upstream)), webSearchOptions) {
+		// what the web search tool became goes where the model has no web search, whatever the call allows
+		// (_should_drop_derived_web_search_options); what the client itself sent stays, to be refused
+		delete(chat, webSearchOptions)
+		if own := body[webSearchOptions]; own != nil {
+			chat[webSearchOptions] = own
+		}
 	}
 	return mappedConverseCall(messages, chat, upstream, opts)
 }

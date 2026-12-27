@@ -282,6 +282,4 @@ func TestRbInputsAreNotMutated(t *testing.T) {
 func TestRbExcludedFeatures(t *testing.T) {
 	_, err := ToAnthropicRequest(testDecode(t, `{"input": "Hi", "previous_response_id": "resp_1"}`), testModel, translate.RequestOptions{})
 	testBadRequest(t, err, "previous_response_id")
-	_, err = ToAnthropicRequest(testDecode(t, `{"input": "Hi", "context_management": [{"type": "compaction"}]}`), testModel, translate.RequestOptions{})
-	testBadRequest(t, err, "context_management")
 }
