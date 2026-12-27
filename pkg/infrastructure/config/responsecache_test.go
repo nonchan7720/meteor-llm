@@ -54,6 +54,9 @@ func TestResponseCache(t *testing.T) {
 			ttl:   30 * time.Second},
 		{name: "redis with the process's ttl", settings: "cache: true\n  cache_params: {type: redis, host: r, default_in_memory_ttl: 90}",
 			want: &defaults, redis: &redisstore.Options{Addr: "r:6379"}, inProcess: 90 * time.Second},
+		{name: "redis with redis-py's arguments", settings: "cache: true\n  cache_params: {type: redis, host: r, max_connections: 3, client_name: cn, redis_flush_size: null}",
+			env:  map[string]string{"REDIS_HEALTH_CHECK_INTERVAL": "3"},
+			want: &defaults, redis: &redisstore.Options{Addr: "r:6379", MaxConnections: 3, ClientName: "cn", HealthCheck: 3 * time.Second}},
 		{name: "redis URL from the environment", settings: "cache: true\n  cache_params: {type: redis}",
 			env:  map[string]string{"REDIS_URL": "rediss://u:p@r:1/3", "REDIS_PASSWORD": "dropped"},
 			want: &defaults, redis: &redisstore.Options{URL: "rediss://u:p@r:1/3"}},
@@ -96,7 +99,7 @@ func TestResponseCacheErrors(t *testing.T) {
 	t.Parallel()
 	for _, params := range []string{
 		"{type: s3}", "{type: memcached}", "{type: local, mode: sometimes}", "{type: local, ttl: 0}",
-		"{type: redis, redis_startup_nodes: []}", "{type: redis}",
+		"{type: redis, redis_startup_nodes: []}", "{type: redis}", "{type: redis, host: h, foo: 1}",
 	} {
 		cfg := load(t, "model_list: []\nlitellm_settings: {cache: true, cache_params: "+params+"}\n")
 		if got, err := cfg.ResponseCache(env(nil)); err == nil {

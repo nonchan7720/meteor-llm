@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -227,6 +228,58 @@ func TestRouterSharesRedis(t *testing.T) {
 			t.Errorf("litellm called %s; want the fallback, gpt-backup", sent.Model)
 		}
 	})
+}
+
+// TestRedisConnections compares what the connections of LiteLLM and meteor-llm say of themselves on
+// one Redis (CLIENT LIST): the arguments of redis-py in cache_kwargs and in cache_params.
+func TestRedisConnections(t *testing.T) {
+	inLane(t, &redisLane)
+	rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
+	t.Cleanup(func() { _ = rdb.Close() })
+	seen := map[string]map[string][]string{}
+	for _, p := range []*proxy{litellmRedis, meteorRedis} {
+		seen[p.name] = map[string][]string{}
+		body := `{"model":"gpt-native","input":"connections of ` + p.name + `","routing_strategy":"latency-based-routing","cache":{"use-cache":true}}`
+		if status, _ := call(t, p, body, jsonReply(openAIText)); status != http.StatusOK {
+			t.Fatalf("%s answered %d", p.name, status)
+		}
+		for _, store := range []string{"router", "cache"} {
+			name := store + "-" + p.name
+			deadline := time.Now().Add(5 * time.Second)
+			for seen[p.name][store] == nil && time.Now().Before(deadline) {
+				seen[p.name][store] = connections(rdb.ClientList(context.Background()).Val(), name)
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+	}
+	for _, store := range []string{"router", "cache"} {
+		want, got := seen[litellmRedis.name][store], seen[meteorRedis.name][store]
+		if want == nil || !slices.Equal(want, got) {
+			t.Errorf("%s connections: litellm %q, meteor-llm %q", store, want, got)
+		}
+	}
+}
+
+// connections are the different settings of the connections named name in a CLIENT LIST.
+func connections(list, name string) []string {
+	var out []string
+	for line := range strings.Lines(list) {
+		fields := map[string]string{}
+		for f := range strings.FieldsSeq(line) {
+			k, v, _ := strings.Cut(f, "=")
+			fields[k] = v
+		}
+		if fields["name"] != name {
+			continue
+		}
+		s := "lib-name=" + fields["lib-name"] + " resp=" + fields["resp"] + " db=" + fields["db"] + " user=" + fields["user"]
+		if strings.HasPrefix(name, "router-") {
+			s += " lib-ver=" + fields["lib-ver"] // the cache's is the library's own
+		}
+		out = append(out, s)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // call sends a Responses request to p with the upstream's replies and returns the status and what

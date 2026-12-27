@@ -3,6 +3,7 @@ package redisstore_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -190,5 +191,16 @@ func TestIncrMany(t *testing.T) {
 	}
 	if v, _ := m.Get("ns:b:openai/m:tpm:05-46"); v != "12.5" {
 		t.Errorf("stored %q", v)
+	}
+}
+
+// The error of a URL that cannot be read, which the proxy logs, does not quote its password.
+func TestURLErrorHidesPassword(t *testing.T) {
+	t.Parallel()
+	for _, url := range []string{"redis://u:hunter2@h:port/0", "redis://:hunter2%zz@h:1/0", "http://u:hunter2@h:1"} {
+		_, err := redisstore.New(redisstore.Options{URL: url})
+		if err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%v", err)
+		}
 	}
 }

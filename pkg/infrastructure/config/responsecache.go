@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"net"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
@@ -34,8 +32,21 @@ var cacheTypes = map[string]bool{
 	"qdrant-semantic": false, "s3": false, "gcs": false, "azure-blob": false, "disk": false,
 }
 
-// cacheRedisKeys are the cache_params that connect to Redis.
-var cacheRedisKeys = []string{"host", "port", "password", "url", "username", "db", "ssl", "socket_timeout"}
+// cacheOwnKeys are the cache_params LiteLLM's Cache takes itself, for other types of cache or for
+// more than the connection. It hands every other one to the Redis of a redis cache.
+var cacheOwnKeys = []string{
+	"type", "mode", "namespace", "ttl", "default_in_memory_ttl", "default_in_redis_ttl", "default_redis_ttl",
+	"similarity_threshold", "supported_call_types", "azure_account_url", "azure_blob_container",
+	"s3_bucket_name", "s3_region_name", "s3_api_version", "s3_use_ssl", "s3_verify", "s3_endpoint_url",
+	"s3_aws_access_key_id", "s3_aws_secret_access_key", "s3_aws_session_token", "s3_config", "s3_path",
+	"gcs_bucket_name", "gcs_path_service_account", "gcs_path", "redis_semantic_cache_embedding_model",
+	"redis_semantic_cache_index_name", "valkey_semantic_cache_embedding_model",
+	"valkey_semantic_cache_index_name", "redis_flush_size", "redis_startup_nodes", "disk_cache_dir",
+	"qdrant_api_base", "qdrant_api_key", "qdrant_collection_name", "qdrant_quantization_config",
+	"qdrant_semantic_cache_embedding_model", "qdrant_semantic_cache_vector_size",
+	"semantic_cache_embedding_max_input_tokens", "semantic_cache_embedding_timeout", "semantic_cache_scope",
+	"max_messages", "excluded_call_types",
+}
 
 // ResponseCache is the response cache the config turns on, as LiteLLM's load_config and Cache read
 // it, or nil without one. With no cache_params at all the entries are kept in the Redis REDIS_HOST,
@@ -116,7 +127,7 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 		case "redis_startup_nodes":
 			fail(fmt.Errorf("%s: a Redis cluster is not supported", name))
 		default:
-			if !slices.Contains(cacheRedisKeys, k) {
+			if slices.Contains(cacheOwnKeys, k) {
 				rc.Warnings = append(rc.Warnings, name+" is not supported: left out")
 			}
 		}
@@ -144,12 +155,12 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 		}
 	}
 	if typ == "redis" {
-		o, err := cacheRedis(params, env)
+		o, warnings, err := cacheRedis(params, env)
 		fail(err)
-		rc.Redis = o
+		rc.Redis, rc.Warnings = o, append(rc.Warnings, warnings...)
 	} else {
-		for _, k := range cacheRedisKeys {
-			if _, ok := params[k]; ok {
+		for _, k := range slices.Sorted(maps.Keys(params)) {
+			if !slices.Contains(cacheOwnKeys, k) {
 				rc.Warnings = append(rc.Warnings, "litellm_settings.cache_params."+k+" is for a Redis cache: left out")
 			}
 		}
@@ -160,84 +171,26 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 	return rc, nil
 }
 
-// cacheRedis is the Redis of a cache's params, with the REDIS_* variables under them as redis-py
-// is given them (_redis.py): the variables fill in what the params leave out, and REDIS_URL names
-// the Redis only when the params name no host.
-func cacheRedis(params map[string]any, env func(string) (string, bool)) (*redisstore.Options, error) {
+// cacheRedis is the Redis of a cache's params, which LiteLLM connects to as to the router's.
+func cacheRedis(params map[string]any, env func(string) (string, bool)) (*redisstore.Options, []string, error) {
 	if err := clusterEnv(env); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	o := &redisstore.Options{}
-	if err := redisEnv(o, env); err != nil {
-		return nil, err
-	}
-	var errs []error
-	text := func(k string) string {
-		v, ok := params[k]
-		if !ok || v == nil {
-			return ""
+	settings := maps.Clone(params)
+	maps.DeleteFunc(settings, func(k string, _ any) bool { return slices.Contains(cacheOwnKeys, k) })
+	o, warnings, err := newRedisArgs(settings, env, func(arg string) string {
+		if _, ok := params[arg]; ok {
+			return "litellm_settings.cache_params." + arg
 		}
-		if n, ok := redisNumber(v); ok && k == "port" {
-			return strconv.Itoa(int(n))
-		}
-		s, err := redisText("litellm_settings.cache_params."+k, v)
-		errs = append(errs, err)
-		return s
-	}
-	host, url := text("host"), text("url")
-	if v := text("username"); v != "" {
-		o.Username = v
-	}
-	if v := text("password"); v != "" {
-		o.Password = v
-	}
-	if v, ok := params["db"]; ok && v != nil {
-		n, err := redisInt("litellm_settings.cache_params.db", v)
-		errs = append(errs, err)
-		o.DB = n
-	}
-	if v, ok := params["ssl"]; ok {
-		o.TLS = redisBool(v)
-	}
-	if v, ok := params["socket_timeout"]; ok && v != nil {
-		f, ok := redisNumber(v)
-		if !ok {
-			errs = append(errs, fmt.Errorf("litellm_settings.cache_params.socket_timeout %v is not a number", v))
-		}
-		o.Timeout = time.Duration(f * float64(time.Second))
+		return redisEnvName(arg)
+	}).options()
+	if err != nil {
+		return nil, nil, err
 	}
 	if ns, ok := params["namespace"].(string); ok {
 		o.Namespace = ns
 	}
-	switch {
-	case url != "":
-		o.URL = url
-	case host != "":
-		port := text("port")
-		if port == "" {
-			port = defaultRedisPort
-		}
-		o.Addr = net.JoinHostPort(host, port)
-	default:
-		if v, ok := env("REDIS_URL"); ok {
-			o.URL = v
-			break
-		}
-		h, ok := env("REDIS_HOST")
-		if !ok {
-			return nil, errors.New("litellm_settings.cache: a Redis cache with no host, url, REDIS_HOST or REDIS_URL")
-		}
-		port, ok := env("REDIS_PORT")
-		if !ok {
-			port = defaultRedisPort
-		}
-		o.Addr = net.JoinHostPort(h, port)
-	}
-	if o.URL != "" {
-		// a URL names its password and db, and TLS by its scheme
-		o.Password, o.DB, o.TLS = "", 0, false
-	}
-	return o, errors.Join(errs...)
+	return &o, warnings, nil
 }
 
 // cacheSeconds is a number of seconds that must be positive.

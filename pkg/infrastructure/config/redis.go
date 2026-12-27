@@ -4,11 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net"
-	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redisstore"
 )
@@ -23,7 +20,7 @@ type Redis struct {
 	// coordination Redis LiteLLM would take instead): the proxy warns and keeps its state in the
 	// process, as LiteLLM never fails to start for an inferred Redis.
 	Unusable error
-	// Warnings are the settings left out (cache_kwargs meteor-llm has no equivalent of).
+	// Warnings are the settings left out, and those that make every call to the Redis fail.
 	Warnings []string
 }
 
@@ -53,29 +50,18 @@ func (c *Config) Redis(env func(string) (string, bool)) (*Redis, error) {
 	if err := clusterEnv(env); err != nil {
 		return &Redis{Inferred: true, Unusable: err}, nil
 	}
-	url, hasURL := env("REDIS_URL")
-	host, hasHost := env("REDIS_HOST")
+	_, hasURL := env("REDIS_URL")
+	_, hasHost := env("REDIS_HOST")
 	if !hasHost && !hasURL {
 		return nil, nil
 	}
 	r := &Redis{Inferred: true}
-	o := &r.Options
-	if err := redisEnv(o, env); err != nil {
-		r.Unusable = err
-		return r, nil
-	}
-	if hasURL {
-		// redis-py takes a URL over a host, and the URL's password and db over the others
-		o.URL, o.Password, o.DB, o.TLS = url, "", 0, false
-		return r, nil
-	}
-	port, ok := env("REDIS_PORT")
-	if !ok {
-		port = defaultRedisPort
-	}
-	o.Addr = net.JoinHostPort(host, port)
+	r.Options, r.Warnings, r.Unusable = newRedisArgs(nil, env, redisEnvName).options()
 	return r, nil
 }
+
+// redisEnvName is the variable an argument of the Redis the environment names is read from.
+func redisEnvName(arg string) string { return "REDIS_" + strings.ToUpper(arg) }
 
 // coordinationRedis is why the REDIS_* variables are not LiteLLM's coordination Redis: a
 // general_settings.coordination_redis, which LiteLLM takes first and meteor-llm does not read.
@@ -101,58 +87,39 @@ func explicitRedis(rs RouterSettings, env func(string) (string, bool)) (*Redis, 
 	if err := clusterEnv(env); err != nil {
 		return nil, err
 	}
-	r := &Redis{}
-	o := &r.Options
-	if err := redisEnv(o, env); err != nil {
-		return nil, err
-	}
+	settings := map[string]any{}
 	if rs.RedisURL != "" {
-		o.URL = rs.RedisURL
-	} else {
-		port, err := redisInt("router_settings.redis_port", rs.RedisPort)
-		if err != nil {
-			return nil, err
-		}
-		o.Addr = net.JoinHostPort(rs.RedisHost, strconv.Itoa(port))
-		if rs.RedisPassword != "" {
-			o.Password = rs.RedisPassword
-		}
-		if rs.RedisDB != nil {
-			if o.DB, err = redisInt("router_settings.redis_db", rs.RedisDB); err != nil {
-				return nil, err
-			}
-		}
+		settings["url"] = rs.RedisURL
 	}
-	if err := cacheKwargs(r, rs.CacheKwargs); err != nil {
+	if rs.RedisHost != "" {
+		settings["host"] = rs.RedisHost
+	}
+	// the router hands these two over as text (redis_cache_for)
+	if rs.RedisPort != nil {
+		settings["port"] = fmt.Sprint(rs.RedisPort)
+	}
+	if rs.RedisDB != nil {
+		settings["db"] = fmt.Sprint(rs.RedisDB)
+	}
+	if rs.RedisPassword != "" {
+		settings["password"] = rs.RedisPassword
+	}
+	maps.Copy(settings, rs.CacheKwargs)
+	r := &Redis{}
+	var err error
+	r.Options, r.Warnings, err = newRedisArgs(settings, env, func(arg string) string {
+		if _, ok := rs.CacheKwargs[arg]; ok {
+			return "router_settings.cache_kwargs." + arg
+		}
+		if _, ok := settings[arg]; ok {
+			return "router_settings.redis_" + arg
+		}
+		return redisEnvName(arg)
+	}).options()
+	if err != nil {
 		return nil, err
-	}
-	if o.URL != "" {
-		// a URL names its password and db (LiteLLM drops the others next to it), and TLS by its scheme
-		o.Password, o.DB, o.TLS = "", 0, false
 	}
 	return r, nil
-}
-
-// redisEnv sets what the REDIS_* variables name, as LiteLLM layers them under its settings
-// (REDIS_SOCKET_TIMEOUT never reaches RedisCache, which passes its own 5 s).
-func redisEnv(o *redisstore.Options, env func(string) (string, bool)) error {
-	if v, ok := env("REDIS_USERNAME"); ok {
-		o.Username = v
-	}
-	if v, ok := env("REDIS_PASSWORD"); ok {
-		o.Password = v
-	}
-	if v, ok := env("REDIS_DB"); ok {
-		n, err := redisInt("REDIS_DB", v)
-		if err != nil {
-			return err
-		}
-		o.DB = n
-	}
-	if v, ok := env("REDIS_SSL"); ok {
-		o.TLS = redisBool(v)
-	}
-	return nil
 }
 
 // redisBool is LiteLLM's reading of ssl: a string is true for true, 1 and yes, any other value by
@@ -173,43 +140,6 @@ func redisBool(v any) bool {
 		return v != 0
 	}
 	return v != nil
-}
-
-// cacheKwargs sets the RedisCache arguments of router_settings.cache_kwargs meteor-llm connects
-// with. A cluster or Sentinel is an error; any other argument (connection tuning such as
-// max_connections) is left out with a warning.
-func cacheKwargs(r *Redis, kw map[string]any) error {
-	o := &r.Options
-	var errs []error
-	for _, k := range slices.Sorted(maps.Keys(kw)) {
-		v := kw[k]
-		name := "router_settings.cache_kwargs." + k
-		var err error
-		switch k {
-		case "namespace":
-			o.Namespace, err = redisText(name, v)
-		case "username":
-			o.Username, err = redisText(name, v)
-		case "password":
-			o.Password, err = redisText(name, v)
-		case "db":
-			o.DB, err = redisInt(name, v)
-		case "ssl":
-			o.TLS = redisBool(v)
-		case "socket_timeout":
-			f, ok := redisNumber(v)
-			if !ok {
-				err = fmt.Errorf("%s %v is not a number", name, v)
-			}
-			o.Timeout = time.Duration(f * float64(time.Second))
-		case "startup_nodes", "sentinel_nodes", "service_name", "sentinel_password":
-			err = fmt.Errorf("%s: a Redis cluster or Sentinel is not supported", name)
-		default:
-			r.Warnings = append(r.Warnings, name+" is not supported: left out")
-		}
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
 }
 
 func redisText(name string, v any) (string, error) {

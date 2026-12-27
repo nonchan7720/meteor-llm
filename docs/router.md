@@ -61,7 +61,27 @@ router_settings:
 
 ### 接続の設定
 
-`redis_password`・`redis_db`、`cache_kwargs` の `namespace`・`username`・`password`・`db`・`ssl`・`socket_timeout` が使えます。それ以外の `cache_kwargs`（`max_connections` などの接続の調整）は、警告して使いません。`REDIS_PASSWORD`・`REDIS_USERNAME`・`REDIS_DB`・`REDIS_SSL` は、LiteLLM と同じく設定に書いていない分を埋めます。`redis_url` のときは、パスワードと DB は URL のものを使い、TLS は URL のスキーム（`rediss://`）だけで決まります。
+`redis_password`・`redis_db` と、`cache_kwargs` に書いた redis-py（LiteLLM のイメージに入っている 5.3.1）の引数が使えます。値の読み方（数や真偽値を文字列で書いた場合、`null` の場合など）も LiteLLM と同じです。
+
+| `cache_kwargs` | 意味 |
+| --- | --- |
+| `host`・`port`・`url`・`db`・`username`・`password` | 接続先。`redis_host` などより優先 |
+| `namespace` | キーの接頭辞 |
+| `max_connections` | 接続の上限（既定 50、`0` で無制限）。空きがなければ `REDIS_CONNECTION_POOL_TIMEOUT` 秒（既定 5）まで待つ |
+| `socket_timeout`・`socket_connect_timeout` | 読み書きと接続のタイムアウト（秒）。`socket_timeout` の既定は 5、`socket_connect_timeout` の既定は `socket_timeout` と同じ |
+| `socket_keepalive` | TCP keep-alive（既定は無効。間隔は OS の設定） |
+| `health_check_interval` | この秒数より長く使っていない接続では、コマンドの前に `PING` を送り、返事がなければその呼び出しは失敗 |
+| `retry_on_timeout` | タイムアウトのときと、`health_check_interval` の `PING` が失敗したとき、1 回だけすぐにやり直す |
+| `protocol` | RESP のバージョン（`2` か `3`。既定 2） |
+| `client_name`・`lib_name`・`lib_version` | `CLIENT LIST` に出る名前 |
+| `ssl`・`ssl_cert_reqs`・`ssl_check_hostname`・`ssl_ca_certs`・`ssl_ca_data`・`ssl_certfile`・`ssl_keyfile`・`ssl_min_version` | TLS。証明書と、それが接続先のホスト名のものかを確かめる。`ssl_check_hostname: false` ならホスト名を確かめず、`ssl_cert_reqs: none` なら証明書もホスト名も確かめない |
+
+- どの引数も、設定に書いていなければ `REDIS_` と大文字の名前の環境変数（`REDIS_PASSWORD`、`REDIS_MAX_CONNECTIONS` など）が埋めます。`REDIS_SOCKET_TIMEOUT` だけは、`socket_timeout: null` と書いたときに限ります。
+- `redis_url` のときは、パスワードと DB は URL のものを使い、TLS は URL のスキーム（`rediss://`）だけで決まります。`cache_kwargs` の `ssl_*` や知らない引数は使いません（`namespace` は使います）。URL のクエリ（`?ssl_cert_reqs=none&max_connections=3` など）に書いた引数は使い、`cache_kwargs` より優先します。
+- LiteLLM が起動できない設定（知らない引数、負の `max_connections` など）は、起動時のエラーです。
+- LiteLLM が起動はしても Redis の呼び出しがすべて失敗する設定（`protocol: 4`、`unix_socket_path`、`single_connection_client`、`ssl_ca_path` など）は、警告して、同じように呼び出しをすべて失敗させます（状態はプロセスごとになります）。
+- TLS のホスト名は、LiteLLM の Docker イメージ（redis-py 5.3.1）では `ssl_check_hostname: true` と書いたときだけ確かめますが、meteor-llm は既定で確かめます（今の redis-py と同じ）。確かめないと、信頼された認証局の証明書を持つ別のサーバーでも通ってしまうためです。証明書のホスト名が接続先と違う Redis には `ssl_check_hostname: false` と書いてください。
+- 次は対応していません。警告して使いません: クラウドの ID での認証（`gcp_service_account`・`azure_redis_ad_token`・`aws_iam_auth`）、`ssl_ciphers`、UTF-8 以外の `encoding`。
 
 ### 環境変数だけの場合
 
@@ -85,7 +105,7 @@ router_settings:
 
 ### 対応していないもの
 
-- クラスタと Sentinel（`cache_kwargs.startup_nodes`、`REDIS_CLUSTER_NODES` など）。設定に Redis を書いている場合は、起動時にエラーになります。
+- クラスタと Sentinel（`cache_kwargs.startup_nodes`、`REDIS_CLUSTER_NODES` など）。設定に Redis を書いている場合は、起動時にエラーになります。ただし `redis_url` と一緒に書いた `cache_kwargs.sentinel_nodes` は、LiteLLM と同じく URL の Redis につなぎ、警告を出します。
 - `general_settings.coordination_redis`。起動時に警告して読みません。
 - ヘルスチェックの状態。
 
