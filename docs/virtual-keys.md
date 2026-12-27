@@ -40,6 +40,7 @@ curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
 - `vector_store_ids` が文字列の一覧でなければ、既定の設定では master key でも 400 です。
 - 調べるのは、`tools`（`additional_tools` の中も）、`vector_store_ids`、`retrieval_config.vector_store_id`、`extra_body`、`tool_resources`、リクエストの `fallbacks` などが上書きする値です。すべての API の呼び出し（`POST /v1/messages/count_tokens` も）が対象です。LiteLLM は `extra_body` と `fallbacks` の中を調べません。
 - `metadata`、ツールの引数、JSON Schema の中は、プロバイダが読まないので調べません。
+- OpenAI に保存したプロンプトを ID で使うリクエスト（Responses API の `prompt.id`）は調べきれません。プロンプトの中に書いた `file_search` などのツールやファイルは、プロキシからは見えないためです。プロンプトの ID を知っているキーは、その中のベクトルストアを検索できます。
 - master key はすべて使えます。
 - ここではチームを管理しないので、LiteLLM のチームの `object_permission` やアクセスグループにあたるものはありません。`team_id` を持つキーも、キー自身の一覧だけで決まります。
 - `object_permission` のほかの項目（`mcp_servers`、`agents` など）は、対応する機能がないので 400 にします。
