@@ -16,6 +16,8 @@ type Record struct {
 	Provider string `json:"provider"`
 	// Models are the names the call is priced under, first first (see Input).
 	Models []string `json:"models,omitempty"`
+	// BaseModel is the deployment's base model, which prices the call before Models do (see Input).
+	BaseModel string `json:"base_model,omitempty"`
 	// Deployment is the deployment's id, Prices its own prices (litellm_params / model_info), when its
 	// config sets any.
 	Deployment string         `json:"deployment,omitempty"`
@@ -37,7 +39,7 @@ type Record struct {
 // Input is the record to price, with the discounts and margins its cost takes.
 func (r Record) Input(a Adjustments) Input {
 	in := Input{
-		API: r.API, Provider: r.Provider, Models: r.Models, Request: r.Request, Response: r.Response,
+		API: r.API, Provider: r.Provider, Models: r.Models, BaseModel: r.BaseModel, Request: r.Request, Response: r.Response,
 		APIBase: r.APIBase, Region: r.Region, Adjustments: a,
 	}
 	if len(r.Prices) > 0 {

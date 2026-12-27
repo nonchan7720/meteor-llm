@@ -182,3 +182,53 @@ func TestAzureMessagesAPISetting(t *testing.T) {
 		}
 	}
 }
+
+// An azure/ model of Mistral's or Cohere's goes through OpenAI's provider by the name azure/<model>, which the logs
+// give it too: all but the answer of a Messages call. Its failures are OpenAI's, but the Responses API's are Azure's.
+func TestAzureModelThroughOpenAI(t *testing.T) {
+	t.Parallel()
+	const model = "azure/mistral-large-latest"
+	ds := llm.NewDeployments([]llm.Deployment{{
+		ModelName: "mistral", ID: "m", Provider: llm.ProviderOpenAI, UpstreamModel: model, AzureModel: true,
+		APIBase: "https://r.example/v1", APIKey: "k",
+	}})
+	for _, c := range []struct {
+		ct                       hook.CallType
+		body, path, answer       string
+		litellmModel, errorsFrom string
+	}{
+		{hook.CallTypeResponses, `"input":"hi"`, "/responses", azureResponse, model, "azure"},
+		{hook.CallTypeCompletion, `"messages":[{"role":"user","content":"hi"}]`, "/chat/completions",
+			`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"hi"}}]}`,
+			model, "openai"},
+		{hook.CallTypeAnthropicMessages, `"max_tokens":20,"messages":[{"role":"user","content":"hi"}]`, "/responses", azureResponse, "openai/" + model, "openai"},
+	} {
+		t.Run(string(c.ct), func(t *testing.T) {
+			t.Parallel()
+			e := newEnvOf(t, ds)
+			e.gw.reply = reply(200, "application/json", c.answer)
+			if _, err := e.create(t, c.ct, `{"model":"mistral",`+c.body+`}`); err != nil {
+				t.Fatal(err)
+			}
+			if req, body := e.gw.last(t); req.Path != c.path || body["model"] != model {
+				t.Errorf("upstream %s %v", req.Path, body)
+			}
+			e.gw.reply = reply(400, "application/json", `{"error":{"type":"invalid_request_error","message":"bad","param":null,"code":"c"}}`)
+			_, err := e.create(t, c.ct, `{"model":"mistral",`+c.body+`}`)
+			if se, ok := errors.AsType[*hook.ServiceError](err); !ok || se.Service != c.errorsFrom || se.StatusCode != 400 {
+				t.Errorf("error %v, want one of %s", err, c.errorsFrom)
+			}
+			e.flush(t)
+			if len(e.rec.successes) != 1 || len(e.rec.failures) != 1 {
+				t.Fatalf("%d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
+			}
+			ok, failed := e.rec.successes[0].Payload, e.rec.failures[0].Payload
+			if ok.Model != model || ok.CustomLLMProvider != "openai" || string(ok.HiddenParams.LiteLLMModelName) != c.litellmModel {
+				t.Errorf("success: %q %q %q", ok.Model, ok.CustomLLMProvider, ok.HiddenParams.LiteLLMModelName)
+			}
+			if failed.Model != model || failed.CustomLLMProvider != "openai" || string(failed.HiddenParams.LiteLLMModelName) != model {
+				t.Errorf("failure: %q %q %q", failed.Model, failed.CustomLLMProvider, failed.HiddenParams.LiteLLMModelName)
+			}
+		})
+	}
+}

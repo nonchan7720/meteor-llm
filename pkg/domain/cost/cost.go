@@ -26,9 +26,12 @@ type Input struct {
 	API API
 	// Provider is the deployment's provider (openai, anthropic, bedrock).
 	Provider string
-	// Models are the names the call is priced under, first first: the deployment's base model, the
-	// model the provider's response names, the model the deployment sends.
+	// Models are the names the call is priced under, first first: the model the provider's response
+	// names, the model the deployment sends.
 	Models []string
+	// BaseModel is the deployment's base model (base_model), which comes before Models. When its
+	// provider has no price for it, its own provider's row prices the call.
+	BaseModel string
 	// Row is the deployment's own prices, when its config sets them: they price the call instead of
 	// the cost map's.
 	Row *Row
@@ -147,9 +150,12 @@ func (m *Map) Price(in Input) (Priced, bool) {
 	if !ok {
 		return Priced{}, false
 	}
-	row, model := in.Row, firstName(in.Models)
+	models := append([]string{in.BaseModel}, in.Models...)
+	row, model := in.Row, firstName(models)
 	if row == nil {
-		if r, name := m.lookup(in.Provider, in.Region, in.Models); r != nil {
+		if r := m.baseRow(in.Provider, in.Region, in.BaseModel); r != nil {
+			row, model = r, in.BaseModel
+		} else if r, name := m.lookup(in.Provider, in.Region, in.Models); r != nil {
 			row, model = r, name
 		}
 	}

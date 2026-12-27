@@ -134,12 +134,9 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	}
 	api := c.api()
 	d := c.deployment
-	// the model the deployment serves, else the one the provider says answered (a translated
-	// response names the model asked for), else the one it was sent
+	// after the model the deployment serves (its base model), the one the provider says answered (a
+	// translated response names the model asked for), else the one it was sent
 	var models []string
-	if d.BaseModel != "" {
-		models = append(models, d.BaseModel)
-	}
 	switch model, _ := resp["model"].(string); {
 	case c.answeredModel != "":
 		// the model the provider answered with, before the response was given the client's
@@ -164,7 +161,7 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 		resp = withRequestedSpeed(resp, sent["speed"])
 	}
 	r := cost.Record{
-		API: api, Provider: string(d.Provider), Models: models, Request: req, Response: resp, APIBase: c.apiBase(),
+		API: api, Provider: string(d.Provider), Models: models, BaseModel: d.BaseModel, Request: req, Response: resp, APIBase: c.apiBase(),
 	}
 	if len(d.Prices) > 0 {
 		r.Deployment, r.Prices = d.ID, d.Prices
@@ -173,7 +170,7 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	// has no price of its own
 	r.Settled = c.localJev.settled()
 	if d.Provider == llm.ProviderLocalJev {
-		r.Models, r.Deployment, r.Prices = nil, "", nil
+		r.Models, r.BaseModel, r.Deployment, r.Prices = nil, "", "", nil
 	}
 	if d.Provider == llm.ProviderBedrock {
 		r.Region = d.AWS.Region

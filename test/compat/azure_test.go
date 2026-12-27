@@ -206,5 +206,73 @@ func TestAzure(t *testing.T) {
 				`"messages":[{"role":"user","content":"Weather in Tokyo?"}]}`},
 			replies: []reply{jsonReply(azureChatToolCall)},
 		},
+		// a model of Mistral or Cohere goes to api_base as OpenAI's own do, by the name azure/<model>
+		{
+			name:    "responses/azure-mistral",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"azure-mistral","input":"Say hello","instructions":"Be brief","temperature":0.2}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "chat/azure-mistral",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"azure-mistral","temperature":0.2,"top_k":3,"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(openAIChatText)},
+			logs:    1,
+		},
+		{
+			name:    "messages/azure-mistral",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"azure-mistral","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "responses/azure-cohere",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"azure-cohere","input":"Say hello","instructions":"Be brief","temperature":0.2}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "chat/azure-cohere",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"azure-cohere","temperature":0.2,"top_k":3,"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(openAIChatText)},
+			logs:    1,
+		},
+		{
+			name:    "messages/azure-cohere",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"azure-cohere","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			name:    "chat/azure-mistral-stream",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"azure-mistral","stream":true,"messages":[{"role":"user","content":"Say hello"}]}`},
+			replies: []reply{streamReply(openAIChatStream)},
+			logs:    1,
+		},
+		{
+			// refused before it is sent: the map does not have the model reason
+			name: "responses/azure-mistral-reasoning",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"azure-mistral","input":"hi","reasoning":{"effort":"low"}}`},
+			logs: 1,
+		},
+		{
+			// a refusal of the Responses API is Azure's, by the model's name; the others are OpenAI's
+			name:    "responses/azure-mistral-upstream-400",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"azure-mistral","input":"hi"}`},
+			replies: []reply{errorReply(http.StatusBadRequest, azureError400, nil)},
+			logs:    1,
+		},
+		{
+			name:    "chat/azure-mistral-upstream-400",
+			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"azure-mistral","messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, azureChatError400, nil)},
+			logs:    1,
+		},
+		{
+			name:    "messages/azure-mistral-upstream-400",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"azure-mistral","max_tokens":256,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)},
+			logs:    1,
+		},
 	})
 }

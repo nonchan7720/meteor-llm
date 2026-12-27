@@ -84,6 +84,9 @@ type Deployment struct {
 	ID            string
 	Provider      Provider
 	UpstreamModel string
+	// AzureModel is set for an azure/ model that LiteLLM calls through its OpenAI provider (see
+	// cost.Map.AzureThroughOpenAI): its Provider is OpenAI's, and UpstreamModel, which it is sent as, keeps azure/.
+	AzureModel bool
 	// APIBase is the provider's base URL; empty for the provider's default.
 	APIBase string
 	APIKey  string
@@ -196,7 +199,21 @@ type Routing struct {
 }
 
 // Model is the deployment's model as model_list names it, with its provider (litellm_params.model).
-func (d Deployment) Model() string { return string(d.Provider) + "/" + d.UpstreamModel }
+func (d Deployment) Model() string {
+	if d.AzureModel {
+		return d.UpstreamModel
+	}
+	return string(d.Provider) + "/" + d.UpstreamModel
+}
+
+// ErrorProvider is the provider LiteLLM takes a refusal of a call of the type for: Azure for one of the Responses
+// API to an AzureModel, whose exception_type reads the provider from the model's name.
+func (d Deployment) ErrorProvider(ct hook.CallType) Provider {
+	if d.AzureModel && ct == hook.CallTypeResponses {
+		return ProviderAzure
+	}
+	return d.Provider
+}
 
 // ReadTimeout is the timeout of a call to the deployment: of a stream when stream is set.
 func (d Deployment) ReadTimeout(stream bool) time.Duration {
