@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -34,9 +35,7 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 		return nil, err
 	}
 	if err != nil {
-		slog.ErrorContext(ctx, "looking up the owners of what a request names", "err", err)
-		return nil, &hook.HTTPError{StatusCode: http.StatusServiceUnavailable, Class: "HTTPException", Refused: hook.RefusedByHook,
-			Detail: "The proxy could not check who owns what the request names. Try again later."}
+		return nil, unchecked(ctx, err)
 	}
 	if len(v.Others)+len(v.Hidden) > 0 {
 		without := func(input any) any { return s.WithoutContainers(s.WithoutIDs(input, v.Others), v.Hidden) }
@@ -49,6 +48,15 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 			fields["extra_body"] = extra
 		}
 	}
+	var marked []string
+	for _, n := range named.Containers {
+		if v.Unproven[n.ID] && !c.unproven[n.ID] {
+			marked = append(marked, n.ID)
+		}
+	}
+	if err := s.MarkNamed(ctx, marked); err != nil {
+		return nil, unchecked(ctx, err)
+	}
 	for id := range v.Unproven {
 		if c.unproven == nil {
 			c.unproven = map[string]bool{}
@@ -56,6 +64,13 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 		c.unproven[id] = true
 	}
 	return v.Items, nil
+}
+
+// unchecked refuses a call as the store failed with err.
+func unchecked(ctx context.Context, err error) error {
+	slog.ErrorContext(ctx, "looking up the owners of what a request names", "err", err)
+	return &hook.HTTPError{StatusCode: http.StatusServiceUnavailable, Class: "HTTPException", Refused: hook.RefusedByHook,
+		Detail: "The proxy could not check who owns what the request names. Try again later."}
 }
 
 // mayGet is whether the caller may be given an answer another call got: it may not when the answer names a container
@@ -243,13 +258,23 @@ func (c *call) giveEvent(ctx context.Context, data []byte) {
 
 // recordItems records what was seen. The answer goes out whether that fails or not: it cannot be named then.
 func (c *call) recordItems(ctx context.Context) {
-	ids, files := c.items.Take()
-	if len(ids)+len(files) == 0 {
+	ids, containers, files := c.items.Take()
+	if len(ids)+len(containers)+len(files) == 0 {
 		return
 	}
 	// the client may leave before the answer ends, and ask for it again
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), itemsTimeout)
 	defer cancel()
+	claims, err := c.s.responseIDs.Claims(ctx, containers, c.req.Auth)
+	if err != nil {
+		slog.ErrorContext(ctx, "looking up the containers of an answer: they cannot be named", "containers", len(containers), "err", err)
+		claims = containers
+	}
+	for _, id := range containers {
+		if !slices.Contains(claims, id) {
+			ids = append(ids, id)
+		}
+	}
 	if err := c.s.responseIDs.RecordItems(ctx, ids, files, c.req.Auth); err != nil {
 		slog.ErrorContext(ctx, "recording what an answer gave its caller: it cannot be named", "items", len(ids), "files", len(files), "err", err)
 	}

@@ -55,6 +55,44 @@ func (s *Security) RecordItems(ctx context.Context, ids, files []string, auth ho
 	return s.items.AddItems(ctx, items)
 }
 
+// named begins what is hashed for the mark of a container that a request named without proof.
+const named = "named:"
+
+// MarkNamed records that a request named the containers though no record says they are its caller's. No answer that has
+// one of them makes it anyone's then (see Claims): the provider may run a later call in it, of whichever response, and
+// that answer does not tell who made it.
+func (s *Security) MarkNamed(ctx context.Context, containers []string) error {
+	if len(containers) == 0 || !s.RecordsItems() {
+		return nil
+	}
+	var items []Item
+	for _, id := range slices.Compact(slices.Sorted(slices.Values(containers))) {
+		items = append(items, Item{Hash: hashItem(s.sealer.itemKeys[0], named+id), At: time.Now().UTC()})
+	}
+	return s.items.AddItems(ctx, items)
+}
+
+// Claims are those of the containers of an answer it may not make its caller's: they are marked (see MarkNamed), and
+// are not on record as the caller's.
+func (s *Security) Claims(ctx context.Context, containers []string, auth hook.UserAPIKeyAuth) ([]string, error) {
+	var n Named
+	for _, id := range containers {
+		n.Containers = append(n.Containers, Container{ID: id}, Container{ID: named + id})
+	}
+	if n.empty() || !s.RecordsItems() {
+		return nil, nil
+	}
+	of, err := s.owned(ctx, n, auth)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(containers), func(id string) bool {
+		_, marked := of(hashItem, named+id)
+		whose, recorded := of(hashItem, id)
+		return !marked || recorded && whose == own
+	}), nil
+}
+
 // Verdict is what the caller may send of what its request names (see Named).
 type Verdict struct {
 	// Items is why it may not send the items: a 403 when one says by its id alone what the caller may not have, as
@@ -342,8 +380,8 @@ func empty(v any) bool {
 type Output struct {
 	// Unstored is set when the provider keeps none of the items (store: false)
 	Unstored bool
-	// ids are the ids of items and containers, and whether each needs to be on record; files are those of files
-	ids, files map[string]bool
+	// ids are the ids of items, and whether each needs to be on record; containers and files are theirs
+	ids, containers, files map[string]bool
 }
 
 // Add notes an item. One the provider does not keep needs no record, unless sending it back as it is counts as
@@ -359,7 +397,7 @@ func (o *Output) Add(v any) {
 // caller's: the call made none of these.
 func (o *Output) AddMade(m Made, unproven map[string]bool) {
 	for _, id := range m.Containers {
-		o.note(&o.ids, id, !unproven[id])
+		o.note(&o.containers, id, !unproven[id])
 	}
 	for _, id := range m.Files {
 		o.note(&o.files, id, !unproven[id])
@@ -373,8 +411,8 @@ func (o *Output) note(ids *map[string]bool, id string, record bool) {
 	(*ids)[id] = record
 }
 
-// Take returns the ids to record, those of files apart, and forgets them.
-func (o *Output) Take() (ids, files []string) {
+// Take returns the ids to record, those of containers and files apart, and forgets them.
+func (o *Output) Take() (ids, containers, files []string) {
 	take := func(from map[string]bool) (ids []string) {
 		for id, record := range from {
 			if record {
@@ -383,7 +421,7 @@ func (o *Output) Take() (ids, files []string) {
 		}
 		return ids
 	}
-	ids, files = take(o.ids), take(o.files)
-	o.ids, o.files = nil, nil
-	return ids, files
+	ids, containers, files = take(o.ids), take(o.containers), take(o.files)
+	o.ids, o.containers, o.files = nil, nil, nil
+	return ids, containers, files
 }
