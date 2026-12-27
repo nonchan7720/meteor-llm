@@ -45,6 +45,8 @@ var openAIStreamFunctionCall = sse(
 
 const anthropicText = `{"id":"msg_up_1","type":"message","role":"assistant","model":"claude-upstream","content":[{"type":"text","text":"Hello from upstream."}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"service_tier":"standard"}}`
 
+const anthropicThinkingText = `{"id":"msg_up_1","type":"message","role":"assistant","model":"claude-upstream","content":[{"type":"thinking","thinking":"Think first.","signature":"sig"},{"type":"text","text":"Hello from upstream."}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":12,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5,"service_tier":"standard"}}`
+
 const anthropicToolUse = `{"id":"msg_up_2","type":"message","role":"assistant","model":"claude-upstream","content":[{"type":"text","text":"Let me check."},{"type":"tool_use","id":"toolu_up_1","name":"get_weather","input":{"city":"Tokyo"}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":40,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":15,"service_tier":"standard"}}`
 
 const anthropicError429 = `{"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}`

@@ -23,6 +23,7 @@ func TestToChatRequestBridgesKwargs(t *testing.T) {
 		"custom_field":    map[string]any{"a": 1},
 		"client_metadata": map[string]any{"k": "v"},
 		"moderation":      nil,
+		"extra_body":      map[string]any{"b": 2},
 	}
 	_, chat, err := responsesbridge.ToChatRequest(body, "bedrock", "amazon.nova-lite-v1:0")
 	if err != nil {
@@ -33,6 +34,7 @@ func TestToChatRequestBridgesKwargs(t *testing.T) {
 		"top_k":        5,
 		"max_tokens":   7,
 		"custom_field": map[string]any{"a": 1},
+		"extra_body":   map[string]any{"b": 2},
 	}
 	if !reflect.DeepEqual(chat, want) {
 		t.Errorf("chat = %#v, want %#v", chat, want)

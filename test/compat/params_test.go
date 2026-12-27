@@ -95,6 +95,12 @@ func TestLiteLLMParams(t *testing.T) {
 		messages("messages/owned-stream", "claude-native", `"stream":true,`+ownedStreamParams, streamReply(anthropicStream)),
 		messages("messages/null", "claude-native", `"temperature":null,"top_p":0.5`, jsonReply(anthropicText)),
 		messages("messages/other-fields", "claude-native", `"stop":["x"],"n":1`, jsonReply(anthropicText)),
+		// what an Anthropic model does not take is refused, or left out with drop_params
+		messages("messages/speed", "claude-native", `"speed":"fast"`, jsonReply(anthropicText)),
+		messages("messages/speed-dropped", "claude-native", `"speed":"fast","top_k":5,"drop_params":true`, jsonReply(anthropicText)),
+		messages("messages/temperature", "claude-opus", `"temperature":0.5`, jsonReply(anthropicText)),
+		messages("messages/temperature-one", "claude-opus", `"temperature":1`, jsonReply(anthropicText)),
+		messages("messages/top-k", "claude-opus", `"top_k":5`, jsonReply(anthropicText)),
 		// LiteLLM does not send extra_body on the Messages API
 		messages("messages/extra-body", "claude-native", `"extra_body":{"foo":1,"temperature":0.3}`, jsonReply(anthropicText)),
 		messages("messages/metadata", "claude-native", clientMetadata, jsonReply(anthropicText)),
@@ -114,6 +120,10 @@ func TestLiteLLMParams(t *testing.T) {
 		responses("responses-to-anthropic/chat-params", "claude-native", `"stop":["x"],"max_tokens":100`,
 			jsonReply(anthropicText)),
 		responses("responses-to-anthropic/extra-body", "claude-native", `"extra_body":{"foo":1}`, jsonReply(anthropicText)),
+		// to Converse it is one more field of the model's
+		responses("responses-to-converse/extra-body", "nova-bedrock", `"extra_body":{"foo":1}`, jsonReply(converseText)),
+		responses("responses-to-converse/extra-body-empty", "nova-bedrock", `"extra_body":{}`, jsonReply(converseText)),
+		responses("responses-to-converse/extra-body-null", "nova-bedrock", `"extra_body":null`, jsonReply(converseText)),
 		// what LiteLLM builds of the request, its extra_body cannot set, nor raise its max_tokens
 		responses("responses-to-anthropic/extra-body-guarded", "claude-native",
 			`"extra_body":{"model":"m2","system":"s","messages":[],"tools":[],"stream":true,"foo":1}`, jsonReply(anthropicText)),
@@ -165,7 +175,7 @@ func TestLiteLLMParams(t *testing.T) {
 		responses("responses-converse/nova-tools", "nova-bedrock", `"tools":[{"type":"function","name":"f","parameters":{}},{"type":"custom","name":"c"},`+
 			`{"type":"namespace","name":"n","description":"d","tools":[{"type":"function","name":"g","parameters":{}}]}]`, jsonReply(converseText)),
 		responses("responses-to-anthropic/undeclared-tool", "claude-native", `"tools":[{"type":"function","name":"f","parameters":{}},`+
-			`{"type":"function","name":"g","parameters":{},"strict":0}]`, jsonReply(anthropicText)),
+			`{"type":"function","name":"g","parameters":{},"strict":"x"}]`, jsonReply(anthropicText)),
 		messages("messages-to-openai/credentials", "gpt-native", `"mcp_servers":[{"type":"url","name":"m","url":"https://mcp.example/sse",`+
 			`"authorization_token":"compat-mcp-token"}]`, jsonReply(openAIText)),
 		messages("messages-to-openai/sensitive-names", "gpt-native", `"tools":[{"name":"f","input_schema":`+sensitiveSchema+`}]`, jsonReply(openAIText)),

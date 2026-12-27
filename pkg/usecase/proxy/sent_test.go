@@ -2,6 +2,7 @@ package proxy_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -63,5 +64,68 @@ func TestLogsWhatTheGatewaySent(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A Messages call another API serves is logged with the parameters of the call LiteLLM makes of it, and
+// one of Anthropic's own without those its model does not take.
+func TestLogsMessagesParameters(t *testing.T) {
+	t.Parallel()
+	deployments := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-x"},
+		{ModelName: "nova", ID: "nova-dep", Provider: llm.ProviderBedrock, UpstreamModel: "us.amazon.nova-lite-v1:0"},
+		{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-x"},
+	})
+	for body, want := range map[string]string{
+		`{"model":"gpt","max_tokens":8,`:                   `{"include":["reasoning.encrypted_content"],"max_output_tokens":16}`,
+		`{"model":"gpt","max_tokens":8,"stream":true,`:     `{"include":["reasoning.encrypted_content"],"max_output_tokens":16,"stream":true}`,
+		`{"model":"nova","max_tokens":8,"stream":false,`:   `{"max_tokens":8}`,
+		`{"model":"nova","max_tokens":8,"stream":true,`:    `{"max_tokens":8,"stream":true,"stream_options":{"include_usage":true}}`,
+		`{"model":"claude","max_tokens":8,"speed":"fast",`: `{"max_tokens":8,"stream":false}`,
+	} {
+		e := newEnvOf(t, deployments)
+		e.gw.reply = reply(500, "application/json", `{}`)
+		if _, err := e.create(t, hook.CallTypeAnthropicMessages, body+`"drop_params":true,"messages":[{"role":"user","content":"hi"}]}`); err == nil {
+			t.Fatal("no error")
+		}
+		e.flush(t)
+		if len(e.rec.failures) == 0 {
+			t.Fatalf("%s: not logged", body)
+		}
+		for _, l := range e.rec.failures {
+			if got, _ := json.Marshal(l.Payload.ModelParameters); string(got) != want {
+				t.Errorf("%s: %s, want %s", body, got, want)
+			}
+		}
+	}
+}
+
+// A Messages call of Anthropic's is billed at the speed the client asked for when the answer names none.
+func TestBillsTheRequestedSpeed(t *testing.T) {
+	t.Parallel()
+	deployments := llm.NewDeployments([]llm.Deployment{
+		{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-opus-4-8"},
+	})
+	costOf := func(speed, usage string) float64 {
+		e := newEnvOf(t, deployments)
+		e.gw.reply = reply(200, "application/json", `{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":10,"output_tokens":1`+usage+`}}`)
+		if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude",`+speed+`"max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`); err != nil {
+			t.Fatal(err)
+		}
+		e.flush(t)
+		return e.rec.successes[0].Payload.ResponseCost
+	}
+	standard := costOf("", "")
+	for _, c := range []struct {
+		speed, usage string
+		want         float64
+	}{
+		{`"speed":"fast",`, "", 2 * standard},
+		{`"speed":"fast",`, `,"speed":"standard"`, standard},
+		{"", `,"speed":"fast"`, 2 * standard},
+	} {
+		if got := costOf(c.speed, c.usage); standard == 0 || got != c.want {
+			t.Errorf("%s answered %s: %v, want %v", c.speed, c.usage, got, c.want)
+		}
 	}
 }
