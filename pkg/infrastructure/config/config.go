@@ -991,6 +991,7 @@ func (c *Config) UnsupportedKeys() []string {
 	add("litellm_settings.", c.LiteLLMSettings.Unsupported)
 	add("general_settings.", c.GeneralSettings.Unsupported)
 	add("router_settings.", c.RouterSettings.Unsupported)
+	out = append(out, c.RouterSettings.unsupportedChecks()...)
 	for _, m := range c.ModelList {
 		params := maps.Clone(m.LiteLLMParams.Unsupported)
 		// a price is read (see ModelEntry.prices)

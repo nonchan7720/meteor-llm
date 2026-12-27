@@ -536,11 +536,12 @@ func (c *call) parse() error {
 	}
 	if prev, ok := body["previous_response_id"].(string); ok && c.in.CallType == hook.CallTypeResponses {
 		// the response id names the deployment that holds the conversation: the call stays on it
-		// when it is in the model group asked for, as LiteLLM's router pins it
+		// when it is in the model group asked for and the router's responses_api_deployment_check
+		// pins it; the id is decoded either way
 		if d, ok := llm.DecodeResponseID(prev); ok {
 			if pinned, ok := c.deployments().FindByID(d.ModelID); ok {
 				c.holder = &pinned
-				if pinned.ModelName == model {
+				if pinned.ModelName == model && c.s.router.PinsResponses(model) {
 					dep = pinned
 					c.pinned = pinned.ID
 				}
