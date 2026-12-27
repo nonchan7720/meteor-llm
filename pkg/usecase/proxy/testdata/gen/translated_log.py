@@ -195,7 +195,7 @@ UNTRANSLATED = {
     ("claude-bedrock", "no-messages"), ("nova", "no-messages"),
     ("azure-responses", "unsupported"),  # LiteLLM converts it into a chat request first, and checks that
     ("gpt", "stop"),  # goes to Chat Completions
-    ("gpt-reasoning", "effort"), ("azure-responses", "effort"),  # is left out without thinking
+    ("azure-responses", "effort"),  # is left out without thinking
     # LiteLLM reaches azure/responses/... through a chat call: its tools are not strict but null, and what
     # Azure's Chat Completions API takes is what is left of the other fields
     ("azure-responses", "stop"), ("azure-responses", "tools"), ("azure-responses", "tool-choice"), ("azure-responses", "history"),
