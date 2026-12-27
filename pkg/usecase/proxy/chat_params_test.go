@@ -37,7 +37,11 @@ func chatParamsDeployments() *llm.Deployments {
 	} {
 		d.ID, d.APIBase = d.ModelName, "https://provider.example"
 		ds = append(ds, d)
-		d.ModelName += "-levels"
+		name := d.ModelName
+		d.ModelName += "-allowed"
+		d.ID, d.AllowedOpenAIParams = d.ModelName, []any{"seed", "top_p"}
+		ds = append(ds, d)
+		d.ModelName, d.AllowedOpenAIParams = name+"-levels", nil
 		d.ID, d.Info = d.ModelName, map[string]any{"reasoning_effort_levels": []any{"low", "high"}}
 		ds = append(ds, d)
 	}

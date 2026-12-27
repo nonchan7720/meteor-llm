@@ -1,7 +1,7 @@
 """Prints the golden cases of chat_params_test.go: what LiteLLM sends a provider, and logs as model_parameters, for a
 call with allowed_openai_params, and for one to a deployment that declares the reasoning efforts it takes (model_info's
-reasoning_effort_levels), and for other fields that need mapping. Each case is a real Router call against a local server
-standing in for the provider.
+reasoning_effort_levels) or allows parameters itself, and for other fields that need mapping. Each case is a real Router
+call against a local server standing in for the provider.
 
   LITELLM_LOCAL_MODEL_COST_MAP=True python -I chat_params.py > ../chat_params.json
 
@@ -117,6 +117,19 @@ OTHERS = {
         "context": {"context_management": {"edits": [{"type": "compact_20260112"}]}},
     }),
 }
+# to deployments whose litellm_params allow seed and top_p
+DEPLOYED = {
+    "chat": (["gpt-o3", "azure-o3", "claude-bedrock", "nova"], {
+        "seed": {"seed": 3, "top_p": 0.4, "logprobs": True, "drop_params": True},
+        "own": {"seed": 3, "top_p": 0.4, "allowed_openai_params": "seed"},
+        "null": {"seed": 3, "allowed_openai_params": None, "drop_params": True},
+    }),
+    "responses": (["gpt-5", "azure-5", "claude", "nova"], {
+        "seed": {"seed": 3, "top_p": 0.4, "drop_params": True},
+        "own": {"top_p": 0.4, "allowed_openai_params": []},
+    }),
+    "messages": (["azure-o3", "claude-bedrock"], {"top_p": {"top_p": 0.4}}),
+}
 EFFORTS = ["none", "medium", "max", "default", "bogus"]
 LEVELS = {
     "chat": (["gpt", "azure", "claude-bedrock", "opus-bedrock", "nova", "nova-2", "gpt-oss"], {
@@ -176,6 +189,10 @@ def deployments(url):
         "gpt-oss": {"model": "bedrock/converse/openai.gpt-oss-120b-1:0", **aws},
     }
     out = [{"model_name": name, "litellm_params": params} for name, params in models.items()]
+    out += [
+        {"model_name": name + "-allowed", "litellm_params": {**params, "allowed_openai_params": ["seed", "top_p"]}}
+        for name, params in models.items()
+    ]
     return out + [
         {"model_name": name + "-levels", "litellm_params": params, "model_info": {"reasoning_effort_levels": ["low", "high"]}}
         for name, params in models.items()
@@ -223,6 +240,10 @@ async def main():
                 for name, body in bodies.items():
                     for drop in ({}, {"drop_params": True}):
                         cases.append(await run(route, log, api, model + kind, f"{name}{'-dropped' * bool(drop)}", {**body, **drop}))
+    for api, (models, bodies) in DEPLOYED.items():
+        for model in models:
+            for name, body in bodies.items():
+                cases.append(await run(route, log, api, model + "-allowed", name, body))
     server.shutdown()
     sys.stdout.write("[\n" + ",\n".join(json.dumps(c, ensure_ascii=False) for c in cases) + "\n]\n")
 
