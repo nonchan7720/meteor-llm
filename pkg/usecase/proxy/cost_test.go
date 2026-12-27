@@ -25,6 +25,7 @@ import (
 
 var pricedDeployments = llm.NewDeployments([]llm.Deployment{
 	{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+	{ModelName: "gpt-b", ID: "gpt-b-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o-mini"},
 	{ModelName: "claude", ID: "claude-dep", Provider: llm.ProviderAnthropic, UpstreamModel: "claude-sonnet-4-5"},
 	// its own prices win over the cost map's
 	{ModelName: "custom", ID: "custom-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o",
