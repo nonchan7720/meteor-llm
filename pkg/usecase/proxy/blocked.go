@@ -30,12 +30,32 @@ func (c *call) hold(ctx context.Context, l heldLog) {
 	if c.classifies != nil {
 		of = c.classifies
 	}
-	if of.holding && slices.ContainsFunc([]guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall, guardrail.LoggingOnly},
-		func(event guardrail.EventHook) bool { return len(of.s.guardrailsFor(of.req, event)) > 0 }) {
+	if of.holding && of.mayRefuse() {
 		of.held = append(of.held, l)
 		return
 	}
+	if of != c {
+		of.tell(l)
+	}
 	of.sendLogs(ctx, []heldLog{l})
+}
+
+// mayRefuse is whether the call has guardrails that check it once it is sent.
+func (c *call) mayRefuse() bool {
+	return slices.ContainsFunc([]guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall, guardrail.LoggingOnly},
+		func(event guardrail.EventHook) bool { return len(c.s.guardrailsFor(c.req, event)) > 0 })
+}
+
+// tell has the log l of the call, of an attempt of it or of the call that classifies it, know what the guardrails of
+// the call found.
+func (c *call) tell(l heldLog) {
+	if l.ev == nil || l.ev.Request == nil || l.ev.Request == c.req {
+		return
+	}
+	req := l.ev.Request
+	req.Block = c.req.Block
+	req.Masked = slices.Concat(req.Masked, c.req.Masked)
+	req.AnswerMasked, req.SentUnmasked = req.AnswerMasked || c.req.AnswerMasked, req.SentUnmasked || c.req.SentUnmasked
 }
 
 // release sends the logs held, which know by now whether a guardrail refused the call, and what one masked of
@@ -44,10 +64,7 @@ func (c *call) release(ctx context.Context) {
 	held := c.held
 	c.holding, c.held = false, nil
 	for _, l := range held {
-		if l.ev != nil && l.ev.Request != nil {
-			l.ev.Request.Block = c.req.Block
-			l.ev.Request.Masked = slices.Concat(l.ev.Request.Masked, c.req.Masked)
-		}
+		c.tell(l)
 	}
 	c.sendLogs(ctx, held)
 	if c.req.Block != nil {
@@ -63,6 +80,7 @@ func (c *call) sendLogs(ctx context.Context, logs []heldLog) {
 			if !checked && l.ev != nil {
 				callback.Withhold(l.ev)
 			}
+			c.trace(l.ev)
 			l.send()
 		}
 	}
@@ -90,4 +108,18 @@ func (c *call) sendLogs(ctx context.Context, logs []heldLog) {
 			}
 		}
 	}, send)
+}
+
+// trace has ev, the log of a call made for the call, say the id that the call's own log says of it.
+func (c *call) trace(ev *callback.LogEvent) {
+	if ev == nil || ev.Request == nil || ev.Request.TraceID == "" || ev.Request.TraceID != c.req.CallID || !callback.Guarded(ev.Request) {
+		return
+	}
+	of, made := *c.req, *ev.Request
+	of.Block, of.Masked = made.Block, made.Masked
+	made.TraceID = callback.SafeCallID(&of)
+	ev.Request = &made
+	if ev.Payload != nil {
+		ev.Payload.TraceID = made.TraceID
+	}
 }

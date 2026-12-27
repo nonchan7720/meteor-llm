@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 )
 
@@ -149,5 +151,27 @@ func TestProxyRejectsUnsupportedProviders(t *testing.T) {
 	}
 	if _, _, err := proxyHandler(t.Context(), cfg, logger, http.DefaultTransport); err == nil || !strings.Contains(err.Error(), "vertex_ai/gemini") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// Proxies with the same LITELLM_SALT_KEY log a client's session under the same id; without one, each has its own secret.
+func TestIDSecret(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	id := func(salt string) string {
+		t.Helper()
+		t.Setenv("LITELLM_SALT_KEY", salt)
+		a, err := newApp(t.Context(), &config.Config{}, logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return callback.SafeSessionID(&hook.Request{}, "s1")
+	}
+	own := id("")
+	first, second := id("salt a"), id("salt b")
+	if again := id("salt a"); own == first || first == second || again != first {
+		t.Errorf("%q without a key, %q, %q and %q again", own, first, second, again)
 	}
 }

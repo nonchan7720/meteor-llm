@@ -53,7 +53,8 @@ func (r Record) Input(a Adjustments) Input {
 
 // Strip is the record without what pricing does not read: of the request its service tier and the
 // search context size of its web search; of the response its model, service tier, usage and the
-// web searches it made. The prompt and the answer are not kept, and it prices as the record does.
+// web searches it made. The prompt and the answer are not kept, nor a word of the client's that has no price, and it
+// prices as the record does.
 func (r Record) Strip() Record {
 	r.Request = stripRequest(r.Request)
 	r.Response = stripResponse(r.Response)
@@ -62,7 +63,7 @@ func (r Record) Strip() Record {
 
 func stripRequest(req map[string]any) map[string]any {
 	out := map[string]any{}
-	if v, ok := req["service_tier"]; ok {
+	if v, ok := req["service_tier"].(string); ok && KnownTier(v) {
 		out["service_tier"] = v
 	}
 	if tools, ok := req["tools"].([]any); ok {
@@ -73,10 +74,8 @@ func stripRequest(req map[string]any) map[string]any {
 			if !strings.HasPrefix(typ, "web_search") {
 				continue
 			}
-			k := map[string]any{"type": typ}
-			if v, ok := tool["search_context_size"]; ok {
-				k["search_context_size"] = v
-			}
+			k := searchSize(tool)
+			k["type"] = "web_search"
 			kept = append(kept, k)
 		}
 		if kept != nil {
@@ -84,16 +83,30 @@ func stripRequest(req map[string]any) map[string]any {
 		}
 	}
 	if opts, ok := req["web_search_options"].(map[string]any); ok {
-		k := map[string]any{}
-		if v, ok := opts["search_context_size"]; ok {
-			k["search_context_size"] = v
-		}
-		out["web_search_options"] = k
+		out["web_search_options"] = searchSize(opts)
 	}
 	if len(out) == 0 {
 		return nil
 	}
 	return out
+}
+
+// KnownTier is whether name is a service tier of a provider's: a request may name any.
+func KnownTier(name string) bool {
+	switch strings.ToLower(name) {
+	case "auto", "balanced", "default", "fast", "flex", "priority", "reserved", "scale", "standard", "standard_only", "ultrafast":
+		return true
+	}
+	return false
+}
+
+// searchSize is the search context size of a web search's options, if it is one with a price.
+func searchSize(opts map[string]any) map[string]any {
+	switch size := opts["search_context_size"]; size {
+	case "low", "medium", "high":
+		return map[string]any{"search_context_size": size}
+	}
+	return map[string]any{}
 }
 
 func stripResponse(resp map[string]any) map[string]any {
