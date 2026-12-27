@@ -237,6 +237,14 @@ func TestNewPayloadRequesterFields(t *testing.T) {
 	if g := lookup(marshal(t, callback.NewPayload(callback.PayloadInput{Request: req})), "end_user"); g != `"u-2"` {
 		t.Errorf("end_user of the Responses API's user = %s", g)
 	}
+	// a Chat Completions call logs the session its headers name with the client's metadata
+	req = &hook.Request{CallType: hook.CallTypeCompletion, CallID: "c", Body: map[string]any{"messages": []any{}}, Headers: http.Header{"X-Litellm-Session-Id": {"s-1"}}}
+	got = marshal(t, callback.NewPayload(callback.PayloadInput{Request: req}))
+	for _, key := range []string{"trace_id", "session_id"} {
+		if g := lookup(got, "metadata.requester_metadata."+key); g != `"s-1"` {
+			t.Errorf("%s = %s", key, g)
+		}
+	}
 	// safety_identifier is the end user of a body with no other, as LiteLLM's last check reads it
 	for _, c := range []struct {
 		body map[string]any

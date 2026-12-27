@@ -40,9 +40,9 @@ type app struct {
 }
 
 // newApp builds the guardrails, callbacks, key store and auth of cfg, and a mux serving
-// apply_guardrail and the health probes.
-func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app, error) {
-	gs, err := factory.Guardrails(cfg, factory.GuardrailTypes())
+// apply_guardrail and the health probes. The guardrails remember in scanned what they let through.
+func newApp(ctx context.Context, cfg *config.Config, scanned guardrail.TextStore, logger *slog.Logger) (*app, error) {
+	gs, err := factory.Guardrails(cfg, factory.GuardrailTypes(), scanned)
 	if err != nil {
 		return nil, err
 	}

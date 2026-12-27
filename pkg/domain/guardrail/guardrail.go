@@ -96,6 +96,8 @@ type Inputs struct {
 	// Latest are the positions of those of Texts that are of the user's last message, for a guardrail that
 	// checks these alone (Scope.LatestUser); nil when that is not known, and all are checked.
 	Latest []int `json:"-"`
+	// Event is the event the guardrail runs on.
+	Event EventHook `json:"-"`
 }
 
 // Attachment is one attachment of a request: an image, the text of a document, or else content that
@@ -161,6 +163,9 @@ type Base struct {
 	LoggingOnlyContinue bool
 	// Scope narrows what of a request it checks.
 	Scope Scope
+	// Scanned remembers the texts of a session it let through, so that it checks only the new ones; nil to
+	// check them all.
+	Scanned *ScannedTexts
 }
 
 // Scope narrows what of a request a guardrail checks; the zero one is everything.

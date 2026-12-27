@@ -134,6 +134,18 @@ Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier
 - `scan_only_tool_results` は、`skip_tool_message_in_guardrail` か `experimental_use_latest_role_message_only` と一緒に使うと何も検査しなくなるため、起動時のエラーにします。
 - 検査するものが残らなかった Chat Completions の呼び出しは、`pre_call` と `logging_only` のログに `not_run` と載ります。
 
+#### 新しい文章だけを検査する（`only_scan_new_messages`）
+
+`only_scan_new_messages: true` のガードレールは、同じセッションで前に検査を通った文章をもう一度検査しません。会話が続くたびに全文を検査する費用と時間を省けます。
+
+- **覚えるもの**: 検査を通った文章の SHA-256 を、ガードレール・仮想キー・セッションごとに 24 時間覚えます。セッションの ID はクライアントが決めるため、別のキーと同じ ID を送っても、そのキーで検査した文章は検査し直します。覚えるのは 1 つのセッションにつき 5,000 件までで、それを超えた文章は毎回検査します。Bedrock が何かを見つけた文章は、伏せ字もブロックもしなかったときでも覚えません。環境変数 `GUARDRAIL_SCANNED_MESSAGES_CACHE_TTL_SECONDS` で秒数を変えられます（0 以下なら覚えません）。Redis を設定していればプロキシの間で共有し、なければプロセスのメモリに置きます。
+- **セッション**: `x-litellm-trace-id` などのヘッダ、`metadata.user_id`（Claude Code の形式）、`litellm_session_id`、`baggage` ヘッダの `session.id`、`metadata.session_id` の順に探します。`logging_only` は `litellm_session_id` を使いません。
+- **すべて検査するとき**: セッションがわからないとき、保存先が応答しないとき、`mask_request_content` か `mask_response_content` が true のとき。新しい文章に伏せ字にするものがあったときも、リクエスト全体を検査し直します。
+- ブロックした文章と伏せ字にした文章は覚えないので、毎回検査します。
+- **設定を変えたとき**: ガードレールの設定（識別子、版、検査する範囲など、認証情報のほか）を変えると、前に通った文章も検査し直します。
+- **検査しないもの**: Bedrock の側で中身だけを変えたとき（`DRAFT` 版のポリシーをその場で直したときなど）は、前に通った文章を期限が切れるまで検査しません。新しい文章は前の文章と一緒に渡さないため、2 つを合わせて初めて問題になる内容は見つかりません。
+- 画像、ファイル、応答は毎回検査します。
+
 LiteLLM がツールの結果として扱わない文章は、`skip_tool_message_in_guardrail` でも検査します。例は、ツールの結果のブロックに `content` と並んで書かれた `text` です。
 
 ### 対応していない設定
@@ -144,4 +156,4 @@ LiteLLM がツールの結果として扱わない文章は、`skip_tool_message
 - `scan_tool_calls_as_text`、`scan_tool_descriptions_as_text`
 - `contextual_grounding_from_messages`
 
-`only_scan_new_messages` と `stream_scope` は無視し、すべてを検査します。Bedrock の上限を超える大きな入力は分割せずに送るので、Bedrock が断れば呼び出しも失敗します。
+`stream_scope` は無視し、すべてを検査します。Bedrock の上限を超える大きな入力は分割せずに送るので、Bedrock が断れば呼び出しも失敗します。

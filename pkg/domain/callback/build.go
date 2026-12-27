@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 )
 
 // PayloadInput is what a StandardLoggingPayload is built from.
@@ -615,8 +616,8 @@ func providerErrorCode(err error) string {
 
 // chatRequesterMetadata is the requester metadata LiteLLM logs for a Chat Completions call. Its
 // "metadata" is the proxy's own metadata there, so the snapshot carries what the proxy wrote into
-// it before (add_litellm_data_to_request): the client's request headers and whether a client OAuth
-// token was used, next to the client's own keys less the ones the proxy owns.
+// it before (add_litellm_data_to_request): the client's request headers, the session these name and whether
+// a client OAuth token was used, next to the client's own keys less the ones the proxy owns.
 func chatRequesterMetadata(req *hook.Request, client map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range client {
@@ -626,6 +627,9 @@ func chatRequesterMetadata(req *hook.Request, client map[string]any) map[string]
 	}
 	out["headers"] = redactedHeaders(req.Headers, req.Host)
 	out["used_client_oauth_token"] = false
+	if id := spend.ChainID(req.Headers); id != "" {
+		out["trace_id"], out["session_id"] = id, id
+	}
 	return out
 }
 

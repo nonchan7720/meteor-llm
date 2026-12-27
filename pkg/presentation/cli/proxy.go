@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
@@ -71,7 +72,11 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if err != nil {
 		return nil, nil, closeAlso(err, shared)
 	}
-	a, err := newApp(ctx, cfg, logger)
+	var scanned guardrail.TextStore = cachestore.NewMemory(guardrail.ScannedTTL)
+	if shared != nil {
+		scanned = cachestore.NewRedis(shared, guardrail.ScannedTTL)
+	}
+	a, err := newApp(ctx, cfg, scanned, logger)
 	if err != nil {
 		return nil, nil, closeAlso(err, shared)
 	}
