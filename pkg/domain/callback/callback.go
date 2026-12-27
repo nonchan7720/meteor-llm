@@ -127,6 +127,15 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 	m.dispatch(ctx, ev, EventSuccess)
 }
 
+// LogSuccessAfter is LogSuccess, once complete added to ev what it takes time to tell.
+func (m *Manager) LogSuccessAfter(ctx context.Context, ev *LogEvent, complete func(context.Context)) {
+	ctx = context.WithoutCancel(ctx)
+	m.wg.Go(func() {
+		m.run("log event", func() error { complete(ctx); return nil })
+		m.dispatch(ctx, ev, EventSuccess)
+	})
+}
+
 // LogFailure sends ev to every failure logger, without blocking the caller.
 func (m *Manager) LogFailure(ctx context.Context, ev *LogEvent) {
 	m.dispatch(ctx, ev, EventFailure)
@@ -157,21 +166,23 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			send = func() error { return l.LogFailureEvent(ctx, logged) }
 		}
 		name := fmt.Sprintf("%T", e.cb)
-		run := func() {
-			defer func() {
-				if r := recover(); r != nil {
-					m.logger.Error("callback panicked", "callback", name, "panic", r)
-				}
-			}()
-			if err := send(); err != nil {
-				m.logger.Error("callback failed", "callback", name, "error", err)
-			}
-		}
 		if ev.Request == nil || ev.Request.CallID == "" {
-			m.wg.Go(run)
+			m.wg.Go(func() { m.run(name, send) })
 			continue
 		}
-		m.inLine(line{i, ev.Request.CallID}, run)
+		m.inLine(line{i, ev.Request.CallID}, func() { m.run(name, send) })
+	}
+}
+
+// run runs a callback, whose failure goes to the proxy's own log.
+func (m *Manager) run(name string, send func() error) {
+	defer func() {
+		if r := recover(); r != nil {
+			m.logger.Error("callback panicked", "callback", name, "panic", r)
+		}
+	}()
+	if err := send(); err != nil {
+		m.logger.Error("callback failed", "callback", name, "error", err)
 	}
 }
 

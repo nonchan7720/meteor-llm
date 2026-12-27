@@ -7,7 +7,7 @@
 - **LLM proxy**: OpenAI Responses API と Anthropic Messages API を、OpenAI・Anthropic・AWS Bedrock・Azure OpenAI へ転送します。どちらの API からもすべてのモデルを呼べます（形式は自動で相互変換）。OpenAI Chat Completions API も OpenAI・Azure OpenAI・Bedrock（Converse）のモデルへ送れます。
 - **ルーター**: LiteLLM の Router と同じ規則での振り分け・リトライ・フォールバック・クールダウン。Redis で LiteLLM のプロセスと状態を共有できます。
 - **自動ルーター**: LiteLLM の complexity router。リクエストの難しさを TypeSafe の Jev（またはヒューリスティック）で判定し、段階ごとのモデルへ振り分けます。
-- **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call`、`default_on`、リクエストごとの `guardrails`）と AWS Bedrock Guardrails。
+- **ガードレール**: LiteLLM のガードレール I/F（`pre_call` / `during_call` / `post_call` / `logging_only`、`default_on`、リクエストごとの `guardrails`）と AWS Bedrock Guardrails。
 - **コールバック**: LiteLLM の CustomLogger と StandardLoggingPayload、`generic_api` / `datadog` / `s3`（`s3_v2`）/ `otel`。
 - **仮想キー**: LiteLLM 互換の `/key/*` API。SQLite / MySQL / PostgreSQL に保存します。
 - **コスト集計と上限**: LiteLLM と同じ計算でコストを求め、ヘッダで指定した単位（プロジェクト・セッションなど）ごとに集計して上限をかけます。

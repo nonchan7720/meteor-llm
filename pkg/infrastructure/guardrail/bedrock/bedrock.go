@@ -39,7 +39,9 @@ import (
 const Provider = "bedrock"
 
 // SupportedEventHooks are the modes a Bedrock guardrail accepts.
-var SupportedEventHooks = []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall}
+var SupportedEventHooks = []guardrail.EventHook{
+	guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall, guardrail.LoggingOnly,
+}
 
 // Params are the litellm_params of a Bedrock guardrail entry (the same keys as LiteLLM).
 type Params struct {
@@ -195,6 +197,7 @@ func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, con
 	}
 	finding.Response = map[string]any(out)
 	finding.Detail = out.detail()
+	finding.Detail.Region = g.client.Options().Region
 	if out.blocks() {
 		finding.Status = hook.GuardrailIntervened
 		return nil, g.blockError(out, req)

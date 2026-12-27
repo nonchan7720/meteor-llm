@@ -11,6 +11,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
@@ -158,7 +159,13 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 		r.Region = d.AWS.Region
 	}
 	r.Charge = c.hitShare()
+	r.Guardrails = c.guardrailCost()
 	return r, true
+}
+
+// guardrailCost is what the guardrails that checked the call cost so far.
+func (c *call) guardrailCost() float64 {
+	return guardrail.Price(c.req.GuardrailInformation, c.s.costs)
 }
 
 // withUsageCost is resp with the cost of its usage replaced by cost (left out when nil).
@@ -188,6 +195,15 @@ func (c *call) costHeaders(h http.Header) {
 	setHeaders(h, priced.Headers())
 }
 
+// streamCostHeaders sets the cost headers of a stream: its breakdown, zeros unless it was read to its
+// end before it is answered, for the post_call guardrails.
+func (c *call) streamCostHeaders(h http.Header) {
+	setHeaders(h, cost.StreamHeaders())
+	if priced, ok := c.cost(); ok && c.whole {
+		setHeaders(h, priced.Headers()[1:])
+	}
+}
+
 func setHeaders(h http.Header, headers []cost.Header) {
 	for _, kv := range headers {
 		h.Set(kv.Name, kv.Value)
@@ -196,8 +212,9 @@ func setHeaders(h http.Header, headers []cost.Header) {
 
 // priced sets the cost of the call's response in its log (once): a success's, and the cost of a
 // response the client left before it ended (the provider bills it whole). A success no price is
-// known for is logged with a breakdown of zeros. A failure is logged with no cost, as LiteLLM's; a
-// stream's (counted, the usage it had so far) with the breakdown of what it used.
+// known for is logged with a breakdown of zeros. A failure is logged with no cost but that of its
+// guardrails, as LiteLLM's; a stream's (counted, the usage it had so far) with the breakdown of what
+// it used; and one a post_call guardrail made of a whole response with what that cost.
 //
 // The cost a call's scopes are charged is what the provider billed: a priced log's, and a whole
 // response the proxy answered with an error all the same (a post_call hook refused it), and the
@@ -207,12 +224,13 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 		return
 	}
 	var gone *clientGone
-	if err != nil && !errors.As(err, &gone) {
+	failed := err != nil && !errors.As(err, &gone)
+	if failed && !c.whole {
+		p.ResponseCost = c.guardrailCost()
 		if c.streamFailed {
 			p.CostBreakdown = c.countedBreakdown(counted)
-		}
-		if c.whole {
-			c.charge()
+		} else {
+			p.CostBreakdown = p.CostBreakdown.Guarded(p.ResponseCost)
 		}
 		c.chargeSettled()
 		return
@@ -220,11 +238,15 @@ func (c *call) priced(p *callback.StandardLoggingPayload, counted *callback.Coun
 	priced, ok := c.cost()
 	if !ok {
 		c.chargeSettled()
-		p.CostBreakdown = cost.UnpricedBreakdown()
+		p.ResponseCost = c.guardrailCost()
+		p.CostBreakdown = cost.UnpricedBreakdown().Guarded(p.ResponseCost)
 		return
 	}
 	c.costed = true
-	p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Cost
+	p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Unguarded()
+	if !c.req.Stream && !c.cache.hit && (failed || c.in.CallType == hook.CallTypeAnthropicMessages) {
+		p.HiddenParams.ResponseCost = priced.Cost
+	}
 	p.CostBreakdown = priced.Breakdown()
 	c.charge()
 }
@@ -247,16 +269,16 @@ func (c *call) charge() {
 	c.hand(r)
 }
 
-// chargeSettled counts against the call's scopes what the chat calls of its LocalJev attempts cost,
-// when the call has no response that is charged with them (it failed, or the client left before
-// it was answered): their providers billed them all the same.
+// chargeSettled counts against the call's scopes what its guardrails and the chat calls of its LocalJev
+// attempts cost, when the call has no response that is charged with them (it was refused or failed, or
+// the client left before it was answered): their providers billed them all the same.
 func (c *call) chargeSettled() {
-	settled := c.localJev.settled()
-	if c.charged || c.s.spend == nil || c.s.costs == nil || c.refused || settled == nil {
+	settled, guardrails := c.localJev.settled(), c.guardrailCost()
+	if c.charged || c.s.spend == nil || c.s.costs == nil || (c.refused || settled == nil) && guardrails == 0 {
 		return
 	}
 	c.charged = true
-	c.hand(cost.Record{API: c.api(), Settled: settled})
+	c.hand(cost.Record{API: c.api(), Settled: settled, Guardrails: guardrails})
 }
 
 // hand hands r, a response of the call, to the tracker.
@@ -294,7 +316,7 @@ func backgroundID(resp map[string]any) (string, bool) {
 func (c *call) countedBreakdown(u *callback.CountedUsage) *cost.Breakdown {
 	priced, ok := c.priceCounted(u)
 	if !ok {
-		return cost.UnpricedBreakdown()
+		return cost.UnpricedBreakdown().Guarded(c.guardrailCost())
 	}
 	return priced.Breakdown()
 }
@@ -307,6 +329,8 @@ func (c *call) chargeCut(u *callback.CountedUsage) {
 		return
 	}
 	if r, ok := c.record(countedResponse(c.in.CallType, u)); ok {
+		// the answer is charged with them
+		r.Guardrails = 0
 		c.hand(r)
 	}
 }
@@ -378,14 +402,16 @@ func (c *call) stampCost(data []byte) []byte {
 		return data
 	}
 	priced, ok := c.priceOf(resp)
-	if _, reported := usage["cost"].(json.Number); !ok || priced.Cost <= 0 && !reported {
+	// the bill of the model, not of the guardrails
+	bill := priced.Unguarded()
+	if _, reported := usage["cost"].(json.Number); !ok || bill <= 0 && !reported {
 		// a bill of 0 is written only over a cost the provider stated
 		return data
 	}
 	if c.in.CallType == hook.CallTypeCompletion {
 		c.billStamped, c.upstreamCost = true, usage["cost"]
 	}
-	usage["cost"] = json.Number(pytext.OrjsonFloat(priced.Cost))
+	usage["cost"] = json.Number(pytext.OrjsonFloat(bill))
 	out, err := translate.Marshal(ev)
 	if err != nil {
 		return data

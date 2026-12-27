@@ -341,8 +341,12 @@ func TestConfigValidation(t *testing.T) {
 	if _, err := bedrock.New(base, guardrail.Params{"guardrailVersion": "1", "aws_region_name": "us-east-1"}); err == nil {
 		t.Fatal("expected an error without guardrailIdentifier")
 	}
-	base.Mode = guardrail.Mode{guardrail.LoggingOnly}
-	if _, err := bedrock.New(base, guardrail.Params{"guardrailIdentifier": "g", "guardrailVersion": "1", "aws_region_name": "us-east-1"}); err == nil {
-		t.Fatal("expected an error for an unsupported mode")
+	for _, base := range []guardrail.Base{
+		{Name: "b", Mode: guardrail.Mode{"pre_mcp_call"}},
+		{Name: "b", Mode: guardrail.Mode{guardrail.LoggingOnly}, LoggingOnlyScope: "both"},
+	} {
+		if _, err := bedrock.New(base, guardrail.Params{"guardrailIdentifier": "g", "guardrailVersion": "1", "aws_region_name": "us-east-1"}); err == nil {
+			t.Errorf("expected an error for %+v", base)
+		}
 	}
 }

@@ -56,6 +56,10 @@ type Priced struct {
 	// reasoning tokens cost, within Input and Output; none for a cost the provider states.
 	CacheRead, CacheCreation, Reasoning float64
 	Adjusted                            Adjusted
+	// Guardrails is what the call's guardrails cost, within Cost alone.
+	Guardrails float64
+	// unguarded is Cost without Guardrails (which a subtraction would not give back exactly).
+	unguarded float64
 	// ServiceTier is the tier the call was priced at, DataResidency the residency (empty: none).
 	ServiceTier, DataResidency string
 	// zeroed are the lines of a cache hit's breakdown the price it was charged nothing of had
@@ -94,6 +98,22 @@ func (p Priced) Charged(share float64) Priced {
 	a.MarginFixed *= share
 	a.MarginTotal *= share
 	return p
+}
+
+// Guarded is p with what the call's guardrails cost, which takes neither discount nor margin.
+func (p Priced) Guarded(guardrails float64) Priced {
+	p.unguarded = p.Cost
+	p.Cost += guardrails
+	p.Guardrails = guardrails
+	return p
+}
+
+// Unguarded is what the call cost without its guardrails.
+func (p Priced) Unguarded() float64 {
+	if p.Guardrails > 0 {
+		return p.unguarded
+	}
+	return p.Cost
 }
 
 // Plus is p and q, two calls priced on their own, as one: every amount added; a percentage, tier

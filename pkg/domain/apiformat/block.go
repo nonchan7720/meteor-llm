@@ -157,6 +157,8 @@ func tokens(v any) int {
 		return int(n)
 	case int:
 		return n
+	case int64:
+		return int(n)
 	case json.Number:
 		i, _ := n.Int64()
 		return int(i)

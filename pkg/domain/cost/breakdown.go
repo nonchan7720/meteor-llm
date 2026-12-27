@@ -28,6 +28,10 @@ type Breakdown struct {
 	MarginPercent     float64  `json:"margin_percent"`
 	MarginFixedAmount float64  `json:"margin_fixed_amount"`
 	MarginTotalAmount float64  `json:"margin_total_amount"`
+	// GuardrailCost is what the call's guardrails cost, within TotalCost.
+	GuardrailCost *float64 `json:"guardrail_cost,omitempty"`
+	// guardrailsAlone is a breakdown of nothing but them: the call was refused before it cost anything.
+	guardrailsAlone bool
 	// Unadjusted leaves the discount and the margin out, as LiteLLM logs a breakdown its
 	// adjustments did not run on (a Responses API stream served from the cache).
 	Unadjusted bool `json:"-"`
@@ -36,6 +40,12 @@ type Breakdown struct {
 // MarshalJSON writes the breakdown, without the discount and the margin when it is Unadjusted.
 func (b Breakdown) MarshalJSON() ([]byte, error) {
 	type plain Breakdown
+	if b.guardrailsAlone {
+		return json.Marshal(struct {
+			GuardrailCost *float64 `json:"guardrail_cost"`
+			TotalCost     float64  `json:"total_cost"`
+		}{b.GuardrailCost, b.TotalCost})
+	}
 	if !b.Unadjusted {
 		return json.Marshal(plain(b))
 	}
@@ -51,8 +61,23 @@ func (b Breakdown) MarshalJSON() ([]byte, error) {
 		CacheCreationCost *float64 `json:"cache_creation_cost,omitempty"`
 		ReasoningCost     *float64 `json:"reasoning_cost,omitempty"`
 		OriginalCost      float64  `json:"original_cost"`
+		GuardrailCost     *float64 `json:"guardrail_cost,omitempty"`
 	}{b.TotalCost, b.ServiceTier, b.DataResidency, b.VertexLocation, b.InputCost, b.OutputCost, b.ToolUsageCost,
-		b.CacheReadCost, b.CacheCreationCost, b.ReasoningCost, b.OriginalCost})
+		b.CacheReadCost, b.CacheCreationCost, b.ReasoningCost, b.OriginalCost, b.GuardrailCost})
+}
+
+// Guarded is b with what the call's guardrails cost; that alone when b is nil.
+func (b *Breakdown) Guarded(guardrails float64) *Breakdown {
+	if guardrails <= 0 {
+		return b
+	}
+	if b == nil {
+		return &Breakdown{TotalCost: guardrails, GuardrailCost: &guardrails, guardrailsAlone: true}
+	}
+	guarded := *b
+	guarded.TotalCost += guardrails
+	guarded.GuardrailCost = &guardrails
+	return &guarded
 }
 
 // Breakdown is how LiteLLM logs the call's cost.
@@ -73,6 +98,7 @@ func (p Priced) Breakdown() *Breakdown {
 		MarginPercent:     p.Adjusted.MarginPercent,
 		MarginFixedAmount: p.Adjusted.MarginFixed,
 		MarginTotalAmount: p.Adjusted.MarginTotal,
+		GuardrailCost:     positive(p.Guardrails),
 	}
 }
 

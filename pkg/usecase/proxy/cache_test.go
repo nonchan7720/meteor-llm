@@ -110,6 +110,41 @@ func (e *cacheEnv) upstreamCalls() int {
 
 const cachedBody = `{"model":"gpt","input":"hello"}`
 
+// The guardrails check a call the cache answers as one the provider does: the call that stored the answer
+// may have named none.
+func TestResponseCacheHitIsGuarded(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall} {
+		for _, stream := range []string{"", `,"stream":true`} {
+			t.Run(string(mode)+stream, func(t *testing.T) {
+				t.Parallel()
+				e := newCacheEnv(t, 0, &billed{guardrail.Base{Name: "b", Mode: guardrail.Mode{mode}}})
+				input, output := "bad", "fine"
+				if mode == guardrail.PostCall {
+					input, output = "fine", "bad"
+				}
+				answer := `{"id":"resp_up","object":"response","model":"gpt-4o","output":[{"type":"message","id":"m","role":"assistant","content":[{"type":"output_text","text":"` +
+					output + `"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+				e.gw.reply = reply(200, "application/json", answer)
+				if stream != "" {
+					e.gw.reply = reply(200, "text/event-stream", "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":"+answer+"}\n\n")
+				}
+				e.call(t, "key-a", `{"model":"gpt","input":"`+input+`"`+stream+`}`, nil)
+				e.store.wait(t, 1)
+				w := httptest.NewRecorder()
+				err := e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeResponses, Route: "/v1/responses", Header: http.Header{},
+					Body: []byte(`{"model":"gpt","input":"` + input + `"` + stream + `,"guardrails":["b"]}`), Auth: hook.UserAPIKeyAuth{APIKeyHash: "key-a"}}, w)
+				if n := e.upstreamCalls(); n != 1 {
+					t.Errorf("%d upstream calls", n)
+				}
+				if err == nil && !strings.Contains(w.Body.String(), "response.failed") || strings.Contains(w.Body.String(), "output_text") {
+					t.Errorf("%v: %s", err, w.Body)
+				}
+			})
+		}
+	}
+}
+
 // A call answered before is served from the cache, to the key that made it only: with its key in
 // a header, at no cost, and logged as a hit with the price it saved.
 func TestResponseCacheHit(t *testing.T) {

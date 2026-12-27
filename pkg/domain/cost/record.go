@@ -32,6 +32,9 @@ type Record struct {
 	// deployments (with their discounts and margins): it is added to the record's own price, and
 	// is the price of a record that has none (a LocalJev call's, whose chat calls answered it).
 	Settled *Priced `json:"settled,omitempty"`
+	// Guardrails is what the call's guardrails cost (see Map.GuardrailCost), which it is charged
+	// whether it was answered or not, and whatever its share.
+	Guardrails float64 `json:"guardrails,omitempty"`
 }
 
 // Input is the record to price, with the discounts and margins its cost takes.
@@ -142,6 +145,9 @@ func (p Pricer) Price(r Record) (Priced, bool) {
 	}
 	if ok && r.Charge != nil {
 		priced = priced.Charged(*r.Charge)
+	}
+	if r.Guardrails > 0 {
+		priced, ok = priced.Guarded(r.Guardrails), true
 	}
 	return priced, ok
 }
