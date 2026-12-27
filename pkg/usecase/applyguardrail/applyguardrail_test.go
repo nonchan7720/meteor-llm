@@ -452,25 +452,24 @@ func TestLoggingOnlyRefusal(t *testing.T) {
 // crasher is a logging_only guardrail that panics with the text it checks: in its own check, or, when late, once that
 // is over.
 type crasher struct {
-	base        guardrail.Base
-	late, armed bool
+	base guardrail.Base
+	late bool
 }
 
-func (c *crasher) Base() *guardrail.Base {
-	if c.armed {
-		c.armed = false
-		panic("so bad")
-	}
-	return &c.base
-}
+func (c *crasher) Base() *guardrail.Base { return &c.base }
 
 func (c *crasher) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
 	if !c.late {
 		panic(in.Texts[0])
 	}
-	c.armed = true
-	return in, nil
+	return in, lateCrash{}
 }
+
+// lateCrash is an error that panics once it is looked into: where the run is recorded, after the check.
+type lateCrash struct{}
+
+func (lateCrash) Error() string { return "late" }
+func (lateCrash) As(any) bool   { panic("so bad") }
 
 // What a logging_only guardrail refused is not in the log when another one panics, before it or after it; and when
 // the check of the log itself fails, the log is that of a refused call.
