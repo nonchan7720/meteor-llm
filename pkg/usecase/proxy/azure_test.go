@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,13 +27,13 @@ func TestAzureResponses(t *testing.T) {
 	t.Parallel()
 	e := newEnvOf(t, azureDeployments)
 	e.gw.reply = reply(200, "application/json", azureResponse)
-	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt-az","temperature":0.5,"input":[{"type":"message","role":"user","status":"completed","content":"hi"}],`+
+	w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt-az","temperature":1,"input":[{"type":"message","role":"user","status":"completed","content":"hi"}],`+
 		`"tools":[{"type":"function","function":{"name":"f","parameters":{"type":"object"}}}]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req, body := e.gw.last(t)
-	if req.Deployment.ID != "az-dep" || req.Path != "/responses" || body["model"] != "my-gpt-5" || body["temperature"] != 0.5 {
+	if req.Deployment.ID != "az-dep" || req.Path != "/responses" || body["model"] != "my-gpt-5" || body["temperature"] != 1.0 {
 		t.Errorf("upstream %+v %v", req, body)
 	}
 	if item := body["input"].([]any)[0].(map[string]any); item["status"] != nil || item["content"] != "hi" {
@@ -51,6 +52,32 @@ func TestAzureResponses(t *testing.T) {
 	}
 	if p := e.rec.successes[0].Payload; p.CustomLLMProvider != "azure" || p.Model != "azure/responses/my-gpt-5" || p.TotalTokens != 5 {
 		t.Errorf("payload %+v", p)
+	}
+}
+
+// A parameter the model does not take is refused, unless the call drops it: then neither the request nor
+// its log has it. extra_body's fields are sent as they are.
+func TestResponsesParams(t *testing.T) {
+	t.Parallel()
+	e := newEnvOf(t, azureDeployments)
+	e.gw.reply = reply(200, "application/json", azureResponse)
+	const body = `"input":"hi","reasoning":{"effort":"low"},"max_output_tokens":5,"extra_body":{"max_output_tokens":4}}`
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt",`+body)
+	if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != 400 || he.Class != "UnsupportedParamsError" {
+		t.Fatalf("error %v", err)
+	}
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","drop_params":true,`+body); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := e.gw.last(t); sent["reasoning"] != nil || sent["max_output_tokens"] != 4.0 || sent["input"] != "hi" {
+		t.Errorf("sent %v", sent)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("successes %d", len(e.rec.successes))
+	}
+	if p := e.rec.successes[0].Payload.ModelParameters; len(p) != 1 || fmt.Sprint(p["max_output_tokens"]) != "16" {
+		t.Errorf("logged parameters %v", p)
 	}
 }
 

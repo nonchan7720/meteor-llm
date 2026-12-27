@@ -47,6 +47,19 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 
 `drop_params` を有効にしても、続きを要求する `thread`（`type: continue`）は会話が失われるので 404、Messages → OpenAI の `stop_sequences` は外すと応答が変わる（LiteLLM は Chat Completions に回して効かせる）ので 400 のままです。
 
+### OpenAI・Azure の Responses API のパラメータ
+
+Responses API に送る呼び出し（Messages API から変換したものも）は、LiteLLM の `map_openai_params_for_deployment` と同じく、モデルが受け付ける形にそろえてから送り、ログの `model_parameters` にも同じものを残します。モデルが何を受け付けるかは、同梱のコストマップ（`fallback_generalizations` の規則を含む）に、デプロイメントの `model_info` を重ねて判断します。「400」は `UnsupportedParamsError` で、`drop_params` が有効なら外して送ります。
+
+- **`reasoning.effort`（OpenAI）**: 推論すると分かっていないモデルでは 400 です（外すときは `reasoning` ごと）。コストマップにないモデルで使うには、`model_info` に `supports_reasoning: true` を書きます。LiteLLM と同じく、同じモデルのほかのデプロイメントにも効きます。
+- **GPT-5 以降のモデル**（Azure では `gpt5_series/` も）: コストマップで無効になっている `reasoning.effort` は 400 です（外すのは `effort` だけ）。1 以外の `temperature` と `top_p` は、推論しないとき（`effort: none`、または既定が `none` のモデルで `effort` なし）を除いて 400 です。
+- **o シリーズの `temperature`**: OpenAI ではそのまま送り（`drop_params` なら外す）、Azure では 400 です。
+- **`context_management`（Azure）**: 400 です。LiteLLM と同じく、`drop_params` では外さずに送ります。
+- **`max_output_tokens`**: 1〜15 は、OpenAI の下限の 16 にします。
+- **`model_info.reasoning_effort_levels`**: デプロイメントが受け付ける強さの一覧です。一覧にない強さは、近い強いほうに丸めます。`reasoning_effort_rounding: down`（`model_info` か `litellm_settings`）なら弱いほうです。`default` は送りません。
+
+`extra_body` の項目は、この処理を通さずに送り、ログにも残しません（次の節）。
+
 ## `extra_body`
 
 Responses API の `extra_body` の項目は、LiteLLM と同じく、上流へのリクエストに最後に重ねます。ただし次の項目は重ねません。

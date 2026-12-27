@@ -9,23 +9,32 @@ import (
 )
 
 // A native Responses provider gets model, input and the Responses API's own fields that are not
-// null, the metadata OpenAI takes, and extra_body's fields last, but for the model and the stream the
-// proxy decides; LiteLLM's own fields never.
+// null, the metadata OpenAI takes and the stream options it has; LiteLLM's own fields never. The fields
+// of extra_body are apart.
 func TestResponses(t *testing.T) {
 	t.Parallel()
 	body := map[string]any{
 		"model": "gpt", "input": "hi", "temperature": 0.5, "top_p": nil, "fastest_response": true,
 		"num_retries": 2, "stop": []any{"x"}, "unknown": 1,
-		"metadata":   map[string]any{"b": "2", "a": "1", "num": 1, "hidden_params": "h"},
-		"extra_body": map[string]any{"foo": 1, "temperature": 0.3, "model": "other", "stream": true},
+		"metadata":       map[string]any{"b": "2", "a": "1", "num": 1, "hidden_params": "h"},
+		"extra_body":     map[string]any{"foo": 1, "temperature": 0.3},
+		"stream_options": map[string]any{"include_usage": true, "include_obfuscation": false},
 	}
 	got := nativeparams.Responses(body, []string{"b", "a"})
 	want := map[string]any{
-		"model": "gpt", "input": "hi", "temperature": 0.3, "foo": 1,
-		"metadata": map[string]any{"b": "2", "a": "1"},
+		"model": "gpt", "input": "hi", "temperature": 0.5,
+		"metadata":       map[string]any{"b": "2", "a": "1"},
+		"stream_options": map[string]any{"include_obfuscation": false},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+	if extra := nativeparams.ExtraBody(body); !reflect.DeepEqual(extra, map[string]any{"foo": 1, "temperature": 0.3}) {
+		t.Errorf("extra body %v", extra)
+	}
+	// stream options the Responses API has not are not sent
+	if got := nativeparams.Responses(map[string]any{"stream_options": map[string]any{"include_usage": true}}, nil); len(got) != 0 {
+		t.Errorf("stream options %v", got)
 	}
 	// a metadata that is no object is not sent
 	if got := nativeparams.Responses(map[string]any{"model": "gpt", "metadata": "x"}, nil); got["metadata"] != nil {
@@ -109,5 +118,17 @@ func TestMetadataOrder(t *testing.T) {
 		if got := nativeparams.MetadataOrder([]byte(tt.raw)); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: got %v, want %v", tt.raw, got, tt.want)
 		}
+	}
+}
+
+// The fields of extra_body go over the request, but for the model and the stream the proxy decides.
+func TestExtraBody(t *testing.T) {
+	t.Parallel()
+	body := map[string]any{"extra_body": map[string]any{"foo": 1, "model": "other", "stream": true}}
+	if got := nativeparams.ExtraBody(body); !reflect.DeepEqual(got, map[string]any{"foo": 1}) {
+		t.Errorf("got %v", got)
+	}
+	if got := nativeparams.ExtraBody(map[string]any{"extra_body": "x"}); len(got) != 0 {
+		t.Errorf("got %v", got)
 	}
 }

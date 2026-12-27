@@ -59,6 +59,7 @@ type Proxy struct {
 	// costs prices the calls; spend counts their cost against the scopes their headers name (nil
 	// for none)
 	costs        *cost.Map
+	capabilities *cost.Capabilities // what costs says of the models
 	adjustments  cost.Adjustments
 	spend        *spend.Tracker
 	spendHeaders spend.Headers
@@ -96,8 +97,23 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
 	}
+	s.capabilities = capabilities(s.costs, deployments.All())
 	s.buildAutoRouters()
 	return s
+}
+
+// capabilities is what the cost map says of the models of the deployments, which LiteLLM's Router
+// registers in it.
+func capabilities(m *cost.Map, deployments []llm.Deployment) *cost.Capabilities {
+	if m == nil {
+		m = cost.Default()
+	}
+	registered := make([]cost.Registration, len(deployments))
+	for i, d := range deployments {
+		id, _ := d.Info["id"].(string)
+		registered[i] = cost.Registration{Provider: string(d.Provider), Model: d.UpstreamModel, ID: id, Info: d.Info}
+	}
+	return m.Capabilities(registered)
 }
 
 // Models lists the model groups clients can ask for.
