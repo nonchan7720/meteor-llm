@@ -1053,8 +1053,8 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	failed := h.tr.classify(h.failure)
 	if failed == nil {
 		c.done(c.answered(c.response))
+		c.storeStream(ctx, h.frames, h.tr.chatCompletion())
 		if !h.unlogged() {
-			c.storeStream(ctx, h.frames, h.tr.chatCompletion())
 			if h.wrapped != nil && h.ct() == hook.CallTypeAnthropicMessages {
 				c.counted = h.wrapped.logged()
 			}
