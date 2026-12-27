@@ -11,6 +11,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
 // rows keeps the rows it is given, after fails failures; block holds each write until it is closed or the
@@ -192,5 +195,30 @@ func TestNoWriter(t *testing.T) {
 	w.Add(call(), Texts{})
 	if err := w.Close(t.Context()); err != nil {
 		t.Error(err)
+	}
+}
+
+// The id a client chose for its call is not stored in the clear, nor does one of any length keep the row out.
+func TestKeepNamesNoIDOfTheClient(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{strings.Repeat("é", 256), "call of " + secretText} {
+		repo, s := &rows{}, sealer(t, "sk-1")
+		logger, out := logged()
+		w := NewWriter(repo, s, logger)
+		req := &hook.Request{CallID: id, StartTime: time.Now(), Block: &hook.Block{GuardrailName: "g", Mode: "pre_call", Texts: []string{secretText}}}
+		Keep(w, req, time.Now(), *req.Block)
+		if err := w.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(repo.rows) != 1 || out.Len() != 0 {
+			t.Fatalf("%d rows; %s", len(repo.rows), out)
+		}
+		row := repo.rows[0]
+		if got, err := s.open(row); err != nil || got.Refused[0] != secretText {
+			t.Errorf("%+v %v", got, err)
+		}
+		if row.Call.ID != callback.CallID(req) || len(row.Call.ID) != 36 {
+			t.Errorf("stored as %q, logged as %q", row.Call.ID, callback.CallID(req))
+		}
 	}
 }

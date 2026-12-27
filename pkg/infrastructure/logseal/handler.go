@@ -26,6 +26,9 @@ var name = regexp.MustCompile(`^[A-Za-z0-9*\[\]._:/@+=-]{1,128}$`)
 // of a text in base64: it is for a value whose writer is trusted, to catch the one that is no name.
 func IsName(s string) bool { return name.MatchString(s) }
 
+// uuid is the form of a call's id that is written as it is: a client can choose another, and write a text in it.
+var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
 // line is what is written as it is of a line of the log.
 type line struct {
 	// plain are the keys of its attributes that hold what the config, the code or the proxy's own counting gives.
@@ -157,7 +160,7 @@ func (h *Handler) sealed(is line, attrs []slog.Attr) []slog.Attr {
 			out = append(out, slog.Attr{Key: a.Key, Value: slog.GroupValue(h.sealed(line{}, v.Group())...)})
 			continue
 		}
-		if slices.Contains(is.plain, a.Key) {
+		if slices.Contains(is.plain, a.Key) && (a.Key != "call_id" || uuid.MatchString(v.String())) {
 			out = append(out, slog.Attr{Key: a.Key, Value: v})
 			continue
 		}
