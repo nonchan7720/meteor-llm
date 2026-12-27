@@ -29,5 +29,6 @@
 ## LiteLLM との差分
 
 - ログに載せるリクエストヘッダー（`metadata.requester_custom_headers` など）では、LiteLLM が伏せる認証ヘッダーに加えて、名前に `token`・`secret`・`password`・`passwd`・`credential`・`auth`・`apikey`・`api-key` の語を含むヘッダー（`X-Auth-Token`・`X-Access-Token` など。`x-pass-` 付きも）の値も `***REDACTED***` にします。LiteLLM はこれらをそのままログに出しますが、トークンをログに残さないためです。語は `-` か `_` で区切った単位で見るので、`X-Max-Tokens` のような件数は伏せません。
+- 値が認証情報の形をしているヘッダーは、名前に関係なく値を `***REDACTED***` にします（`User-Agent` から作る `user_agent` と `request_tags` も同じ）。見る形は LiteLLM が自分のログで伏せるもの（`sk-…`・`Bearer …`・JWT・AWS のアクセスキー ID・`password=…` など）だけで、長さやでたらめさでは判断しません。クライアントが `x-litellm-call-id` にこの形の値を送ったときは、`id` と `litellm_call_id`、otel の `litellm.call_id`、コストの集計の記録には、代わりに meteor-llm が作った ID を使います。応答ヘッダーには送られた値をそのまま返します。LiteLLM はどちらもそのままログに出します。
 
 未移植の機能は各パッケージのドキュメントコメントに書いています。

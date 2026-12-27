@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/secret"
 )
 
 // PayloadInput is what a StandardLoggingPayload is built from.
@@ -129,6 +130,9 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	userAgent, requesterIP := req.Headers.Get("User-Agent"), in.RequesterIP
 	if in.Unreadable {
 		userAgent, requesterIP = "", ""
+	}
+	if secret.In(userAgent) {
+		userAgent = redactedValue
 	}
 	model := in.UpstreamModel
 	if model == "" {
@@ -662,7 +666,10 @@ func headerWords(name string) []string {
 // keptHeader leaves out, and with credentials masked.
 func redactedHeaders(h http.Header, host string) map[string]any {
 	out := map[string]any{}
-	if host != "" {
+	switch {
+	case secret.In(host):
+		out["host"] = redactedValue
+	case host != "":
 		out["host"] = host
 	}
 	for name, values := range redactedHeader(h) {
@@ -687,14 +694,15 @@ func customHeaders(h http.Header) map[string]string {
 }
 
 // redactedHeader is h without the headers keptHeader leaves out, and with the value of every
-// credential header masked: the request headers a callback may see.
+// credential header masked, and of every other that holds what has the shape of a credential, which
+// LiteLLM logs as it came: the request headers a callback may see.
 func redactedHeader(h http.Header) http.Header {
 	out := http.Header{}
 	for name, values := range h {
 		lower := strings.ToLower(name)
 		switch {
 		case len(values) == 0 || !keptHeader(lower):
-		case isCredentialHeader(lower):
+		case isCredentialHeader(lower), slices.ContainsFunc(values, secret.In):
 			out[name] = []string{redactedValue}
 		default:
 			out[name] = slices.Clone(values)
