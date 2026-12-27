@@ -99,8 +99,8 @@ func TestChatStreamEnd(t *testing.T) {
 		coded    = `data: {"error":{"message":"slow down","type":"requests","code":429}}` + "\n\n"
 		filtered = `data: {"id":"","object":"","created":0,"model":"","choices":[],"prompt_filter_results":[{"prompt_index":0,"content_filter_results":{}}]}` + "\n\n"
 		usage    = `"stream_options":{"include_usage":true}`
-		throttle = "event: throttlingException\ndata: {\"message\":\"slow down\"}\n\n"
-		invalid  = "event: validationException\ndata: {\"message\":\"bad\"}\n\n"
+		throttle = "event: exception:throttlingException\ndata: {\"message\":\"slow down\"}\n\n"
+		invalid  = "event: exception:validationException\ndata: {\"message\":\"bad\"}\n\n"
 	)
 	role, text := chatDelta(`{"role":"assistant","content":""}`, "null"), chatDelta(`{"content":"Hello"}`, "null")
 	stop, reasoning := chatDelta(`{}`, `"stop"`), chatDelta(`{"reasoning_content":"let me think"}`, "null")
