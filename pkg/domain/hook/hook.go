@@ -108,6 +108,7 @@ type Request struct {
 
 // Block is a guardrail's refusal of a request or of its answer.
 type Block struct {
+	// GuardrailName is empty for a call whose log could not be checked, which is taken for refused.
 	GuardrailName string
 	// Mode is when the guardrail ran: pre_call, during_call, post_call or logging_only.
 	Mode string

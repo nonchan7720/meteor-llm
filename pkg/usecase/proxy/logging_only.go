@@ -21,7 +21,7 @@ import (
 // Of a stream that a post_call guardrail replaced they check the answer it replaced, and of one it could
 // not check the request alone, as LiteLLM does. LiteLLM logs a whole answer that a guardrail replaced as
 // a failure, which they do not check.
-func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) scanned {
+func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context, *scanned) {
 	guards := c.loggingOnly()
 	if len(guards) == 0 || c.replaced && c.refusedAnswer != nil {
 		return nil
@@ -36,36 +36,40 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) scanned {
 		response = deepCopy(response)
 	}
 	own := c.refusedAnswer == nil
-	return func(ctx context.Context) scanned {
+	return func(ctx context.Context, found *scanned) {
 		var request, answer bool
-		var found scanned
-		for _, g := range guards {
+		check := func(g guardrail.Guardrail) {
 			logged := *req
 			logged.GuardrailInformation, logged.Masked = nil, nil
+			// what is found counts even if the rest fails
+			defer func() {
+				refused := logged.LogRefusals[len(req.LogRefusals):]
+				req.LogRefusals = logged.LogRefusals
+				found.refused = logged.LogRefusals
+				found.masked = append(found.masked, logged.Masked...)
+				if ev != nil {
+					ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
+				}
+				of := req
+				if ev != nil {
+					of = ev.Request
+				}
+				if of.Block == nil {
+					// a call that another guardrail stopped is stored as such
+					blockedtext.Keep(c.s.blocked, req, time.Now(), refused...)
+				}
+			}()
 			inRequest, inAnswer := apiformat.GuardLogged(ctx, g, &logged, response)
 			request, answer = request || inRequest, answer || inAnswer
-			req.LogRefusals = logged.LogRefusals
-			found.masked = append(found.masked, logged.Masked...)
 			guardrail.Price(logged.GuardrailInformation, c.s.costs)
-			if ev == nil {
-				continue
-			}
-			ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
 		}
-		found.refused = req.LogRefusals
-		of := req
-		if ev != nil {
-			of = ev.Request
-		}
-		if of.Block == nil {
-			// a call that another guardrail stopped is stored as such
-			blockedtext.Keep(c.s.blocked, req, time.Now(), found.refused...)
+		for _, g := range guards {
+			check(g)
 		}
 		if ev == nil {
-			return found
+			return
 		}
 		r := *ev.Request
-		found.apply(&r)
 		if request {
 			r.Body = req.Body
 			ev.Payload.Messages = callback.LoggedMessages(&r)
@@ -81,7 +85,6 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) scanned {
 			ev.Payload.Response = callback.LoggedResponse(r.CallType, response)
 		}
 		ev.Request = &r
-		return found
 	}
 }
 
@@ -90,13 +93,20 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) scanned {
 type scanned struct {
 	masked  []string
 	refused []hook.Block
+	// failed is whether they did not get to the end of it, but for a failure of their own
+	failed bool
 }
 
-// apply sets on req, the request of a log, what is not to be in it.
-func (s scanned) apply(req *hook.Request) {
+// apply sets on ev, a log of the call, what is not to be in it.
+func (s scanned) apply(ev *callback.LogEvent) {
+	req := *ev.Request
 	req.Masked = append(slices.Clip(req.Masked), s.masked...)
 	if req.Block == nil {
 		req.Block = hook.LoggedBlock(s.refused)
+	}
+	ev.Request = &req
+	if s.failed {
+		callback.Withhold(ev)
 	}
 }
 
