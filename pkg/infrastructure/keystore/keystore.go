@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/url"
 	"slices"
@@ -50,19 +51,51 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	if t.maxOpen > 0 {
 		db.SetMaxOpenConns(t.maxOpen)
 	}
-	if t.schema != "" {
-		// Prisma creates the schema it is given; search_path names it for the tables
-		if _, err := db.ExecContext(ctx, "CREATE SCHEMA IF NOT EXISTS "+quoteIdent(t.schema)); err != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("create the schema %q: %w", t.schema, err)
-		}
-	}
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialects[t.driver], db)))
-	if err := client.Schema.Create(ctx); err != nil {
+	if err := migrate(ctx, db, client, t.schema); err != nil {
 		_ = client.Close()
-		return nil, fmt.Errorf("migrate the database: %w", err)
+		return nil, err
 	}
 	return &Store{client: client}, nil
+}
+
+// migrations is how often a migration is tried, at most.
+const migrations = 20
+
+// migrate creates the tables and columns the database lacks. Processes that start together on one database
+// each find the same ones missing, and all but the first to make one fail: they look again at what is
+// missing then. A lock would need a connection that keeps its session, which PgBouncer does not give.
+func migrate(ctx context.Context, db *sql.DB, client *ent.Client, schema string) error {
+	if err := db.PingContext(ctx); err != nil {
+		return fmt.Errorf("connect to the database: %w", err)
+	}
+	var err error
+	for try := range migrations {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return err
+			case <-time.After(rand.N(time.Duration(min(try, 5)) * 20 * time.Millisecond)):
+			}
+		}
+		if err = migrateOnce(ctx, db, client, schema); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+func migrateOnce(ctx context.Context, db *sql.DB, client *ent.Client, schema string) error {
+	if schema != "" {
+		// Prisma creates the schema it is given; search_path names it for the tables
+		if _, err := db.ExecContext(ctx, "CREATE SCHEMA IF NOT EXISTS "+quoteIdent(schema)); err != nil {
+			return fmt.Errorf("create the schema %q: %w", schema, err)
+		}
+	}
+	if err := client.Schema.Create(ctx); err != nil {
+		return fmt.Errorf("migrate the database: %w", err)
+	}
+	return nil
 }
 
 var dialects = map[string]string{"sqlite": dialect.SQLite, "mysql": dialect.MySQL, "pgx": dialect.Postgres}

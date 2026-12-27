@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -196,6 +198,99 @@ func TestPrismaURL(t *testing.T) {
 			t.Errorf("the key is in the public schema too: %v", err)
 		}
 	}
+}
+
+// envOpen and envStart make this test binary one of the processes of TestConcurrentOpen: the database to
+// open, and when (Unix nanoseconds).
+const (
+	envOpen  = "METEOR_TEST_OPEN_DATABASE"
+	envStart = "METEOR_TEST_OPEN_AT"
+)
+
+func TestOpenAsProcess(t *testing.T) {
+	url := os.Getenv(envOpen)
+	if url == "" {
+		t.Skip("run by TestConcurrentOpen")
+	}
+	at, err := strconv.ParseInt(os.Getenv(envStart), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Until(time.Unix(0, at)))
+	s, err := keystore.Open(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if _, _, err := s.List(t.Context(), apikey.Filter{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Processes that start at the same moment on a new database all open it: one makes a table while the others
+// are about to.
+func TestConcurrentOpen(t *testing.T) {
+	for _, url := range storeURLs(t) {
+		driver, _, _ := keystore.DSN(url)
+		t.Run(driver, func(t *testing.T) {
+			for round := range 3 {
+				env := append(os.Environ(), envOpen+"="+newDatabase(t, driver, url, round),
+					fmt.Sprintf("%s=%d", envStart, time.Now().Add(500*time.Millisecond).UnixNano()))
+				var wg sync.WaitGroup
+				for range 6 {
+					wg.Go(func() {
+						cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestOpenAsProcess$")
+						cmd.Env = env
+						if out, err := cmd.CombinedOutput(); err != nil {
+							t.Errorf("round %d: %v\n%s", round, err, out)
+						}
+					})
+				}
+				wg.Wait()
+			}
+		})
+	}
+}
+
+// newDatabase is the URL of an empty database of its own (a schema on PostgreSQL) next to the one at url.
+func newDatabase(t *testing.T, driver, url string, i int) string {
+	t.Helper()
+	if driver == "sqlite" {
+		return "sqlite://" + filepath.Join(t.TempDir(), "new.db")
+	}
+	name := fmt.Sprintf("concurrent_open_%d", i)
+	d, dsn, err := keystore.DSN(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop, u := "DROP SCHEMA IF EXISTS "+name+" CASCADE", url+"&schema="+name
+	if !strings.Contains(url, "?") {
+		u = url + "?schema=" + name
+	}
+	create := ""
+	if driver == "mysql" {
+		drop, create = "DROP DATABASE IF EXISTS "+name, "CREATE DATABASE "+name
+		base, query, _ := strings.Cut(url, "?")
+		u = base[:strings.LastIndex(base, "/")+1] + name + "?" + query
+	}
+	run := func(ctx context.Context, statements ...string) {
+		db, err := sql.Open(d, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		for _, stmt := range statements {
+			if stmt == "" {
+				continue
+			}
+			if _, err := db.ExecContext(ctx, stmt); err != nil {
+				t.Errorf("%s: %v", stmt, err)
+			}
+		}
+	}
+	run(t.Context(), drop, create)
+	t.Cleanup(func() { run(context.Background(), drop) })
+	return u
 }
 
 func TestConcurrentWrites(t *testing.T) {
