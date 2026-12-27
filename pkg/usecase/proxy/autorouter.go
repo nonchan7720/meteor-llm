@@ -389,6 +389,9 @@ func (c *call) rawRouted() bool { return c.routedGroup != "" && c.rawModelName }
 // else, on a stream (no resp), the deployment's model.
 func (c *call) bridgeModel(resp map[string]any) string {
 	if !c.rawRouted() && (c.routedGroup == "" || c.servedGroup == "") {
+		if resp == nil && c.in.CallType == hook.CallTypeCompletion && c.routedGroup == "" {
+			return c.chunkModel()
+		}
 		return c.req.Model
 	}
 	if model, _ := resp["model"].(string); model != "" {

@@ -2,12 +2,15 @@
 // LiteLLM's router does.
 //
 // Until the stream sent output (the Responses API's events past response.created, in_progress and
-// queued; the Messages API's first content_block_delta; the first Chat Completions chunk with
-// content, a tool call or a finish reason), its events are held back: a failure is
+// queued; the Messages API's first content_block_delta), its events are held back: a failure is
 // retried or sent to a fallback as if the deployment had refused the call, and the client never sees
-// the failed stream. Once output went out, a Messages or Chat Completions stream ends with its error. A Responses stream
+// the failed stream. Once output went out, a Messages stream ends with its error. A Responses stream
 // that sent text (and began no tool call) goes on with a fallback asked to continue the text where it
 // stopped: the fallback's events follow the ones already sent (see Stitch).
+//
+// A Chat Completions stream is held back only until its first chunk, which LiteLLM's router reads before
+// it answers. After it, a stream that generated nothing yet goes on with a fallback, whose whole answer
+// follows the chunks already sent; one that did ends with its error.
 package midstream
 
 import (
@@ -21,6 +24,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
@@ -95,44 +99,33 @@ func (p *Progress) See(ct hook.CallType, data []byte) {
 			}
 		}
 	}
-	if !p.output {
+	if !p.output && ct != hook.CallTypeCompletion {
 		p.held++
 		p.output = p.held >= MaxHeld
 	}
 }
 
-// seeChat reads a chunk of a Chat Completions stream: a delta with content, reasoning or a tool
-// call (or a finish reason) is output.
+// generatedFields are the fields of a chat delta whose value, if any, is generated content
+// (_CONTENT_DELTA_KEYS); a refusal or a finish reason is none.
+var generatedFields = []string{
+	"content", "tool_calls", "function_call", "reasoning_content", "reasoning_details", "thinking_blocks",
+	"reasoning_items", "audio", "images", "annotations",
+}
+
+// seeChat reads a chunk of a Chat Completions stream: output is what its first choice generated
+// (_stream_chunks_have_generated_content).
 func (p *Progress) seeChat(data []byte) {
 	var chunk struct {
 		Choices []struct {
-			FinishReason *string `json:"finish_reason"`
-			Delta        struct {
-				Content          string `json:"content"`
-				ReasoningContent string `json:"reasoning_content"`
-				Refusal          string `json:"refusal"`
-				ToolCalls        []struct {
-					Function struct {
-						Name      string `json:"name"`
-						Arguments string `json:"arguments"`
-					} `json:"function"`
-				} `json:"tool_calls"`
-			} `json:"delta"`
+			Delta map[string]any `json:"delta"`
 		} `json:"choices"`
 	}
 	if json.Unmarshal(data, &chunk) != nil {
 		return
 	}
-	for _, c := range chunk.Choices {
-		d := c.Delta
-		if d.Content != "" || d.ReasoningContent != "" || d.Refusal != "" || len(d.ToolCalls) > 0 || c.FinishReason != nil {
-			p.output = true
-		}
-		p.text.WriteString(d.Content)
-		p.all.WriteString(d.Content)
-		for _, t := range d.ToolCalls {
-			p.toolCall = true
-			p.all.WriteString(t.Function.Arguments)
+	for i, c := range chunk.Choices {
+		for _, k := range generatedFields {
+			p.output = p.output || i == 0 && jsonvalue.Truthy(c.Delta[k])
 		}
 	}
 }

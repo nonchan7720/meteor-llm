@@ -202,9 +202,13 @@ func (f *failures) record(err error) (int, string) {
 // the provider's error, if it named one, as LiteLLM's proxy sends it (anthropic_error_sse_frame).
 func (f *failures) anthropicError(status int, message string) []byte {
 	event := messagesbridge.AnthropicError(status, message)
-	if se, ok := errors.AsType[*hook.ServiceError](f.failure); ok && (reportedError{code: se.Code}).named() {
-		if detail, ok := event["error"].(map[string]any); ok {
-			detail["provider_specific_fields"] = map[string]any{"code": se.Code}
+	if se, ok := errors.AsType[*hook.ServiceError](f.failure); ok {
+		fields := se.Fields
+		if fields == nil {
+			fields = reportedError{code: se.Code}.fields()
+		}
+		if detail, ok := event["error"].(map[string]any); ok && len(fields) > 0 {
+			detail["provider_specific_fields"] = fields
 		}
 	}
 	data, _ := json.Marshal(event)

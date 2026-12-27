@@ -124,7 +124,7 @@ func Response(model string, body map[string]any, messages []any, optional map[st
 	if !ok {
 		return nil, missing("stopReason")
 	}
-	finish := mapFinishReason(stop)
+	finish := MapFinishReason(stop)
 	if jsonMode && len(filtered) == 0 && len(tools) > 0 && finish == "tool_calls" {
 		finish = "stop"
 	}
@@ -401,8 +401,8 @@ func toolCallInContent(msg map[string]any, tools any, finish string) string {
 	return "tool_calls"
 }
 
-// mapFinishReason is map_finish_reason.
-func mapFinishReason(reason any) string {
+// MapFinishReason is map_finish_reason.
+func MapFinishReason(reason any) string {
 	if s, ok := reason.(string); ok {
 		if mapped, ok := cmFinishReasons[s]; ok {
 			return mapped

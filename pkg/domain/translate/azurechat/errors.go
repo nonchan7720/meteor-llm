@@ -54,6 +54,26 @@ func MapError(status int, body string) (int, string, string) {
 	return status, class, "litellm." + class + ": " + detail
 }
 
+// MapStreamError is the status, class and message of the exception LiteLLM's proxy answers the client with
+// for an error in Azure's stream, which has no status of its own: _map_azure_exception goes by its code and
+// message alone.
+func MapStreamError(code, message string) (int, string, string) {
+	body, _ := json.Marshal(map[string]any{"error": map[string]any{"code": code, "message": message}})
+	status, class, mapped := MapError(http.StatusBadRequest, string(body))
+	switch class {
+	case "InternalServerError":
+		status = http.StatusInternalServerError
+	case "NotFoundError":
+		status = http.StatusNotFound
+	case "BadRequestError":
+		if code != "invalid_encrypted_content" && !strings.Contains(message, "could not be verified") &&
+			!strings.Contains(message, "invalid_request_error") {
+			return http.StatusInternalServerError, "APIError", message
+		}
+	}
+	return status, class, mapped
+}
+
 // errorMessage is the message of Azure's error body ({"error": {"message"}}), else the body: the
 // message of the openai SDK's APIStatusError LiteLLM's AzureOpenAIError carries.
 func errorMessage(body string) string {
