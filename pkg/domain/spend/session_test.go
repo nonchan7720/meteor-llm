@@ -28,6 +28,7 @@ func TestSessionOf(t *testing.T) {
 		{"opencode", http.Header{"X-Session-Id": {id}}, id},
 		{"vendor before opencode", http.Header{"X-Session-Id": {"opencode-1"}, "X-Parent-Session-Id": {"parent-01"}}, "parent-01"},
 		{"too long for a group", http.Header{"X-Litellm-Session-Id": {strings.Repeat("a", 129)}}, ""},
+		{"a credential", http.Header{"X-Litellm-Session-Id": {"sk-proj-0123456789abcdef"}}, ""},
 		{"not printable", http.Header{"X-Litellm-Session-Id": {"a b"}}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -252,6 +252,13 @@ func clientCallIDCases() []compatCase {
 			logs:    1,
 		},
 		{
+			// answered to the client, not logged (known_test.go)
+			name:    "call-id/credential",
+			req:     clientRequest{Path: "/v1/responses", Header: id("sk-compat-call-0123456789"), Body: responses},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
 			name:    "call-id/provider-error",
 			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call-2"), Body: responses},
 			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)},

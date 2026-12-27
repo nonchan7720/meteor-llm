@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/secret"
 )
 
 // The headers a client names its session with, as LiteLLM's get_chain_id_from_headers reads them.
@@ -28,7 +30,8 @@ var (
 // reads it, first first: x-litellm-trace-id, x-litellm-session-id, any x-<vendor>-session-id
 // (Claude Code's x-claude-code-session-id), Codex's session-id or thread-id (from Codex only), and
 // x-session-id (opencode). Empty for none, or for one a queue's message group cannot hold (more
-// than 128 characters, or other than printable ASCII). Of several x-<vendor>-session-id headers,
+// than 128 characters, or other than printable ASCII) or that holds a credential, which is not to be
+// kept in the queue. Of several x-<vendor>-session-id headers,
 // the first by name.
 func SessionOf(h http.Header) string {
 	get := func(name string) string { return h.Get(name) }
@@ -77,7 +80,7 @@ func sessionHeader(h http.Header, name string) string {
 }
 
 func group(v string) string {
-	if !groupValue.MatchString(v) {
+	if !groupValue.MatchString(v) || secret.In(v) {
 		return ""
 	}
 	return v
