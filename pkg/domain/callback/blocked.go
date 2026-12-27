@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -121,17 +122,26 @@ func Withhold(ev *LogEvent) {
 // uuid is the form of the ids the proxy makes.
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
-// CallID is the id of the call req for its log and for what else is kept of it: its own, unless that may hold what a
-// guardrail refused or masked, as a client can choose it. A refused call keeps no id but a uuid, as a short text may
-// be anywhere in another. In place of the id is one of the proxy's, the same for all that is kept of the call, which
-// says nothing of the one it is for.
+// guarded is whether a guardrail refused or masked something of the call.
+func guarded(req *hook.Request) bool {
+	return req.Block != nil || len(req.Masked) > 0 || req.AnswerMasked || req.SentUnmasked
+}
+
+// CallID is the id of the call req for its log and for what else is kept of it: its own, or, once a guardrail refused
+// or masked something of the call, its SafeCallID.
 func CallID(req *hook.Request) string {
-	id := req.CallID
-	masked := false
-	if m := mask.New(req.Masked); m != nil {
-		masked = m.Text(id) != id
+	if !guarded(req) {
+		return req.CallID
 	}
-	if id == "" || !masked && (req.Block == nil || uuid.MatchString(id) && newWriting(req).withheld(id) == id) {
+	return SafeCallID(req)
+}
+
+// SafeCallID is an id of the call req that holds nothing written in it, whatever a guardrail may still find: its own if
+// that is a uuid, as a client can choose another and write a text in it, encoded or in parts. In its place is one of
+// the proxy's, the same for all that is kept of the call, which says nothing of the one it is for.
+func SafeCallID(req *hook.Request) string {
+	id := req.CallID
+	if id == "" || uuid.MatchString(id) && !repeats(id, req) {
 		return id
 	}
 	h := hmac.New(sha256.New, idKey())
@@ -141,6 +151,17 @@ func CallID(req *hook.Request) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// repeats is whether the uuid id is a text of the call, or has one in it.
+func repeats(id string, req *hook.Request) bool {
+	if m := mask.New(req.Masked); m != nil && m.Text(id) != id {
+		return true
+	}
+	return slices.ContainsFunc(textsOf(req), func(text string) bool {
+		text = strings.TrimSpace(text)
+		return len(text) <= len(id) && long(text) && strings.Contains(id, strings.ToLower(text))
+	})
+}
+
 // idKey is a secret of this process: without it nobody can try which id one of CallID is for.
 var idKey = sync.OnceValue(func() []byte {
 	key := make([]byte, 32)
@@ -148,7 +169,11 @@ var idKey = sync.OnceValue(func() []byte {
 	return key
 })
 
-// renamed is ev as the log of a call with the id id. The trace of a call that is part of no other is its id.
+// callIDHeader is the header a client names its call in.
+const callIDHeader = "x-litellm-call-id"
+
+// renamed is ev as the log of a call with the id id, also where the client's header says another that is no uuid. The
+// trace of a call that is part of no other is its id.
 func renamed(ev *LogEvent, id string) *LogEvent {
 	out := *ev
 	req := *ev.Request
@@ -159,13 +184,46 @@ func renamed(ev *LogEvent, id string) *LogEvent {
 		}
 		return s
 	}
-	req.CallID, req.TraceID = id, of(req.TraceID)
-	out.Request = &req
-	if ev.Payload != nil {
-		p := *ev.Payload
-		p.ID, p.LiteLLMCallID, p.TraceID = of(p.ID), OptionalString(of(string(p.LiteLLMCallID))), of(p.TraceID)
-		out.Payload = &p
+	header := func(v string) string {
+		if v = of(v); v == redactedValue || uuid.MatchString(v) {
+			return v
+		}
+		return id
 	}
+	req.CallID, req.TraceID = id, of(req.TraceID)
+	req.Headers = maps.Clone(req.Headers)
+	for name, values := range req.Headers {
+		if strings.EqualFold(name, callIDHeader) {
+			values = slices.Clone(values)
+			for i, v := range values {
+				values[i] = header(v)
+			}
+			req.Headers[name] = values
+		}
+	}
+	out.Request = &req
+	if ev.Payload == nil {
+		return &out
+	}
+	p := *ev.Payload
+	p.ID, p.LiteLLMCallID, p.TraceID = of(p.ID), OptionalString(of(string(p.LiteLLMCallID))), of(p.TraceID)
+	p.Metadata.RequesterCustomHeaders = maps.Clone(p.Metadata.RequesterCustomHeaders)
+	for name, v := range p.Metadata.RequesterCustomHeaders {
+		if strings.EqualFold(name, callIDHeader) {
+			p.Metadata.RequesterCustomHeaders[name] = header(v)
+		}
+	}
+	if headers, ok := p.Metadata.RequesterMetadata["headers"].(map[string]any); ok {
+		headers = maps.Clone(headers)
+		for name, v := range headers {
+			if s, ok := v.(string); ok && strings.EqualFold(name, callIDHeader) {
+				headers[name] = header(s)
+			}
+		}
+		p.Metadata.RequesterMetadata = maps.Clone(p.Metadata.RequesterMetadata)
+		p.Metadata.RequesterMetadata["headers"] = headers
+	}
+	out.Payload = &p
 	return &out
 }
 
@@ -332,15 +390,23 @@ const (
 // one is part of unrelated words, and looked for as a word of its own.
 const minRepeated = 8
 
-func newWriting(req *hook.Request) writing {
+// textsOf are the texts of the call req: what a guardrail refused of it, and those of its request.
+func textsOf(req *hook.Request) []string {
 	callType := req.CallType
 	if callType == hook.CallTypePassThrough {
 		// a call of a guardrail alone, with the messages of a chat
 		callType = hook.CallTypeCompletion
 	}
 	slots, _ := apiformat.RequestSlots(callType, req.Body)
+	if req.Block == nil {
+		return apiformat.Texts(slots)
+	}
+	return slices.Concat(req.Block.Texts, apiformat.Texts(slots))
+}
+
+func newWriting(req *hook.Request) writing {
 	var w writing
-	for _, text := range slices.Concat(req.Block.Texts, apiformat.Texts(slots)) {
+	for _, text := range textsOf(req) {
 		if text = strings.TrimSpace(text); text != "" && !slices.Contains(w.texts, text) {
 			w.texts = append(w.texts, text)
 		}

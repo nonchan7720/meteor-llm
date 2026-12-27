@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -22,6 +23,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -765,4 +767,93 @@ func classifiedEnv(t *testing.T, gs []guardrail.Guardrail, opts []proxy.Option) 
 		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
 	}, tierGroups()...)
 	return systemOneEnvGuarded(t, srv, router.DefaultSettings(), gs, opts, ds...)
+}
+
+// namer gives a call the id a client may choose for it, with the marker in it.
+type namer struct{ base guardrail.Base }
+
+const chosenID = "call of " + marker
+
+func (n *namer) Base() *guardrail.Base { return &n.base }
+
+func (n *namer) ApplyGuardrail(_ context.Context, in guardrail.Inputs, req *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	req.CallID = chosenID
+	return in, nil
+}
+
+// spendQueue keeps the calls that are published.
+type spendQueue struct {
+	mu    sync.Mutex
+	calls []spend.Call
+}
+
+func (q *spendQueue) Publish(_ context.Context, b spend.Batch) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.calls = append(q.calls, b.Calls...)
+	return nil
+}
+
+func (q *spendQueue) Consume(ctx context.Context, _ func(context.Context, spend.Batch) error) error {
+	<-ctx.Done()
+	return nil
+}
+
+func (q *spendQueue) Close() error { return nil }
+
+// What is counted of a refused or masked call goes to a queue, which must not have what a client wrote in the id of the
+// call either: also when a logging_only guardrail finds it, once the call is counted.
+func TestSpendOfAGuardedCallHasNoTextInItsID(t *testing.T) {
+	t.Parallel()
+	for ct := range map[hook.CallType]bool{hook.CallTypeResponses: true, hook.CallTypeCompletion: true} {
+		for _, mode := range []guardrail.EventHook{guardrail.DuringCall, guardrail.PostCall, guardrail.LoggingOnly, "mask", ""} {
+			for _, soft := range []bool{false, true} {
+				for _, stream := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%s/soft=%v/stream=%v", ct, mode, soft, stream), func(t *testing.T) {
+						t.Parallel()
+						q := &spendQueue{}
+						tracker := spend.NewTracker(spend.NewMemory(), spend.WithQueue(q), spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+						gs := []guardrail.Guardrail{&namer{base: guardrail.Base{Name: "namer", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}}}
+						switch mode {
+						case "":
+						case "mask":
+							gs = append(gs, &masker{base: guardrail.Base{Name: "m", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}})
+						default:
+							gs = append(gs, refuser(mode, soft))
+						}
+						e := newCostEnvWith(t, gs, proxy.WithSpend(tracker, spend.DefaultHeaders()))
+						body, answer := markedCall(ct, stream)
+						e.gw.reply = answer
+						if mode == "mask" {
+							texts := privateCalls[ct]
+							body, answer = fmt.Sprintf(texts[0], private), reply(http.StatusOK, "application/json", fmt.Sprintf(texts[1], private))
+							if stream {
+								body, answer = strings.TrimSuffix(body, "}")+`,"stream":true}`, reply(http.StatusOK, "text/event-stream", fmt.Sprintf(texts[2], private))
+							}
+							e.gw.reply = answer
+						}
+						_ = e.call(t.Context(), ct, body, costHeader(), httptest.NewRecorder())
+						e.flush(t)
+						if err := tracker.Close(t.Context()); err != nil {
+							t.Fatal(err)
+						}
+						if len(q.calls) == 0 && (mode == guardrail.DuringCall || mode == "mask" && stream) {
+							return // refused before the provider answered, or an answer without its usage
+						}
+						if len(q.calls) != 1 {
+							t.Fatalf("%d calls counted", len(q.calls))
+						}
+						if id := q.calls[0].ID; (id == chosenID) != (mode == "") {
+							t.Errorf("counted as %q", id)
+						}
+						for _, ev := range append(e.rec.successes, e.rec.failures...) {
+							if logged := string(ev.Payload.LiteLLMCallID); logged != q.calls[0].ID {
+								t.Errorf("logged as %q, counted as %q", logged, q.calls[0].ID)
+							}
+						}
+					})
+				}
+			}
+		}
+	}
 }
