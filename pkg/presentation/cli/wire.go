@@ -48,9 +48,6 @@ type app struct {
 // newApp builds the guardrails, callbacks, key store and auth of cfg, and a mux serving
 // apply_guardrail and the health probes.
 func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app, error) {
-	if err := setIDKey(cfg.IDSecret()); err != nil {
-		return nil, err
-	}
 	gs, err := factory.Guardrails(cfg, factory.GuardrailTypes())
 	if err != nil {
 		return nil, err
@@ -58,6 +55,9 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 	callbacks, err := factory.Callbacks(cfg, factory.CallbackTypes(), logger)
 	if err != nil {
 		return nil, err
+	}
+	if err := setIDKey(cfg.IDSecret()); err != nil {
+		return nil, errors.Join(err, callbacks.Close(ctx))
 	}
 	a := &app{guardrails: gs, callbacks: callbacks, mux: http.NewServeMux()}
 	var keys apikey.Repository
