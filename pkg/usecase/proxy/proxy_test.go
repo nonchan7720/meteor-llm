@@ -584,13 +584,13 @@ func TestPostCallMasksResponse(t *testing.T) {
 	}
 }
 
-func TestUpstreamErrorPassesThrough(t *testing.T) {
+func TestUpstreamError(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(429, "application/json", `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`)
 	_, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","messages":[]}`)
 	svc, ok := errors.AsType[*hook.ServiceError](err)
-	if !ok || svc.StatusCode != 429 || svc.Message != "slow down" || string(svc.Body) != `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}` {
+	if !ok || svc.StatusCode != 429 || svc.Message != "slow down" || svc.Type != "rate_limit_error" || svc.Body != nil {
 		t.Fatalf("err = %#v", err)
 	}
 	// the attempts of a Messages call log their first failure before a stream

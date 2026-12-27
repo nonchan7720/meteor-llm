@@ -110,9 +110,9 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "errors: LiteLLM adds the exception and its details to a provider's error, and words invalid JSON " +
+		reason: "errors: LiteLLM adds the exception to a provider's error, and words invalid JSON " +
 			"and a key that matches nothing without a database differently",
-		paths: []string{"$.body.error.details*", "$.body.error.litellm_error_type"},
+		paths: []string{"$.body.error.litellm_error_type"},
 		tests: append(slices.Clone(proxyTests), "TestRouter/", "TestRetryCounts/", "TestComplexityRouter/chat/routed/"),
 	},
 	{

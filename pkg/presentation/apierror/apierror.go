@@ -99,8 +99,14 @@ func WriteOpenAI(w http.ResponseWriter, err error) {
 func AnthropicBody(err error) (int, map[string]any) {
 	status, message, fields := Parts(err)
 	e := map[string]any{"type": anthropicType(status), "message": message}
-	if se, ok := errors.AsType[*hook.ServiceError](err); ok && se.Type != "" {
-		e["type"] = se.Type
+	if he, ok := errors.AsType[*hook.HTTPError](err); ok && he.Details != nil {
+		e["details"] = he.Details
+	}
+	if se, ok := errors.AsType[*hook.ServiceError](err); ok {
+		e["type"] = cmp.Or(se.Type, anthropicType(status))
+		if se.Details != nil {
+			e["details"] = se.Details
+		}
 	}
 	if fields != nil {
 		e["provider_specific_fields"] = fields

@@ -124,13 +124,15 @@ func TestLoggedErrorCode(t *testing.T) {
 		{hook.CallTypeResponses, "gpt", 400, flat, "BadRequestError", "400"},
 		{hook.CallTypeResponses, "gpt", 401, coded, "AuthenticationError", "c"},
 		{hook.CallTypeResponses, "gpt", 422, coded, "BadRequestError", "c"},
-		{hook.CallTypeResponses, "gpt", 429, coded, "RateLimitError", "429"},
-		{hook.CallTypeResponses, "gpt", 500, coded, "InternalServerError", "c"},
-		{hook.CallTypeResponses, "gpt", 503, coded, "ServiceUnavailableError", "503"},
-		{hook.CallTypeResponses, "gpt", 529, coded, "APIError", "529"},
+		{hook.CallTypeResponses, "gpt", 429, coded, "BadRequestError", "c"},
+		{hook.CallTypeResponses, "gpt", 500, coded, "BadRequestError", "c"},
+		{hook.CallTypeResponses, "gpt", 503, `{"error":{"message":"m","code":"c"}}`, "ServiceUnavailableError", "503"},
+		{hook.CallTypeResponses, "gpt", 529, `{"error":{"message":"m","code":"c"}}`, "APIError", "529"},
 		{hook.CallTypeCompletion, "gpt", 400, flat, "BadRequestError", "1234"},
-		{hook.CallTypeCompletion, "gpt", 401, coded, "AuthenticationError", "401"},
-		{hook.CallTypeAnthropicMessages, "gpt", 503, coded, "ServiceUnavailableError", "503"},
+		{hook.CallTypeCompletion, "gpt", 401, coded, "AuthenticationError", "c"},
+		{hook.CallTypeCompletion, "gpt", 401, `{"error":{"message":"m","code":"c"}}`, "AuthenticationError", "401"},
+		{hook.CallTypeCompletion, "gpt", 429, coded, "RateLimitError", "429"},
+		{hook.CallTypeAnthropicMessages, "gpt", 503, coded, "BadRequestError", "c"},
 		{hook.CallTypeResponses, "azure", 400, coded, "BadRequestError", "400"},
 		{hook.CallTypeCompletion, "azure", 400, coded, "BadRequestError", "c"},
 		{hook.CallTypeCompletion, "azure", 422, coded, "BadRequestError", "422"},
@@ -303,5 +305,22 @@ func TestCrossFormatStreamUntranslatable(t *testing.T) {
 	e.flush(t)
 	if len(e.rec.failures) != 3 || len(e.gw.reqs) != 3 {
 		t.Errorf("logged %d failures of %d attempts", len(e.rec.failures), len(e.gw.reqs))
+	}
+}
+
+// The id of a response whose deployment is named as a model group is routed to the group, which retries;
+// any other goes once to its deployment.
+func TestStoredResponseOfAGroup(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		id    string
+		calls int
+	}{{"gpt", 3}, {"gpt-1", 1}} {
+		e := newEnvOf(t, llm.NewDeployments([]llm.Deployment{{ModelName: "gpt", ID: tt.id, Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"}}))
+		e.gw.reply = reply(500, "application/json", `{"error":{"message":"m"}}`)
+		err := e.svc.ResponsesOp(t.Context(), proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet, ResponseID: llm.EncodeResponseID("openai", tt.id, "r")}, httptest.NewRecorder())
+		if err == nil || len(e.gw.reqs) != tt.calls {
+			t.Errorf("%s: %d calls (%v), want %d", tt.id, len(e.gw.reqs), err, tt.calls)
+		}
 	}
 }

@@ -125,16 +125,7 @@ func TestProxyErrorEnvelopes(t *testing.T) {
 	}
 }
 
-func TestProxyPassesProviderErrors(t *testing.T) {
-	t.Parallel()
-	h := newProxy(t, &fakeGateway{status: 529, ctype: "application/json", body: `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}`})
-	w := do(h, "POST", "/v1/messages", "sk-1", `{"model":"claude","messages":[]}`)
-	if w.Code != 529 || w.Body.String() != `{"type":"error","error":{"type":"overloaded_error","message":"busy"}}` {
-		t.Errorf("%d %s", w.Code, w.Body.String())
-	}
-}
-
-// A provider's error as LiteLLM's proxy answers it on the OpenAI APIs: the status as its code, what
+// A provider's error as LiteLLM's proxy answers it: the status as its code, what
 // else the provider said in provider_specific_fields, and the type its exception carries.
 func TestProviderErrorEnvelope(t *testing.T) {
 	t.Parallel()
@@ -145,6 +136,7 @@ func TestProviderErrorEnvelope(t *testing.T) {
 		message = `POST /v1/messages {"model":"azure","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`
 		claude  = `POST /v1/responses {"model":"claude","input":"hi"}`
 		stored  = `GET /v1/responses/resp_1 `
+		native  = `POST /v1/messages {"model":"claude","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`
 	)
 	limited := `{"error":{"message":"m","type":"tokens","param":null,"code":"rate_limit_exceeded"}}`
 	limitedWant := `{"message":"m","type":"throttling_error","param":null,"code":"429","provider_specific_fields":{"code":"rate_limit_exceeded"}}`
@@ -170,7 +162,9 @@ func TestProviderErrorEnvelope(t *testing.T) {
 		{"401 of a wrong key", openAI, 401, `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","param":null,"code":"invalid_api_key"}}`, 401,
 			`{"message":"Incorrect API key provided","type":"authentication_error","param":null,"code":"401","provider_specific_fields":{"code":"invalid_api_key"}}`},
 		{"chat 401", chat, 401, `{"error":{"message":"m","type":"invalid_request_error","param":null,"code":"c"}}`, 401,
-			`{"message":"m","type":"authentication_error","param":null,"code":"401","provider_specific_fields":{"code":"c"}}`},
+			`{"message":"m","type":"invalid_request_error","param":null,"code":"401","provider_specific_fields":{"code":"c"}}`},
+		{"rate limit of another status", chat, 400, `{"error":{"message":"The rate limit is reached","type":"t","param":null,"code":null}}`, 429,
+			`{"message":"The rate limit is reached","type":"throttling_error","param":null,"code":"429"}`},
 		{"azure 422", azure, 422, `{"error":{"message":"m","type":"own_type","param":null,"code":"c"}}`, 422,
 			`{"message":"m","type":"invalid_request_error","param":null,"code":"422","provider_specific_fields":{"code":"c"}}`},
 		{"extra fields", openAI, 400, `{"error":{"object":"error","message":"m","code":1234,"inner":{"a":[1,2.5]}}}`, 400,
@@ -188,6 +182,10 @@ func TestProviderErrorEnvelope(t *testing.T) {
 			`{"message":"m","type":"service_unavailable_error","param":null,"code":"server_is_overloaded"}`},
 		{"overloaded for a stored response", stored, 529, `{"error":{"message":"m","type":"t","param":"p","code":"c"}}`, 529,
 			`{"message":"m","type":"internal_server_error","param":"p","code":"529","provider_specific_fields":{"code":"c"}}`},
+		{"overloaded claude for messages", native, 529, `{"type":"error","error":{"type":"overloaded_error","message":"busy"},"request_id":"r"}`, 529,
+			`{"message":"busy","type":"overloaded_error"}`},
+		{"too large for messages", native, 413, `{"type":"error","error":{"type":"request_too_large","message":"m","details":{"a":1}}}`, 400,
+			`{"message":"m","type":"invalid_request_error","details":{"a":1}}`},
 		{"messages", message, 429, limited, 429, `{"message":"litellm.RateLimitError: AzureException RateLimitError - m","type":"rate_limit_error","provider_specific_fields":{"code":"rate_limit_exceeded"}}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

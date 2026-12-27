@@ -157,7 +157,7 @@ func (c *call) sendOp(ctx context.Context, in OpInput, d llm.Deployment) (resp *
 		failed := resp // the deferred close runs once resp, the result, is nil
 		defer func() { _ = failed.Body.Close() }()
 		svc := providerError(d.Provider, failed)
-		svc.Class = llm.ProviderErrorClass(d.Provider, svc.StatusCode, string(svc.Body))
+		svc.Class, svc.StatusCode = llm.MapProviderError(d.Provider, svc.StatusCode, string(svc.Body))
 		openAIError(svc, hook.CallTypeResponses)
 		return nil, svc
 	}
@@ -174,13 +174,14 @@ type responseTarget struct {
 	group string
 }
 
-// responseTarget is what the id of a response names: the deployment that made it, else a model group;
-// an id that is the provider's, the only OpenAI deployment.
+// responseTarget is what the id of a response names: a model group, as LiteLLM's router takes the
+// name even of the deployment that made it if a group has it, else that deployment; an id that is the
+// provider's, the only OpenAI deployment.
 func (s *Proxy) responseTarget(responseID string) (responseTarget, error) {
 	if d, ok := llm.DecodeResponseID(responseID); ok {
-		dep, byID := s.deployments.FindByID(d.ModelID)
-		if !byID {
-			if dep, ok = s.deployments.Find(d.ModelID); !ok {
+		dep, group := s.deployments.Find(d.ModelID)
+		if !group {
+			if dep, ok = s.deployments.FindByID(d.ModelID); !ok {
 				return responseTarget{}, badRequest(fmt.Sprintf("the deployment of response %s (model_id=%s) is not configured", responseID, d.ModelID))
 			}
 		}
@@ -189,7 +190,7 @@ func (s *Proxy) responseTarget(responseID string) (responseTarget, error) {
 			return responseTarget{}, &hook.HTTPError{StatusCode: http.StatusNotFound,
 				Detail: fmt.Sprintf("response %s was made by the %s deployment %s, which stores no responses", responseID, dep.Provider, dep.ID)}
 		}
-		if byID {
+		if !group {
 			return responseTarget{deployment: &dep, group: dep.ID}, nil
 		}
 		return responseTarget{group: dep.ModelName}, nil

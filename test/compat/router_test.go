@@ -108,6 +108,26 @@ func TestRouter(t *testing.T) {
 			logs: 1,
 		},
 		{
+			name: "cooldown/no-deployments-responses-params",
+			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi","instructions":"Be brief","temperature":0.2,"stream":true}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-chat",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-cool","messages":[{"role":"user","content":"hi"}],"temperature":0.2}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-chat-stream",
+			req:  clientRequest{Path: "/v1/chat/completions", Body: `{"model":"router-cool","messages":[{"role":"user","content":"hi"}],"stream":true}`},
+			logs: 1,
+		},
+		{
+			name: "cooldown/no-deployments-messages",
+			req:  clientRequest{Path: "/v1/messages", Body: `{"model":"router-cool","max_tokens":20,"temperature":0.2,"messages":[{"role":"user","content":"hi"}]}`},
+			logs: 1,
+		},
+		{
 			// a deployment of weight 0 is never picked while another has weight
 			name:    "pick/weight",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-weight","input":"hi"}`},
@@ -177,6 +197,17 @@ func providerErrors() []providerError {
 		{"400-text", http.StatusBadRequest, `{"error":"It failed"}`},
 		{"422", http.StatusUnprocessableEntity, failure(`"some_error"`, `null`, `"c"`, ``)},
 		{"500", http.StatusInternalServerError, failure(`"server_error"`, `null`, `"503"`, ``)},
+		// what the text says comes before the status
+		{"401-invalid-request", http.StatusUnauthorized, failure(`"invalid_request_error"`, `null`, `"invalid_api_key"`, ``)},
+		{"403-invalid-request", http.StatusForbidden, failure(`"invalid_request_error"`, `null`, `null`, ``)},
+		{"404-invalid-request", http.StatusNotFound, failure(`"invalid_request_error"`, `null`, `"not_found"`, ``)},
+		{"429-invalid-request", http.StatusTooManyRequests, failure(`"invalid_request_error"`, `null`, `"c"`, ``)},
+		{"500-invalid-request", http.StatusInternalServerError, failure(`"invalid_request_error"`, `"input"`, `"c"`, ``)},
+		{"400-encrypted-content", http.StatusBadRequest, failure(`"some_error"`, `null`, `"invalid_encrypted_content"`, ``)},
+		{"400-rate-limit", http.StatusBadRequest, `{"error":{"message":"The rate limit is reached","type":"some_error","param":null,"code":"c"}}`},
+		{"400-too-large", http.StatusBadRequest, `{"error":{"message":"Request too large","type":"some_error","param":null,"code":"c"}}`},
+		{"400-timeout", http.StatusBadRequest, `{"error":{"message":"A timeout occurred","type":"some_error","param":null,"code":"c"}}`},
+		{"429-server-error", http.StatusTooManyRequests, `{"error":{"message":"The server had an error processing your request.","type":"some_error","param":null,"code":"c"}}`},
 		{"503", http.StatusServiceUnavailable, failure(`"server_error"`, `null`, `"overloaded"`, ``)},
 		{"529", 529, failure(`"server_error"`, `"input"`, `"busy"`, ``)},
 	}
@@ -205,31 +236,44 @@ func TestProviderErrors(t *testing.T) {
 	responses := func(model, params string) clientRequest {
 		return clientRequest{Path: "/v1/responses", Body: `{"model":"` + model + `","num_retries":0,"input":"hi"` + params + `}`}
 	}
+	messages := func(model, params string) clientRequest {
+		return clientRequest{Path: "/v1/messages", Body: `{"model":"` + model + `","num_retries":0,"max_tokens":20,"messages":[{"role":"user","content":"hi"}]` + params + `}`}
+	}
 	chat := func(model string) clientRequest {
 		return clientRequest{Path: "/v1/chat/completions", Body: `{"model":"` + model + `","num_retries":0,"messages":[{"role":"user","content":"hi"}]}`}
 	}
 	overloaded := []reply{errorReply(529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, nil)}
 	cases := slices.Concat(
-		errorCases("responses/openai", responses("gpt-native", "")),
-		errorCases("responses/azure", responses("gpt-azure", "")),
-		errorCases("chat/openai", chat("gpt-mini-chat")),
-		errorCases("chat/azure", chat("gpt-azure")),
+		errorCases("responses/openai", responses("errors-openai", "")),
+		errorCases("responses/azure", responses("errors-azure", "")),
+		errorCases("chat/openai", chat("errors-openai")),
+		errorCases("chat/azure", chat("errors-azure")),
 		// a stream refused before it starts is answered as any other call
-		errorCases("responses/openai/stream", responses("gpt-native", `,"stream":true`))[:1],
+		errorCases("responses/openai/stream", responses("errors-openai", `,"stream":true`))[:1],
 		[]compatCase{
 			{name: "responses/anthropic/529", logs: 1, replies: overloaded, req: responses("claude-native", "")},
+			{name: "responses/anthropic/413", logs: 1, req: responses("claude-native", ""), replies: []reply{
+				errorReply(http.StatusRequestEntityTooLarge, `{"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}`, nil)}},
+			{name: "messages/anthropic/413", logs: 1, req: messages("claude-native", ""), replies: []reply{
+				errorReply(http.StatusRequestEntityTooLarge, `{"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}`, nil)}},
+			{name: "messages/anthropic/details", logs: 1, req: messages("claude-native", `,"stream":true`), replies: []reply{
+				errorReply(http.StatusBadRequest, `{"type":"error","error":{"type":"some_error","message":"It failed","code":"c","details":{"a":1}},"request_id":"r"}`, nil)}},
+			{name: "messages/anthropic/402", logs: 1, req: messages("claude-native", ""), replies: []reply{
+				errorReply(http.StatusPaymentRequired, `{"type":"error","error":{"type":"billing_error","message":"It failed"}}`, nil)}},
 			{name: "messages/anthropic/529", logs: 1, replies: overloaded,
-				req: clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native","num_retries":0,"max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`}},
+				req: messages("claude-native", "")},
 		},
 	)
 	// so are the calls on a stored response
-	stored := "/v1/responses/" + llm.EncodeResponseID("openai", "gpt-pair-b", "resp_up_1")
+	stored := "/v1/responses/" + llm.EncodeResponseID("openai", "errors-openai-1", "resp_up_1")
 	for _, c := range errorCases("stored", clientRequest{Method: http.MethodGet, Path: stored}) {
-		if c.replies[0].Status < http.StatusInternalServerError { // the others are retried
-			c.logs = 0
-			cases = append(cases, c)
-		}
+		c.logs = 0
+		cases = append(cases, c)
 	}
+	// an id that names a deployment and a group is routed to the group, which retries
+	failed := errorReply(http.StatusTooManyRequests, openAIError429, nil)
+	cases = append(cases, compatCase{name: "stored/of-a-group", replies: []reply{failed, failed, failed},
+		req: clientRequest{Method: http.MethodGet, Path: "/v1/responses/" + llm.EncodeResponseID("azure", "errors-azure", "resp_up_1")}})
 	for name, req := range map[string]clientRequest{"stored/delete": {Method: http.MethodDelete, Path: stored}, "stored/cancel": {Path: stored + "/cancel"}} {
 		c := errorCases(name, req)[0]
 		c.logs = 0

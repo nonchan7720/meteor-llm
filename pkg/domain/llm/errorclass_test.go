@@ -53,6 +53,42 @@ func TestProviderErrorClass(t *testing.T) {
 	}
 }
 
+// What the text of an OpenAI error says comes before its status, and may change it.
+func TestMapProviderError(t *testing.T) {
+	t.Parallel()
+	invalid := `{"error":{"message":"m","type":"invalid_request_error"}}`
+	for _, tc := range []struct {
+		provider   llm.Provider
+		status     int
+		text       string
+		want       string
+		wantStatus int
+	}{
+		{llm.ProviderOpenAI, 401, invalid, "AuthenticationError", 401},
+		{llm.ProviderOpenAI, 404, invalid, "NotFoundError", 404},
+		{llm.ProviderOpenAI, 429, invalid, "BadRequestError", 429},
+		{llm.ProviderOpenAI, 429, "Error code: 429 - " + invalid, "RateLimitError", 429},
+		{llm.ProviderOpenAI, 503, invalid, "BadRequestError", 503},
+		{llm.ProviderOpenAI, 503, `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}`, "ServiceUnavailableError", 503},
+		{llm.ProviderOpenAI, 400, "Rate limit reached", "RateLimitError", 429},
+		{llm.ProviderOpenAI, 400, "Request too large", "RateLimitError", 429},
+		{llm.ProviderOpenAI, 500, "A timeout occurred", "Timeout", 408},
+		{llm.ProviderOpenAI, 500, "the reasoning could not be verified", "BadRequestError", 500},
+		{llm.ProviderOpenAI, 400, "Web server is returning an unknown error", "InternalServerError", 500},
+		{llm.ProviderOpenAI, 400, "The server had an error processing your request.", "InternalServerError", 500},
+		{llm.ProviderOpenAI, 429, "Mistral API raised a streaming error", "APIError", 500},
+		{llm.ProviderOpenAI, 500, `{"error": {"code": "context_length_exceeded"}}`, "ContextWindowExceededError", 500},
+		{llm.ProviderAzure, 400, "Rate limit reached", "BadRequestError", 400},
+		{llm.ProviderAnthropic, 413, "{}", "BadRequestError", 400},
+		{llm.ProviderAnthropic, 500, `{"error":{"type":"overloaded_error"}}`, "InternalServerError", 529},
+		{llm.ProviderAnthropic, 400, `{"error":{"type":"overloaded_error"}}`, "InternalServerError", 500},
+	} {
+		if got, status := llm.MapProviderError(tc.provider, tc.status, tc.text); got != tc.want || status != tc.wantStatus {
+			t.Errorf("%s %d %s: %s %d, want %s %d", tc.provider, tc.status, tc.text, got, status, tc.want, tc.wantStatus)
+		}
+	}
+}
+
 // TestAzureErrorClassMatchesLiteLLM checks the class of Azure's error responses against LiteLLM's
 // exception mapping (testdata/azure_errors.json, written by testdata/gen/azure_errors.py).
 func TestAzureErrorClassMatchesLiteLLM(t *testing.T) {

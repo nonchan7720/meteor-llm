@@ -13,6 +13,8 @@ import (
 type HTTPError struct {
 	StatusCode int
 	Detail     any
+	// Details are the details of the error Anthropic would answer, for a client of the Messages API.
+	Details any
 	// Param names the request field the error is about, if any: the OpenAI envelope's param.
 	Param string
 	// Class is the LiteLLM exception class the error stands for (UnsupportedParamsError,
@@ -139,6 +141,8 @@ type ServiceError struct {
 	// of the client's error (as LiteLLM's proxy answers a provider's OpenAI error).
 	Param  string
 	Fields map[string]any
+	// Details are the details of Anthropic's error, for a client of the Messages API.
+	Details any
 	// Type, when set, is the type of the client's error: the type of LiteLLM's exception
 	// (throttling_error, ...) instead of the status's.
 	Type string

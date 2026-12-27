@@ -31,6 +31,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
@@ -226,7 +227,8 @@ func (c *call) run(ctx context.Context, w Sink) error {
 			cs.attempted(cs.fallbacks)
 			c.failedStream = &f.answer
 		}
-		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+		// LiteLLM's Messages API does not tell it
+		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok && c.in.CallType != hook.CallTypeAnthropicMessages {
 			w.Header().Set("retry-after", strconv.Itoa(nd.RetryAfter))
 		}
 		// LiteLLM raises its rate limits as a provider's 429, whose retry-after the client gets
@@ -941,13 +943,16 @@ func providerError(p llm.Provider, resp *llm.UpstreamResponse) *hook.ServiceErro
 	}
 }
 
-// providerError is the deployment's error response. A client of an OpenAI API gets it in the proxy's
-// envelope (see openAIError), and so does one of the Messages API whose deployment is reached through
-// a bridge or is Azure's; Anthropic's own reaches a Messages client as it is.
+// providerError is the deployment's error response, which the client gets in the proxy's envelope (see
+// openAIError and anthropicError).
 func (c *call) providerError(resp *llm.UpstreamResponse) error {
 	svc := providerError(c.deployment.Provider, resp)
 	raw := svc.Body
-	svc.Class = llm.ProviderErrorClass(c.deployment.Provider, svc.StatusCode, string(raw))
+	text := string(raw)
+	if c.deployment.Provider == llm.ProviderOpenAI && c.in.CallType == hook.CallTypeCompletion {
+		text = sdkErrorText(svc.StatusCode, raw)
+	}
+	svc.Class, svc.StatusCode = llm.MapProviderError(c.deployment.Provider, svc.StatusCode, text)
 	openAI := c.in.CallType == hook.CallTypeCompletion || c.in.CallType == hook.CallTypeResponses
 	switch {
 	case c.sys != nil:
@@ -969,9 +974,8 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 			svc.Type = messagesbridge.ErrorType(svc.StatusCode)
 		}
 	}
-	if c.deployment.Provider == llm.ProviderAnthropic && svc.StatusCode == statusOverloaded {
-		// the exception LiteLLM raises for it, and logs, is a 500's
-		svc.Code = "500"
+	if c.deployment.Provider == llm.ProviderAnthropic && c.sys == nil {
+		c.anthropicError(svc, raw)
 	}
 	// a provider that is overloaded: LiteLLM answers it on the OpenAI APIs as OpenAI does
 	svc.Overloaded = openAI && svc.StatusCode == statusOverloaded
@@ -985,6 +989,37 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 // statusOverloaded is the status of a provider that is overloaded.
 const statusOverloaded = 529
 
+// anthropicError makes the error response of Anthropic's API the error LiteLLM's proxy answers it with:
+// typed by its status, on the Messages API with the details of Anthropic's. provider_specific_fields
+// are what an error not in Anthropic's own format says besides, which a stream of the Responses API
+// leaves out.
+func (c *call) anthropicError(svc *hook.ServiceError, raw []byte) {
+	svc.Body = nil
+	messages := c.in.CallType == hook.CallTypeAnthropicMessages
+	if messages {
+		svc.Type = messagesbridge.ErrorType(svc.StatusCode)
+	}
+	if svc.StatusCode == statusOverloaded {
+		// the exception LiteLLM raises for it, and logs, is a 500's
+		svc.Code = "500"
+	}
+	var envelope struct {
+		Type  any `json:"type"`
+		Error any `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &envelope)
+	e, _ := envelope.Error.(map[string]any)
+	if envelope.Type == "error" {
+		if details, ok := e["details"].(map[string]any); ok && messages {
+			svc.Details = details
+		}
+		return
+	}
+	if _, described := e["message"].(string); described && (messages || !c.req.Stream) {
+		_, svc.Fields, _ = openAIErrorFields(raw)
+	}
+}
+
 // openAIError makes the error response of an OpenAI or Azure OpenAI API the error LiteLLM's proxy
 // answers it with, instead of passing it on: the status as its code, the provider's param, and what
 // else the provider said, its code included, in provider_specific_fields; a content filter's of Azure
@@ -996,7 +1031,7 @@ func openAIError(svc *hook.ServiceError, ct hook.CallType) {
 	azure := svc.Service == string(llm.ProviderAzure)
 	detail, fields, flat := openAIErrorFields(raw)
 	svc.Param, svc.Type, svc.Code, svc.Body, svc.Fields = relayedText(detail["param"]), "", "", nil, fields
-	if raisedWithBody(svc, ct, raw) {
+	if raisedWithBody(svc, raw) {
 		if t := relayedText(detail["type"]); errorTypeShape.MatchString(t) {
 			svc.Type = t
 		}
@@ -1010,9 +1045,21 @@ func openAIError(svc *hook.ServiceError, ct hook.CallType) {
 	}
 }
 
+// sdkErrorText is the text of the error the openai SDK raises for an error response, which LiteLLM reads
+// on the Chat Completions API: the status and the body as Python writes it.
+func sdkErrorText(status int, raw []byte) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var body any
+	if dec.Decode(&body) != nil {
+		return cmp.Or(string(bytes.TrimSpace(raw)), fmt.Sprintf("Error code: %d", status))
+	}
+	return fmt.Sprintf("Error code: %d - %s", status, pytext.Repr(body))
+}
+
 // raisedWithBody is whether the exception LiteLLM raises for a provider's error is given the error's
 // body, whose type its proxy then answers; the others are typed by their class or status.
-func raisedWithBody(svc *hook.ServiceError, ct hook.CallType, raw []byte) bool {
+func raisedWithBody(svc *hook.ServiceError, raw []byte) bool {
 	azure := svc.Service == string(llm.ProviderAzure)
 	switch svc.Class {
 	case "BadRequestError":
@@ -1024,8 +1071,7 @@ func raisedWithBody(svc *hook.ServiceError, ct hook.CallType, raw []byte) bool {
 	case "InternalServerError":
 		return !azure
 	case "AuthenticationError", "PermissionDeniedError", "NotFoundError":
-		// only the Responses API's error is matched with its type (exception_type's error_str)
-		return !azure && ct != hook.CallTypeCompletion && bytes.Contains(raw, []byte("invalid_request_error")) &&
+		return !azure && bytes.Contains(raw, []byte("invalid_request_error")) &&
 			!bytes.Contains(raw, []byte("model_not_found")) && !bytes.Contains(raw, []byte("Incorrect API key provided"))
 	}
 	return false
@@ -1547,7 +1593,7 @@ func (c *call) payloadInput(err error) callback.PayloadInput {
 		// no deployment was picked: the log names the group alone
 		return callback.PayloadInput{
 			Request: c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
-			RequesterIP: c.in.RequesterIP,
+			RequesterIP: c.in.RequesterIP, NoDeployment: true,
 		}
 	}
 	return callback.PayloadInput{
