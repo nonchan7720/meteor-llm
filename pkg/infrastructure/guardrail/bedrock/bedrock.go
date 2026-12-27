@@ -10,8 +10,8 @@
 // The images and documents of a request are checked before its texts, in calls of their own; what
 // Bedrock cannot check (a file, audio, an image by URL) blocks it (see scanAttachments).
 //
-// Not ported yet, and refused (see unsupported): InvokeGuardrailChecks (`checks`) and contextual grounding. Not
-// ported yet, and ignored: splitting inputs that are too large and per-request extra_body.
+// Not ported yet, and refused (see unsupported): InvokeGuardrailChecks (`checks`). Not ported yet, and ignored:
+// splitting inputs that are too large and per-request extra_body.
 package bedrock
 
 import (
@@ -77,8 +77,7 @@ type Params struct {
 
 // unsupported is the first option p sets that the proxy would leave something unchecked without.
 func (p Params) unsupported() string {
-	switch {
-	case p.Checks != nil:
+	if p.Checks != nil {
 		return "checks"
 	}
 	return ""
@@ -288,7 +287,11 @@ func (g *Guardrail) applyToTexts(ctx context.Context, inputs guardrail.Inputs, r
 		}
 	}
 	if inputs.Latest == nil {
-		masked, _, err := g.scanTexts(ctx, inputType, inputs.Texts, req)
+		var against []types.GuardrailContentBlock
+		if inputType == guardrail.InputResponse {
+			against = g.grounding(req, inputs.Event)
+		}
+		masked, _, err := g.scanTexts(ctx, inputType, inputs.Texts, req, against...)
 		if len(masked) > 0 {
 			inputs.Texts = masked
 		}
@@ -351,16 +354,13 @@ func (g *Guardrail) scanNew(ctx context.Context, inputs guardrail.Inputs, req *h
 // scanTexts has Bedrock check texts, and returns them as it masked them, none when it did not. LiteLLM takes an
 // empty output for none. Masked texts that are not one for each text fail the call (see apiformat): they would
 // corrupt it at the wrong positions, and the originals say what was masked. clean is whether Bedrock did not
-// intervene: it may without a mask or a block. The texts of an answer go after what they are graded against.
-func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType, texts []string, req *hook.Request) (masked []string, clean bool, err error) {
-	var content []types.GuardrailContentBlock
+// intervene: it may without a mask or a block. The texts of an answer go after what they are graded against, if anything.
+func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType, texts []string, req *hook.Request, against ...types.GuardrailContentBlock) (masked []string, clean bool, err error) {
+	content := slices.Clone(against)
 	var qualifiers []types.GuardrailContentQualifier
-	if inputType == guardrail.InputResponse {
-		if content = g.grounding(req); len(content) > 0 {
-			qualifiers = []types.GuardrailContentQualifier{types.GuardrailContentQualifierGuardContent}
-		}
+	if len(against) > 0 {
+		qualifiers = []types.GuardrailContentQualifier{types.GuardrailContentQualifierGuardContent}
 	}
-	graded := len(content)
 	for _, text := range texts {
 		content = append(content, textBlock(text, qualifiers...))
 	}
@@ -369,8 +369,8 @@ func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType
 		return nil, false, err
 	}
 	made := out.texts()
-	if graded > 0 && len(made) == len(content) {
-		made = made[graded:]
+	if len(made) == len(content) {
+		made = made[len(against):]
 	}
 	return slices.DeleteFunc(made, func(text string) bool { return text == "" }), !out.intervened(), nil
 }

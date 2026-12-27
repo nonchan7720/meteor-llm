@@ -166,11 +166,26 @@ LiteLLM がツールの結果として扱わない文章は、`skip_tool_message
 - ツールの定義のうち `description` でないもの: 名前、引数の項目名、`enum` の値、`title` など
 - `logging_only` での、古い形のツールの定義（`functions`）
 
+### 応答が根拠に沿っているかを検査する（コンテキストグラウンディング）
+
+Bedrock の側でコンテキストグラウンディングを設定したガードレールは、応答を根拠（grounding source）と質問（query）に照らして採点します。根拠と質問は、LiteLLM と同じく、Chat Completions と Messages API の `messages`（`/guardrails/apply_guardrail` で応答を検査するときは、一緒に送った `messages`）から取ります。
+
+- **クライアントが印を付けたとき**: `system` か `developer` のメッセージの `{"type": "grounding_source", "text": …}` を根拠に、`{"type": "query", "text": …}` を質問にします。設定は要りません。`user` や `tool` のメッセージの `grounding_source` は、クライアントやツールが根拠を作れてしまうため使いません。
+- **`contextual_grounding_from_messages: true`**: 印がなければ、`system` と `developer` のメッセージの文章を根拠に、最後の `user` のメッセージの文章を質問にします。どちらかがなければ採点しません。
+
+**採点しないもの**は次のとおりです。文章としての検査は、どれも変わらず行います。
+
+- Responses API の応答（`logging_only` では、`input` がメッセージの一覧なら採点します）
+- Messages API の、`messages` の外に書いた `system`（根拠になりません）
+- 応答のツールの呼び出し（`scan_tool_calls_as_text` の検査）
+- リクエストの文章
+
+根拠と質問の費用は、応答の検査に加わります。
+
 ### 対応していない設定
 
 次の設定は、無視すると検査するはずのものを検査せずに通すため、起動時のエラーにします。
 
 - `checks`（InvokeGuardrailChecks）
-- `contextual_grounding_from_messages`
 
 `stream_scope` は無視し、すべてを検査します。Bedrock の上限を超える大きな入力は分割せずに送るので、Bedrock が断れば呼び出しも失敗します。

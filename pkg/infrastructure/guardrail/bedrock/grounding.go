@@ -5,6 +5,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -12,9 +13,13 @@ import (
 // grounding is what of req Bedrock grades its answer against (_collect_grounding_blocks): the content parts that
 // the client tagged `query`, or `grounding_source` in a system or developer message. The user and tools cannot
 // tell what is true. Without such parts, contextual_grounding_from_messages takes the system and developer
-// messages as the source, and the user's last message as the query. It is nil when the answer is not graded.
-func (g *Guardrail) grounding(req *hook.Request) []types.GuardrailContentBlock {
-	messages, _ := jsonvalue.Array(req.Body["messages"])
+// messages as the source, and the user's last message as the query. It is nil when the answer is not graded. The
+// messages of a Responses request are read in its log alone, as in LiteLLM.
+func (g *Guardrail) grounding(req *hook.Request, event guardrail.EventHook) []types.GuardrailContentBlock {
+	messages, ok := jsonvalue.Array(req.Body["messages"])
+	if !ok && event == guardrail.LoggingOnly {
+		messages, _ = jsonvalue.Array(req.Body["input"])
+	}
 	var tagged, sources, queries []types.GuardrailContentBlock
 	for _, m := range messages {
 		msg, _ := jsonvalue.Object(m)

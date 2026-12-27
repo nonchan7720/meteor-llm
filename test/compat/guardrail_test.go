@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,12 +66,13 @@ func (u *upstream) applyGuardrail(w http.ResponseWriter, r *http.Request, b []by
 }
 
 // verdict is ApplyGuardrail's answer to the request body b: a text with BLOCKME is blocked, MASKME is
-// masked as a name, and anything else passes.
+// masked as a name, and anything else passes. What an answer is graded against is not checked.
 func verdict(b []byte) string {
 	var req struct {
 		Content []struct {
 			Text *struct {
-				Text string `json:"text"`
+				Text       string   `json:"text"`
+				Qualifiers []string `json:"qualifiers"`
 			} `json:"text"`
 		} `json:"content"`
 	}
@@ -81,6 +83,9 @@ func verdict(b []byte) string {
 		if c.Text == nil {
 			images++
 			continue
+		}
+		if q := c.Text.Qualifiers; len(q) > 0 && !slices.Contains(q, "guard_content") {
+			continue // what the answer is graded against
 		}
 		texts, chars = append(texts, c.Text.Text), chars+len(c.Text.Text)
 	}

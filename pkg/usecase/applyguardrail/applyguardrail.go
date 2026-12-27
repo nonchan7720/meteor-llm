@@ -171,12 +171,20 @@ func (s *Applier) budget(ctx context.Context, in *Input) ([]spend.Scope, error) 
 func requestData(in Input) map[string]any {
 	data := map[string]any{}
 	if in.Messages != nil {
-		data["messages"] = in.Messages
+		data["messages"] = messagesOf(in)
 	}
 	if in.Metadata != nil {
 		data["metadata"] = in.Metadata
 	}
 	return data
+}
+
+func messagesOf(in Input) []any {
+	messages := make([]any, len(in.Messages))
+	for i, m := range in.Messages {
+		messages[i] = m
+	}
+	return messages
 }
 
 // withheld is what the log shows for the messages of a call that a guardrail blocked.
@@ -196,11 +204,7 @@ func blocked(req *hook.Request) bool {
 // was masked may hold the original, which no log may show: its text stands in their place.
 func loggedMessages(in *Input, checked string) []any {
 	if len(in.Messages) > 0 && checked == in.Text {
-		messages := make([]any, len(in.Messages))
-		for i, m := range in.Messages {
-			messages[i] = m
-		}
-		return messages
+		return messagesOf(*in)
 	}
 	if len(in.Images) == 0 {
 		return []any{map[string]any{"role": "user", "content": checked}}
