@@ -13,8 +13,6 @@ package proxy
 import (
 	"context"
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -135,28 +133,6 @@ func forwardHeaders(p llm.Provider, from http.Header) http.Header {
 		}
 	}
 	return out
-}
-
-// withBetas adds betas to the anthropic-beta header, after the client's own and each once.
-func withBetas(h http.Header, betas []string) http.Header {
-	if len(betas) == 0 {
-		return h
-	}
-	var all []string
-	for _, v := range h.Values("Anthropic-Beta") {
-		for b := range strings.SplitSeq(v, ",") {
-			if b = strings.TrimSpace(b); b != "" && !slices.Contains(all, b) {
-				all = append(all, b)
-			}
-		}
-	}
-	for _, b := range betas {
-		if !slices.Contains(all, b) {
-			all = append(all, b)
-		}
-	}
-	h.Set("Anthropic-Beta", strings.Join(all, ", "))
-	return h
 }
 
 // guardrailsFor are the guardrails that run on the event of this request.

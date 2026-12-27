@@ -12,7 +12,8 @@ import (
 )
 
 // A Responses call with a JSON schema on an Anthropic model with native structured output is sent
-// with the output_format and the beta it needs, after the client's own betas.
+// with the output_format and the beta it needs, among the client's own that Anthropic is known to take (one
+// LiteLLM does not know is dropped).
 func TestResponsesStructuredOutputBeta(t *testing.T) {
 	t.Parallel()
 	gw := &gateway{reply: reply(200, "application/json", `{"id":"msg_up","type":"message","role":"assistant",
@@ -25,7 +26,7 @@ func TestResponsesStructuredOutputBeta(t *testing.T) {
 		name, clientBeta, want string
 	}{
 		{"alone", "", "structured-outputs-2025-11-13"},
-		{"after the client's", "b1,b2", "b1, b2, structured-outputs-2025-11-13"},
+		{"with the client's Anthropic takes", "b1,web-search-2025-03-05,files-api-2025-04-14", "files-api-2025-04-14,structured-outputs-2025-11-13,web-search-2025-03-05"},
 		{"once", "structured-outputs-2025-11-13", "structured-outputs-2025-11-13"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

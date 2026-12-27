@@ -28,6 +28,15 @@ LiteLLM の proxy と同じく次のように扱います。
 
 Anthropic に変換したリクエストが beta 機能（構造化出力の `output_format`、web fetch・memory ツールなど）を使うときは、LiteLLM と同じく必要な `anthropic-beta` を付けます。
 
+## `anthropic-beta` ヘッダ
+
+`anthropic-beta` は、LiteLLM と同じく次のものを 1 つにまとめ、重複を除いて名前順に `,` でつないで送ります。
+
+- Messages API のまま Anthropic に送る呼び出し: クライアントのヘッダ、デプロイメントの `extra_headers`、リクエストが使う機能（`thread`・`compaction`・`context_management`・`output_config.format`・`safeguards`・一部のツールなど）に必要なもの。知らない名前もそのまま送ります。
+- Responses から Anthropic に変換した呼び出し: クライアントのヘッダ（なければ `extra_headers`）と、必要なもの。LiteLLM が Anthropic 用に知らない名前は外します。
+- Bedrock: Bedrock が受け付けるものだけを、Bedrock の名前で送ります（InvokeModel と、Converse の Claude ではボディの `anthropic_beta` にも入れます）。
+- OpenAI・Azure: 送りません。
+
 ## ストリーミングとエラー
 
 ストリーミングもイベントごとに変換します。Chat Completions を経由する Responses API のストリーム（Anthropic・Bedrock Converse）では、LiteLLM と同じく最後の `response.completed` に、ストリームのチャンクが持っていた `provider_specific_fields`（thinking のブロックや Web 検索の結果、Converse のガードレールの `trace` など。キーごとに最後のチャンクの値）を付けます。ガードレール・コールバック・ログはクライアントの形式で動きます。上流のエラーはステータスとメッセージをクライアントの形式で返します（変換しない呼び出しでは、上流のエラー応答をステータス・ヘッダ・ボディともそのまま返します）。OpenAI 形式（Responses API・Chat Completions）の `error.type` は、LiteLLM と同じく LiteLLM が上流のエラーから作る例外の型です。429 の `RateLimitError` は `throttling_error`、`InternalServerError` は `internal_server_error` で、変換しない呼び出しでもこの 2 つは上流の型を置き換えます。ほかの例外では、上流が OpenAI か Azure OpenAI なら上流のエラーの型を使います。型がないときと、ほかの上流（Anthropic・Bedrock。例外が上流の型を持たない）では、ステータスで決めます（401 は `authentication_error`、403 は `permission_error`、429 は `rate_limit_error`、ほかの 4xx は `invalid_request_error`、5xx は `internal_server_error`）。変換できないリクエストの 400 は、原因の項目が 1 つに決まるとき OpenAI 形式の `param` にその名前を入れます（LiteLLM は `null`）。変換した呼び出しでは次のものを 400 にします。

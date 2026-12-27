@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicbeta"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
 
@@ -24,11 +25,8 @@ var contextManagementEditBetas = map[string]string{
 }
 
 const (
-	advancedToolUseBeta = "advanced-tool-use-2025-11-20"
-	toolSearchToolBeta  = "tool-search-tool-2025-10-19"
-	perTurnControlBeta  = "per-turn-control-2026-07-01"
-	compactionBeta      = "compact-2026-09-04"
-	dangerousToolBeta   = "dangerous-tool-use-2026-09-03"
+	toolSearchToolBeta = "tool-search-tool-2025-10-19"
+	perTurnControlBeta = anthropicbeta.PerTurnControl
 )
 
 // betas is the anthropic_beta of the InvokeModel body: the client's betas and those the request's features
@@ -61,16 +59,11 @@ func betas(model string, c capabilities, params, req map[string]any, header http
 	if slices.ContainsFunc(outgoing, func(m map[string]any) bool { _, ok := m["output_config"]; return ok }) {
 		set["mid-conversation-output-config-2026-07-01"] = true
 	}
-	if slices.ContainsFunc(outgoing, toolChange) {
+	if slices.ContainsFunc(outgoing, anthropicbeta.ToolChange) {
 		set["mid-conversation-tool-changes-2026-07-01"] = true
 	}
-	if th := jsonvalue.Map(req["thinking"]); th != nil {
-		if (th["type"] == "adaptive" || th["type"] == "enabled") && th["display"] == "updates" {
-			set["thinking-display-updates-2026-08-18"] = true
-		}
-		if _, ok := th["block_binding"]; ok {
-			set["thinking-binding-controls-2026-08-01"] = true
-		}
+	for _, b := range anthropicbeta.Thinking(req["thinking"]) {
+		set[b] = true
 	}
 	for _, t := range jsonvalue.List(params["tools"]) {
 		eager, err := eagerInputStreaming(t)
@@ -83,16 +76,16 @@ func betas(model string, c capabilities, params, req map[string]any, header http
 		}
 	}
 	if params["safeguards"] != nil {
-		set[dangerousToolBeta] = true
+		set[anthropicbeta.DangerousToolUse] = true
 	} else {
-		delete(set, dangerousToolBeta)
+		delete(set, anthropicbeta.DangerousToolUse)
 	}
 	filterContextManagement(req, set)
-	if _, ok := req["compaction"].(map[string]any); ok || slices.ContainsFunc(outgoing, signedCompaction) {
-		set[compactionBeta] = true
+	if _, ok := req["compaction"].(map[string]any); ok || slices.ContainsFunc(outgoing, anthropicbeta.SignedCompaction) {
+		set[anthropicbeta.Compaction] = true
 	}
-	if toolSearchUsed(tools) && !programmaticToolCalling(tools) && !inputExamples(tools) {
-		delete(set, advancedToolUseBeta)
+	if anthropicbeta.ToolSearchUsed(tools) && !programmaticToolCalling(tools) && !inputExamples(tools) {
+		delete(set, anthropicbeta.ToolSearch)
 		if c.toolSearch {
 			set[toolSearchToolBeta] = true
 		}
@@ -121,25 +114,6 @@ func effortUsed(model string, params map[string]any) bool {
 	}
 	e, ok := jsonvalue.Map(params["output_config"])["effort"].(string)
 	return ok && e != ""
-}
-
-// toolChange is whether a message is a mid-conversation system message adding or removing a tool.
-func toolChange(m map[string]any) bool {
-	if m["role"] != "system" {
-		return false
-	}
-	return slices.ContainsFunc(jsonvalue.Maps(m["content"]), func(b map[string]any) bool {
-		return (b["type"] == "tool_addition" || b["type"] == "tool_removal") &&
-			jsonvalue.Map(b["tool"])["type"] == "tool_reference"
-	})
-}
-
-// signedCompaction is whether a message carries a signed compaction block.
-func signedCompaction(m map[string]any) bool {
-	return slices.ContainsFunc(jsonvalue.Maps(m["content"]), func(b map[string]any) bool {
-		s, ok := b["signature"].(string)
-		return b["type"] == "compaction" && ok && s != ""
-	})
 }
 
 // eagerInputStreaming is a tool's eager_input_streaming (or that of its function), which must be a boolean.
@@ -192,12 +166,6 @@ func filterContextManagement(req map[string]any, set map[string]bool) {
 	out := maps.Clone(cm)
 	out["edits"] = retained
 	req["context_management"] = out
-}
-
-func toolSearchUsed(tools []map[string]any) bool {
-	return slices.ContainsFunc(tools, func(t map[string]any) bool {
-		return t["type"] == "tool_search_tool_regex_20251119" || t["type"] == "tool_search_tool_bm25_20251119"
-	})
 }
 
 // programmaticToolCalling is whether a tool (or its function) may be called from code execution.
