@@ -124,6 +124,7 @@ LiteLLM と同じく、ストリームが始まってから失敗した呼び出
 - Responses API: 終わりのイベント（`response.completed`・`response.incomplete`・`response.failed`）が来たら完了です。その後の切断は成功のままで、来る前に閉じたり切れたりしたら失敗です。`data: [DONE]` より後は読まず、JSON のオブジェクトでないデータは飛ばします。usage のない応答には見積もりを入れます。
 - Chat Completions として読むもの（Responses API から変換した Claude、Bedrock Converse、Messages API から変換した Azure）: 終わりの理由（`finish_reason`）が来たら完了です。来る前に閉じたら `RemoteProtocolError`、切れたら `ReadError` の失敗です。中身が 1 つも来ないまま閉じたら空の応答として成功し、Responses API ではログを残しません。
   - 終わりの理由の後に接続が切れても成功です。止まったとき（タイムアウト）は、終わりの理由の後でも `ReadTimeout` の失敗です。
+  - Bedrock Converse では、中身のないイベントは飛ばします。イベントが 1 つもないか、知っている種類のものが 1 つもないストリームは `BedrockError`（502）の失敗です。
   - Claude は、終わりの理由の次の行でストリームを終えます。それより後のイベントは読みません。
   - 上流が usage を送らなければ見積もります（ツール呼び出しは JSON にして、推論は別に数えます）。見積もった usage に入力の内訳（`input_tokens_details`）は付きません。
 - これらの例外は LiteLLM がプロバイダーのエラーに直さないので、ログの `error_code` と `llm_provider` は空です。

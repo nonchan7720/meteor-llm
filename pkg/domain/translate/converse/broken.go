@@ -3,6 +3,7 @@ package converse
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
@@ -15,6 +16,8 @@ const (
 	BrokenUndecoded = "undecoded"
 	// BrokenNoEvents: the body ends without an event.
 	BrokenNoEvents = "no_events"
+	// BrokenUnknown: the body ends whole, but none of its events is of a type of the stream.
+	BrokenUnknown = "unknown"
 	// BrokenIncomplete: the connection closes before the body's end.
 	BrokenIncomplete = "incomplete"
 	// BrokenTimeout: nothing comes for longer than the deployment's timeout.
@@ -34,6 +37,8 @@ type BrokenStream struct {
 	Undecoded int64 `json:"undecoded,omitempty"`
 	// ParserError is botocore's class of the decoding failure (ChecksumMismatch, ...).
 	ParserError string `json:"parserError,omitempty"`
+	// Types are the types of the events of a stream of unknown ones, in order, "<missing>" for none.
+	Types []string `json:"types,omitempty"`
 	// ContentType and RequestID are the response's headers, nil when absent.
 	ContentType *string `json:"contentType,omitempty"`
 	RequestID   *string `json:"requestId,omitempty"`
@@ -54,6 +59,8 @@ func (b BrokenStream) Failure() error {
 		message = fmt.Sprintf("the stream answered HTTP 200 but its body stopped decoding as an AWS event stream after %d events (%s; %s)", b.Events, b.ParserError, detail)
 	case BrokenNoEvents:
 		message = fmt.Sprintf("the stream answered HTTP 200 but its body held no events (%s)", detail)
+	case BrokenUnknown:
+		message = fmt.Sprintf("the stream answered HTTP 200 but none of its %d events is of a known type (%s; %s)", b.Events, strings.Join(b.Types, ", "), detail)
 	case BrokenUndecoded:
 		message = fmt.Sprintf("the stream ended with %d undecoded bytes after %d events (%s)", b.Undecoded, b.Events, detail)
 	case BrokenTimeout:

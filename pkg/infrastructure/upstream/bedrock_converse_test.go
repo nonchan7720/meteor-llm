@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -350,6 +351,9 @@ func TestBedrockConverseBrokenStream(t *testing.T) {
 			0, converse.BrokenStream{Reason: converse.BrokenUndecoded, Events: 2}},
 		{"corrupt", []converseEvent{start, delta, {event: "contentBlockDelta", payload: `{"contentBlockIndex":0,"delta":{"text":"lo"}}`, broken: "corrupt"}},
 			0, converse.BrokenStream{Reason: converse.BrokenUndecodable, ParserError: "ChecksumMismatch", Events: 2}},
+		// an event without a payload is skipped, but there is to be one of a known type
+		{"unknown", []converseEvent{{event: "ping"}, {}}, 0, converse.BrokenStream{Reason: converse.BrokenUnknown, Events: 2, Types: []string{"<missing>", "ping"}}},
+		{"unknown, then a drop", []converseEvent{start, {event: "ping"}, {broken: "drop"}}, 0, converse.BrokenStream{Reason: converse.BrokenIncomplete, Events: 2, Chunked: true}},
 		{"no events", nil, 0, converse.BrokenStream{Reason: converse.BrokenNoEvents}},
 		{"drop", []converseEvent{start, delta, {broken: "drop"}}, 0, converse.BrokenStream{Reason: converse.BrokenIncomplete, Events: 2, Chunked: true}},
 		// the timeout is between two reads, not on the whole stream
@@ -382,7 +386,7 @@ func TestBedrockConverseBrokenStream(t *testing.T) {
 			if err := json.Unmarshal([]byte(last), &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Reason != tt.want.Reason || got.Events != tt.want.Events || got.ParserError != tt.want.ParserError ||
+			if got.Reason != tt.want.Reason || got.Events != tt.want.Events || got.ParserError != tt.want.ParserError || !slices.Equal(got.Types, tt.want.Types) ||
 				(tt.want.Reason == converse.BrokenIncomplete && !got.Chunked) {
 				t.Errorf("broken %+v, want %+v", got, tt.want)
 			}
@@ -392,8 +396,15 @@ func TestBedrockConverseBrokenStream(t *testing.T) {
 			if tt.want.Reason == converse.BrokenUndecoded && (got.Undecoded <= 0 || got.Received <= got.Undecoded) {
 				t.Errorf("bytes %d received, %d undecoded", got.Received, got.Undecoded)
 			}
-			if len(events)-1 != tt.want.Events {
-				t.Errorf("%d events before the end, want %d", len(events)-1, tt.want.Events)
+			// each event that came whole, but one without a payload
+			written := tt.want.Events
+			for _, e := range tt.events {
+				if e.broken == "" && e.payload == "" {
+					written--
+				}
+			}
+			if len(events)-1 != written {
+				t.Errorf("%d events before the end, want %d", len(events)-1, written)
 			}
 		})
 	}
