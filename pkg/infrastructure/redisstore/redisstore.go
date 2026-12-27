@@ -62,7 +62,8 @@ type Options struct {
 // DefaultTimeout is LiteLLM's REDIS_SOCKET_TIMEOUT, and how long it waits for a free connection.
 const DefaultTimeout = 5 * time.Second
 
-// LiteLLM's pool of 50 connections, and one with more than a host has ports to call Redis from.
+// LiteLLM's pool of 50 connections, and one with more than a host has ports to call Redis from, which is
+// what a larger max_connections comes to as well (go-redis panics on one over an int32).
 const (
 	defaultConnections   = 50
 	unlimitedConnections = 1 << 16
@@ -122,7 +123,7 @@ func New(o Options, opts ...Option) (*Store, error) {
 	ro.WriteTimeout = ro.ReadTimeout
 	ro.DialTimeout = cmp.Or(o.ConnectTimeout, ro.ReadTimeout)
 	ro.PoolSize = cmp.Or(o.MaxConnections, defaultConnections)
-	if ro.PoolSize < 0 {
+	if ro.PoolSize < 0 || ro.PoolSize > unlimitedConnections {
 		ro.PoolSize = unlimitedConnections
 	}
 	ro.PoolTimeout = cmp.Or(o.PoolTimeout, DefaultTimeout)
