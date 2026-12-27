@@ -110,6 +110,16 @@ type chatChoice struct {
 	calls map[int]map[string]any
 }
 
+// calledTool is whether one of the choices called a tool so far.
+func (a *StreamAssembler) calledTool() bool {
+	for _, ch := range a.chat {
+		if len(ch.calls) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // addChat adds a chunk of a Chat Completions stream: the deltas of its choices are appended to the
 // message of the choice with their index, as LiteLLM's stream_chunk_builder joins them; the last
 // chunk's usage, id, model and created are the response's.
@@ -173,8 +183,7 @@ func (a *StreamAssembler) addChat(ev map[string]any) {
 				}
 			}
 		}
-		a.called = a.called || len(ch.calls) > 0
-		if f := choice["finish_reason"]; f == "stop" && a.called {
+		if f := choice["finish_reason"]; f == "stop" && a.calledTool() {
 			// some providers do not tell that the model stopped to call a tool
 			ch.finish = "tool_calls"
 		} else if f != nil {

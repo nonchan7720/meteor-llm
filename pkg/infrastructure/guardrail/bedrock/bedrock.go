@@ -262,7 +262,7 @@ func (g *Guardrail) scanToolCalls(ctx context.Context, inputs *guardrail.Inputs,
 		t.value = t.value && inputType == guardrail.InputRequest
 		content[i], texts[i] = textBlock(t.text), t
 	}
-	out, err := g.scan(ctx, inputType, content, req, texts)
+	out, err := g.scan(ctx, inputType, content, req, texts...)
 	if err != nil {
 		return err
 	}
@@ -360,7 +360,7 @@ func (g *Guardrail) scanTexts(ctx context.Context, inputType guardrail.InputType
 	for i, text := range texts {
 		content[i] = textBlock(text)
 	}
-	out, err := g.scan(ctx, inputType, content, req, nil)
+	out, err := g.scan(ctx, inputType, content, req)
 	if err != nil {
 		return nil, false, err
 	}
@@ -373,7 +373,7 @@ func textBlock(text string) types.GuardrailContentBlock {
 
 // scan sends content to ApplyGuardrail, records what it answered, and blocks when it says so. calls are the
 // texts of content when these are of calls of tools: a mask that cannot be written back to them blocks too.
-func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock, req *hook.Request, calls []callText) (answer, error) {
+func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, content []types.GuardrailContentBlock, req *hook.Request, calls ...callText) (answer, error) {
 	start := time.Now()
 	out, err := g.call(ctx, inputType, content)
 	finding := guardrail.Finding{Status: hook.GuardrailSuccess, Start: start}
@@ -404,13 +404,8 @@ func (g *Guardrail) scan(ctx context.Context, inputType guardrail.InputType, con
 		logged["output"] = masked
 		finding.Response = map[string]any(logged)
 	}
-	if calls != nil && !out.keeps(calls) {
-		// what Bedrock gave back is the call but for what it masked: neither the client nor a log gets it
-		refused := maps.Clone(out)
-		for _, name := range []string{"output", "outputs"} {
-			refused[name] = []any{map[string]any{"text": refusedCall}}
-		}
-		finding.Status, finding.Response = hook.GuardrailIntervened, map[string]any(refused)
+	if len(calls) > 0 && !out.keeps(calls) {
+		finding.Status, finding.Response = hook.GuardrailIntervened, out.withoutTexts()
 		return nil, g.blockError(out, refusedCall, req)
 	}
 	return out, nil

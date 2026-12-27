@@ -90,7 +90,7 @@ func TestRefusedToolCallIsNotTold(t *testing.T) {
 		}
 		response, _ := logged.(map[string]any)
 		for _, name := range []string{"output", "outputs"} {
-			if got := fmt.Sprint(response[name]); got != "[map[text:[blocked by guardrail]]]" {
+			if got := fmt.Sprint(response[name]); strings.Count(got, "[blocked by guardrail]") != 5 {
 				t.Errorf("logged %s %s", name, got)
 			}
 		}

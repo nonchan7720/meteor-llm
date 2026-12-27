@@ -150,6 +150,22 @@ func (a answer) keeps(calls []callText) bool {
 	return true
 }
 
+// withoutTexts is the answer as the logs get it when it refuses a call: its outputs are the call but for what was
+// masked, so each is replaced.
+func (a answer) withoutTexts() map[string]any {
+	out := maps.Clone(a)
+	var hidden []any
+	for o := range objects(a.outputs()) {
+		if text, _ := o["text"].(string); text != "" {
+			o = maps.Clone(o)
+			o["text"] = refusedCall
+		}
+		hidden = append(hidden, o)
+	}
+	out["output"], out["outputs"] = hidden, hidden
+	return out
+}
+
 // guardedImages is how many images Bedrock says it checked.
 func (a answer) guardedImages() int {
 	coverage, _ := a["guardrailCoverage"].(map[string]any)
