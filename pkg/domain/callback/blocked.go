@@ -2,11 +2,17 @@ package callback
 
 import (
 	"cmp"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -110,6 +116,57 @@ func Withhold(ev *LogEvent) {
 	req := *ev.Request
 	req.Refuse(hook.Block{Mode: string(guardrail.LoggingOnly)})
 	ev.Request = &req
+}
+
+// uuid is the form of the ids the proxy makes.
+var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+// CallID is the id of the call req for its log and for what else is kept of it: its own, unless that may hold what a
+// guardrail refused or masked, as a client can choose it. A refused call keeps no id but a uuid, as a short text may
+// be anywhere in another. In place of the id is one of the proxy's, the same for all that is kept of the call, which
+// says nothing of the one it is for.
+func CallID(req *hook.Request) string {
+	id := req.CallID
+	masked := false
+	if m := mask.New(req.Masked); m != nil {
+		masked = m.Text(id) != id
+	}
+	if id == "" || !masked && (req.Block == nil || uuid.MatchString(id) && newWriting(req).withheld(id) == id) {
+		return id
+	}
+	h := hmac.New(sha256.New, idKey())
+	_, _ = fmt.Fprintf(h, "%d %s", req.StartTime.UnixNano(), id)
+	b := h.Sum(nil)
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// idKey is a secret of this process: without it nobody can try which id one of CallID is for.
+var idKey = sync.OnceValue(func() []byte {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	return key
+})
+
+// renamed is ev as the log of a call with the id id. The trace of a call that is part of no other is its id.
+func renamed(ev *LogEvent, id string) *LogEvent {
+	out := *ev
+	req := *ev.Request
+	given := req.CallID
+	of := func(s string) string {
+		if s == given {
+			return id
+		}
+		return s
+	}
+	req.CallID, req.TraceID = id, of(req.TraceID)
+	out.Request = &req
+	if ev.Payload != nil {
+		p := *ev.Payload
+		p.ID, p.LiteLLMCallID, p.TraceID = of(p.ID), OptionalString(of(string(p.LiteLLMCallID))), of(p.TraceID)
+		out.Payload = &p
+	}
+	return &out
 }
 
 func blockedMessages() []any {
