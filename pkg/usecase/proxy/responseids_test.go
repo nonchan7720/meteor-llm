@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -563,5 +564,161 @@ func TestResponseIDsStayInTheirPath(t *testing.T) {
 	e := newOwnedEnv(t, nil)
 	if _, err := e.op(adminKey, hook.CallTypeGetResponses, llm.EncodeResponseID("openai", "gpt-dep", "resp_a..b-c==")); err != nil || e.sent() != 1 {
 		t.Errorf("err = %v after %d calls", err, e.sent())
+	}
+}
+
+const (
+	storedCreated   = "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1,\"model\":\"gpt-4o\",\"background\":true,\"status\":\"in_progress\",\"output\":[]}}\n\n"
+	storedCompleted = "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-4o\",\"background\":true,\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":1000,\"output_tokens\":100,\"total_tokens\":1100}}}\n\n"
+	storedFailed    = "event: response.failed\ndata: {\"type\":\"response.failed\",\"sequence_number\":1,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-4o\",\"background\":true,\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"boom\"},\"output\":[]}}\n\n"
+	storedError     = "event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"boom\",\"sequence_number\":0}\n\n"
+)
+
+// failingReader fails every read with err.
+type failingReader struct{ err error }
+
+func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
+
+// streams answers with the events of stream, and then fails with broken, if any.
+func streams(stream string, broken error) func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+	return func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		var body io.Reader = strings.NewReader(stream)
+		if broken != nil {
+			body = io.MultiReader(body, failingReader{broken})
+		}
+		return &llm.UpstreamResponse{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(body)}, nil
+	}
+}
+
+func storedStream(header http.Header) proxy.OpInput {
+	return proxy.OpInput{CallType: hook.CallTypeGetResponses, Method: http.MethodGet, Query: "stream=true",
+		ResponseID: llm.EncodeResponseID("openai", "gpt-dep", "resp_1"), Header: header}
+}
+
+// How the stream of a stored response ends is logged, and one that breaks off is ended for the client.
+func TestStoredStreamEnds(t *testing.T) {
+	t.Parallel()
+	reset := &llm.ReadError{Kind: llm.ReadFailed, Err: errors.New("connection reset")}
+	late := &llm.ReadError{Kind: llm.ReadTimeout, Err: context.DeadlineExceeded}
+	for _, tt := range []struct {
+		name, stream string
+		broken       error
+		class, code  string
+		// closed is the code of the response.failed the proxy ends the stream with
+		closed string
+	}{
+		{name: "completed", stream: storedCreated + storedCompleted},
+		{name: "broken once completed", stream: storedCreated + storedCompleted, broken: reset},
+		{name: "from its end on"},
+		{name: "failed", stream: storedCreated + storedFailed, class: "InternalServerError", code: "server_error"},
+		{name: "error", stream: storedError, class: "MidStreamFallbackError", code: "500"},
+		{name: "cut", stream: storedCreated, class: "APIConnectionError", code: "500", closed: "server_error"},
+		{name: "broken", stream: storedCreated, broken: reset, class: "ReadError", closed: "server_error"},
+		{name: "timed out", stream: storedCreated, broken: late, class: "ReadTimeout", closed: "request_timeout"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.gw.reply = streams(tt.stream, tt.broken)
+			w := httptest.NewRecorder()
+			if err := e.svc.ResponsesOp(t.Context(), storedStream(http.Header{}), w); err != nil {
+				t.Fatal(err)
+			}
+			out := w.Body.String()
+			if got := strings.Contains(out, "event: response.failed") && !strings.Contains(out, "boom"); got != (tt.closed != "") {
+				t.Fatalf("answered %s", out)
+			}
+			if tt.closed != "" {
+				for _, want := range []string{`"sequence_number":1`, `"created_at":1`, `"model":"gpt-4o"`, `"code":"` + tt.closed + `"`} {
+					if !strings.Contains(out, want) {
+						t.Errorf("ended without %s: %s", want, out)
+					}
+				}
+			}
+			if strings.Contains(out, `"resp_1"`) {
+				t.Errorf("the provider's id is shown: %s", out)
+			}
+			e.flush(t)
+			if tt.class == "" {
+				if len(e.rec.failures) != 0 || len(e.rec.successes) != 1 {
+					t.Errorf("%d failures and %d successes logged", len(e.rec.failures), len(e.rec.successes))
+				}
+				return
+			}
+			if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
+				t.Fatalf("%d failures and %d successes logged", len(e.rec.failures), len(e.rec.successes))
+			}
+			if ei := e.rec.failures[0].Payload.ErrorInformation; ei.ErrorClass != tt.class || ei.ErrorCode != tt.code {
+				t.Errorf("logged %s %s, want %s %s", ei.ErrorClass, ei.ErrorCode, tt.class, tt.code)
+			}
+		})
+	}
+}
+
+// leaving is a client that is gone once it was sent an event with gone in it.
+type leaving struct {
+	*httptest.ResponseRecorder
+	gone string
+}
+
+func (l leaving) Write(b []byte) (int, error) {
+	if strings.Contains(string(b), l.gone) {
+		return 0, errors.New("broken pipe")
+	}
+	return l.ResponseRecorder.Write(b)
+}
+
+// A finished background response is charged by the stream that tells it finished, however that ends, and once.
+func TestStoredStreamIsChargedOnceFinished(t *testing.T) {
+	t.Parallel()
+	reset := errors.New("connection reset")
+	for name, tt := range map[string]struct {
+		stream string
+		broken error
+		gone   string
+		want   float64
+	}{
+		"read to its end":                   {storedCreated + storedCompleted, nil, "none", 0.0035},
+		"the client leaves at the end":      {storedCreated + storedCompleted, nil, "response.completed", 0.0035},
+		"the provider breaks off after it":  {storedCreated + storedCompleted, reset, "none", 0.0035},
+		"the client leaves before the end":  {storedCreated + storedCompleted, nil, "response.created", 0},
+		"the provider breaks off before it": {storedCreated, reset, "none", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newCostEnvPricing(t, nil, cost.DefaultPricer())
+			e.gw.reply = streams(tt.stream, tt.broken)
+			if err := e.svc.ResponsesOp(t.Context(), storedStream(costHeader()), leaving{httptest.NewRecorder(), tt.gone}); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.spent(t, projectA); !near(got, tt.want) {
+				t.Errorf("spent %v, want %v", got, tt.want)
+			}
+			// the next read charges what no one has, and nothing twice
+			e.gw.reply = streams(storedCreated+storedCompleted, nil)
+			if err := e.svc.ResponsesOp(t.Context(), storedStream(costHeader()), httptest.NewRecorder()); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.spent(t, projectA); !near(got, 0.0035) {
+				t.Errorf("spent %v with the next read, want 0.0035", got)
+			}
+		})
+	}
+}
+
+// A response asked for as a stream is waited for as a stream is.
+func TestStoredStreamIsSentAsOne(t *testing.T) {
+	t.Parallel()
+	for query, want := range map[string]bool{"stream=true": true, "stream=True&starting_after=1": true, "stream=false": false, "": false, "include=a": false} {
+		e := newEnv(t)
+		e.gw.reply = streams(storedCreated+storedCompleted, nil)
+		in := storedStream(http.Header{})
+		in.Query = query
+		if err := e.svc.ResponsesOp(t.Context(), in, httptest.NewRecorder()); err != nil {
+			t.Fatal(err)
+		}
+		if req, _ := e.gw.last(t); req.Stream != want {
+			t.Errorf("?%s: sent as a stream: %v", query, req.Stream)
+		}
 	}
 }
