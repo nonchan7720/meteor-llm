@@ -213,13 +213,15 @@ func TestRbMaskedThinkingIsNotSentBack(t *testing.T) {
 		thinks bool
 		blocks int
 	}{
-		"one block masked":     {legacy, append([]any{user("q"), partly}, call("a")...), false, 0},
-		"signed":               {legacy, turn("a", false), true, 1},
-		"masked":               {legacy, turn("a", true), false, 0},
-		"masked, adaptive":     {adaptive, turn("a", true), true, 0},
-		"masked after signed":  {legacy, append(append(turn("a", false), said...), turn("b", true)...), false, 0},
-		"signed after masked":  {legacy, append(append(turn("a", true), said...), turn("b", false)...), true, 1},
-		"masked without tools": {legacy, append([]any{user("q"), reasoning("t", true)}, append(said, user("more"))...), true, 0},
+		"one block masked":    {legacy, append([]any{user("q"), partly}, call("a")...), false, 0},
+		"signed":              {legacy, turn("a", false), true, 1},
+		"masked":              {legacy, turn("a", true), false, 0},
+		"masked, adaptive":    {adaptive, turn("a", true), true, 0},
+		"masked after signed": {legacy, append(append(turn("a", false), said...), turn("b", true)...), false, 0},
+		"signed after masked": {legacy, append(append(turn("a", true), said...), turn("b", false)...), true, 1},
+		"masked, the result with a word of the user": {legacy, append(turn("a", true), user("more")), false, 0},
+		"masked, answered, then asked again":         {legacy, append(append(turn("a", true), said...), user("more")), true, 0},
+		"masked without tools":                       {legacy, append([]any{user("q"), reasoning("t", true)}, append(said, user("more"))...), true, 0},
 	} {
 		body, err := ToAnthropicRequest(map[string]any{"input": c.input, "reasoning": map[string]any{"effort": "low"},
 			"tools": []any{map[string]any{"type": "function", "name": "f", "parameters": map[string]any{"type": "object"}}}}, c.model, translate.RequestOptions{})

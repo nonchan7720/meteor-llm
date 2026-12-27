@@ -89,15 +89,19 @@ func chatAsChunk(resp map[string]any) []sse.Event {
 		}
 		msg, _ := asMap(choice["message"])
 		delta := withoutNull(msg)
-		if calls := asList(delta["tool_calls"]); len(calls) > 0 {
-			numbered := make([]any, len(calls))
-			for i, tc := range calls {
-				call, _ := asMap(tc)
-				call = maps.Clone(call)
-				call["index"] = i
-				numbered[i] = call
+		for _, k := range []string{"tool_calls", "thinking_blocks"} {
+			entries := asList(delta[k])
+			if len(entries) == 0 {
+				continue
 			}
-			delta["tool_calls"] = numbered
+			numbered := make([]any, len(entries))
+			for i, e := range entries {
+				entry, _ := asMap(e)
+				entry = maps.Clone(entry)
+				entry["index"] = i
+				numbered[i] = entry
+			}
+			delta[k] = numbered
 		}
 		choices = append(choices, map[string]any{"index": choice["index"], "delta": delta, "finish_reason": choice["finish_reason"]})
 	}
@@ -348,27 +352,86 @@ func (s *Stream) guardResponses(ctx context.Context, g guardrail.Guardrail, req 
 	}
 	// what streamed without coming back in the final response
 	var outside []Slot
-	for _, slot := range slices.Concat(responsesResponseSlots(streamed, to), reasoningSlots(streamed, to)) {
+	for _, slot := range slices.Concat(responsesResponseSlots(streamed, to), reasoningSlots(streamed, to), rs.strays(rs.last, len(rs.events), to)) {
 		if !slices.ContainsFunc(slices.Concat(answer, reasoning), func(held Slot) bool { return held.holds(slot) }) {
 			outside = append(outside, slot)
 		}
 	}
 	outside = append(outside, rs.earlierSlots(s.Earlier, to != nil)...)
 
+	var masked []rewritten
 	for _, slots := range [][]Slot{rs.finalChanges(answer), rs.finalChanges(distinct(reasoning)), distinct(outside)} {
+		for i, slot := range slots {
+			slots[i].Set = func(v string) {
+				masked = append(masked, rewritten{slot.Text, v})
+				slot.Set(v)
+			}
+		}
 		if err := guardStreamed(ctx, g, req, slots); err != nil {
 			return err
 		}
 	}
+	rs.dropRemains(masked, to != nil)
 	switch {
 	case rs.final < 0 && to != nil && streamed != nil:
 		s.Response = streamed
 		s.Response["output"] = slices.DeleteFunc(asList(streamed["output"]), func(item any) bool { return item == nil })
 	case rs.final >= 0 && rs.changed[rs.final]:
-		s.Response = plain(envelope)
+		s.Response = maskedAnswer(s.Response, plain(envelope))
 	}
 	s.Events = rs.encoded()
 	return nil
+}
+
+// rewritten is a text a guardrail masked, and what it made of it.
+type rewritten struct{ from, to string }
+
+// dropRemains takes the parts of masked texts out of the provider_specific_fields of the final event, and with all of
+// the others: a stream gathers there what the last chunk with each field had, such as the last piece of what a Converse
+// model thought. On their own the guardrail may not see them for what they are.
+func (rs *responsesStream) dropRemains(masked []rewritten, all bool) {
+	if len(masked) == 0 {
+		return
+	}
+	for i, ev := range rs.parsed {
+		if i != rs.final && !all {
+			continue
+		}
+		resp, _ := asMap(ev["response"])
+		if fields, ok := asMap(resp["provider_specific_fields"]); ok && dropParts(fields, masked) {
+			rs.changed[i] = true
+		}
+	}
+}
+
+// dropParts empties the strings in v that are part of a text in masked and not of what it became, but for names of
+// the API. It reports whether it did.
+func dropParts(v any, masked []rewritten) bool {
+	changed := false
+	part := func(s string) bool {
+		return s != "" && slices.ContainsFunc(masked, func(r rewritten) bool {
+			return strings.Contains(r.from, s) && !strings.Contains(r.to, s)
+		})
+	}
+	switch n := v.(type) {
+	case map[string]any:
+		for k, child := range n {
+			if s, ok := child.(string); ok && k != "type" && k != "id" && part(s) {
+				n[k], changed = "", true
+			} else if dropParts(child, masked) {
+				changed = true
+			}
+		}
+	case []any:
+		for i, child := range n {
+			if s, ok := child.(string); ok && part(s) {
+				n[i], changed = "", true
+			} else if dropParts(child, masked) {
+				changed = true
+			}
+		}
+	}
+	return changed
 }
 
 // earlierSlots are the texts of the streams that a fallback continued, but for checked, their joined answers; they are
@@ -387,7 +450,7 @@ func (rs *responsesStream) earlierSlots(checked string, masks bool) []Slot {
 			to = func(at place, v string) { rs.write(start, end, at, v) }
 		}
 		resp := rs.streamed(start, end)
-		for _, slot := range slices.Concat(responsesResponseSlots(resp, to), reasoningSlots(resp, to)) {
+		for _, slot := range slices.Concat(responsesResponseSlots(resp, to), reasoningSlots(resp, to), rs.strays(start, end, to)) {
 			if !answers(slot) {
 				out = append(out, slot)
 				continue
@@ -411,6 +474,9 @@ func (rs *responsesStream) earlierSlots(checked string, masks bool) []Slot {
 
 // isRefusal is whether the part at of the answer resp is a refusal.
 func isRefusal(resp map[string]any, at place) bool {
+	if at.output == noOutput {
+		return false
+	}
 	item, _ := asMap(asList(resp["output"])[at.output])
 	part, _ := asMap(asList(item["content"])[at.part])
 	return partTextField(part) == "refusal"
@@ -479,6 +545,41 @@ func (rs *responsesStream) streamed(from, to int) map[string]any {
 		resp["output"] = asm.output
 	}
 	return resp
+}
+
+// noOutput is the output item of a text whose events do not say which item it is of.
+const noOutput = -1
+
+// strays are the texts of the events from up to to that do not say which output item they are of.
+func (rs *responsesStream) strays(from, to int, set deliver) []Slot {
+	asm := NewStreamAssembler(hook.CallTypeResponses)
+	for i := from; i < to; i++ {
+		ev := rs.parsed[i]
+		if typ, _ := ev["type"].(string); i != rs.final && ev["response"] == nil && ev["output_index"] == nil {
+			// an answer and what the model thought are of two items
+			item := 0
+			if strings.Contains(typ, "reasoning") {
+				item = 1
+			}
+			ev = maps.Clone(ev)
+			ev["output_index"] = item
+			b, _ := json.Marshal(ev)
+			asm.Add(b)
+		}
+	}
+	var deliverStray deliver
+	if set != nil {
+		deliverStray = func(at place, v string) {
+			at.output = noOutput
+			set(at, v)
+		}
+	}
+	resp := map[string]any{"output": asm.output}
+	slots := slices.Concat(responsesResponseSlots(resp, deliverStray), reasoningSlots(resp, deliverStray))
+	for i := range slots {
+		slots[i].at.output = noOutput
+	}
+	return slots
 }
 
 // withEarlier puts the text of the streams a fallback continued ahead of the first text of slots, so
@@ -555,13 +656,22 @@ func (rs *responsesStream) deliverProvider(block int, v string) {
 	}
 }
 
+// partIndex is the index of a part an event names; the first when it names none.
+func partIndex(v any) int {
+	if v == nil {
+		return 0
+	}
+	return index(v)
+}
+
+// index is the output index an event names; noOutput when it names none.
 func index(v any) int {
 	if n, ok := v.(json.Number); ok {
 		if i, err := n.Int64(); err == nil {
 			return int(i)
 		}
 	}
-	return -1
+	return noOutput
 }
 
 // write writes v into ev when it carries the text at p, and next, v until a delta said it, into a
@@ -573,18 +683,25 @@ func (p place) write(ev map[string]any, v string, next *string) bool {
 	}
 	field := ""
 	switch {
-	case p.kind == placeAnswer && index(ev["content_index"]) == p.part:
+	case p.kind == placeAnswer && typ == "response.content_part.added" && partIndex(ev["content_index"]) == p.part:
+		// a part that is announced with text says the start of it
+		if !writePart(ev["part"], *next) {
+			return false
+		}
+		*next = ""
+		return true
+	case p.kind == placeAnswer && partIndex(ev["content_index"]) == p.part:
 		field = map[string]string{
 			"response.output_text.delta": "delta", "response.refusal.delta": "delta",
 			"response.output_text.done": "text", "response.refusal.done": "refusal", "response.content_part.done": "part",
 		}[typ]
-	case (p.kind == placeContent || p.kind == placeContentOnly) && index(ev["content_index"]) == p.part:
+	case (p.kind == placeContent || p.kind == placeContentOnly) && partIndex(ev["content_index"]) == p.part:
 		field = map[string]string{
 			"response.reasoning_text.delta": "delta", "response.reasoning_text.done": "text",
 			"response.content_part.added": "part", "response.content_part.done": "part",
 		}[typ]
 	}
-	if (p.kind == placeSummary || p.kind == placeContentOnly) && max(index(ev["summary_index"]), 0) == p.part && field == "" {
+	if (p.kind == placeSummary || p.kind == placeContentOnly) && partIndex(ev["summary_index"]) == p.part && field == "" {
 		field = map[string]string{
 			"response.reasoning_summary_text.delta": "delta", "response.reasoning_summary_text.done": "text",
 			"response.reasoning_summary_part.added": "part", "response.reasoning_summary_part.done": "part",
@@ -658,6 +775,22 @@ func (rs *responsesStream) encoded() []sse.Event {
 	for i, changed := range rs.changed {
 		if changed {
 			out[i] = event(rs.events[i].Name, rs.parsed[i])
+		}
+	}
+	return out
+}
+
+// maskedAnswer is the response provider with what the final event has of the answer, masked. All else stays the
+// provider's: the event names the model that the client asked for, and its usage holds the proxy's cost and the tokens
+// of the streams that a fallback continued, which are not of this response.
+func maskedAnswer(provider, final map[string]any) map[string]any {
+	if provider == nil {
+		return final
+	}
+	out := maps.Clone(provider)
+	for _, k := range []string{"output", "provider_specific_fields"} {
+		if v, ok := final[k]; ok {
+			out[k] = v
 		}
 	}
 	return out

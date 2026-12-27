@@ -96,7 +96,7 @@ func dropUnsignedThinking(req map[string]any, model string) {
 }
 
 // goesOnFromMasked is whether items end in a turn whose last thinking, before a tool call, is masked, or one of
-// its blocks.
+// its blocks. What the user says beside the result of the call is of the same turn.
 func goesOnFromMasked(items []any) bool {
 	calls := false
 	for _, it := range slices.Backward(items) {
@@ -108,7 +108,8 @@ func goesOnFromMasked(items []any) bool {
 		case "function_call", "custom_tool_call":
 			calls = true
 		case nil, "message":
-			if item["role"] != "assistant" {
+			switch role := item["role"]; {
+			case role == "assistant" && !calls, role == "user" && calls:
 				return false
 			}
 		}

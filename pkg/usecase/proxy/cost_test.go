@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -567,5 +568,43 @@ func TestKeyBoundScopesAreCounted(t *testing.T) {
 	e.tracker.Forget(team)
 	if pe, ok := errors.AsType[*hook.ProxyError](call(nil)); !ok || pe.Type != "budget_exceeded" {
 		t.Errorf("over budget: %v", pe)
+	}
+}
+
+// TestMaskedStreamCostsTheSame prices a stream that a post_call guardrail masked by the usage its provider reported,
+// not by that of the final event the client gets: this holds the proxy's own cost, and the tokens of the stream that a
+// fallback continued, which are billed on their own.
+func TestMaskedStreamCostsTheSame(t *testing.T) {
+	t.Parallel()
+	half := cost.Adjustments{Discounts: []cost.Discount{{Key: "openai", Fraction: 0.5}}}
+	cut := sseBody(append(append(slices.Clone(responsesStart), responsesText...),
+		`{"type":"response.failed","sequence_number":5,"response":{"id":"resp_a","object":"response","status":"failed","model":"gpt-4o","output":[],"error":{"code":"server_error","message":"boom"},"usage":{"input_tokens":100000,"output_tokens":100,"total_tokens":100100}}}`)...)
+	for name, streams := range map[string][]string{"discount": {responsesBackup}, "continued": {cut, responsesBackup}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var logged [2]*callback.StandardLoggingPayload
+			for i, apply := range []func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error){
+				func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) { return in, nil }, upper,
+			} {
+				g := &guard{base: guardrail.Base{Name: "g", DefaultOn: true, MaskResponseContent: true, Mode: guardrail.Mode{guardrail.PostCall}}, apply: apply}
+				e := newCostEnvPricing(t, []guardrail.Guardrail{g}, cost.Pricer{Map: cost.Default(), Adjustments: half}, proxy.WithCostAdjustments(half))
+				var answers []func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)
+				for _, s := range streams {
+					answers = append(answers, reply(200, "text/event-stream", s))
+				}
+				e.gw.reply = replies(answers...)
+				if err := e.call(t.Context(), hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["custom"]}`, costHeader(), httptest.NewRecorder()); err != nil {
+					t.Fatal(err)
+				}
+				e.flush(t)
+				if len(e.rec.successes) != 1 {
+					t.Fatalf("%d successes", len(e.rec.successes))
+				}
+				logged[i] = e.rec.successes[0].Payload
+			}
+			if plain, masked := logged[0], logged[1]; plain.ResponseCost <= 0 || masked.ResponseCost != plain.ResponseCost || masked.TotalTokens != plain.TotalTokens {
+				t.Errorf("masked: %v for %d tokens, else %v for %d", masked.ResponseCost, masked.TotalTokens, plain.ResponseCost, plain.TotalTokens)
+			}
+		})
 	}
 }

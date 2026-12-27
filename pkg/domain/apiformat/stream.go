@@ -108,6 +108,15 @@ func (a *StreamAssembler) addResponses(ev map[string]any) {
 	}
 }
 
+// position is the index of a part an event names; the first when it names none.
+func position(v any) (float64, bool) {
+	if v == nil {
+		return 0, true
+	}
+	f, ok := v.(float64)
+	return f, ok
+}
+
 // summaryIndex is the part of a reasoning item's summary ev is of: the first when it names none.
 func summaryIndex(ev map[string]any) any {
 	if i, ok := ev["summary_index"].(float64); ok {
@@ -119,7 +128,7 @@ func summaryIndex(ev map[string]any) any {
 // reasoningPart is the part at index of the field (summary or content) of the reasoning item i, a new
 // part of type typ when there was none.
 func (a *StreamAssembler) reasoningPart(i int, field string, index any, typ string) map[string]any {
-	n, ok := index.(float64)
+	n, ok := position(index)
 	if !ok || n < 0 || n > maxParts {
 		return map[string]any{}
 	}
@@ -160,7 +169,7 @@ func (a *StreamAssembler) item(i int) map[string]any {
 }
 
 func (a *StreamAssembler) setPart(i int, contentIndex any, part map[string]any) {
-	ci, ok := contentIndex.(float64)
+	ci, ok := position(contentIndex)
 	if !ok || ci < 0 || ci > maxParts {
 		return
 	}
@@ -175,7 +184,7 @@ func (a *StreamAssembler) setPart(i int, contentIndex any, part map[string]any) 
 
 // part is the content part of item i at contentIndex, a new part of type typ when there was none.
 func (a *StreamAssembler) part(i int, contentIndex any, typ string) map[string]any {
-	ci, ok := contentIndex.(float64)
+	ci, ok := position(contentIndex)
 	if !ok || ci < 0 {
 		return map[string]any{}
 	}

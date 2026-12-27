@@ -462,3 +462,126 @@ func TestGuardMessagesStream(t *testing.T) {
 		}
 	})
 }
+
+// TestGuardChatStreamFields rebuilds the fields of a message that are neither text nor a call, as LiteLLM's
+// stream_chunk_builder joins them.
+func TestGuardChatStreamFields(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ deltas, want []string }{
+		"thinking blocks": {
+			[]string{
+				`{"thinking_blocks":[{"type":"thinking","thinking":"I th","signature":""}],"reasoning_content":"I th"}`,
+				`{"thinking_blocks":[{"type":"thinking","thinking":"ink"}],"reasoning_content":"ink"}`,
+				`{"thinking_blocks":[{"type":"thinking","thinking":"","signature":"s1"}]}`,
+				`{"thinking_blocks":[{"type":"redacted_thinking","data":"ZGF0YQ=="}]}`,
+				`{"thinking_blocks":[{"type":"thinking","thinking":"b","signature":"s2"}]}`,
+			},
+			[]string{`"thinking_blocks":[{"index":0,"signature":"s1","thinking":"I think","type":"thinking"},` +
+				`{"data":"ZGF0YQ==","index":1,"type":"redacted_thinking"},{"index":2,"signature":"s2","thinking":"b","type":"thinking"}]`,
+				`"reasoning_content":"I think"`},
+		},
+		"reasoning":     {[]string{`{"reasoning":"I th"}`, `{"reasoning":"ink"}`}, []string{`"reasoning_content":"I think"`}},
+		"function call": {[]string{`{"function_call":{"name":"f","arguments":""}}`, `{"function_call":{"arguments":"{\"a\":"}}`, `{"function_call":{"arguments":"1}"}}`}, []string{`"function_call":{"arguments":"{\"a\":1}","name":"f"}`}},
+		"images":        {[]string{`{"images":[{"index":0}]}`, `{"images":[{"index":1}]}`}, []string{`"images":[{"index":0},{"index":1}]`}},
+		"annotations": {
+			[]string{`{"annotations":[{"type":"url_citation","n":1}]}`, `{"annotations":[{"type":"url_citation","n":2},{"type":"file","n":3}]}`},
+			[]string{`"annotations":[{"n":1,"type":"url_citation"},{"n":2,"type":"url_citation"}]`, `"provider_specific_fields":{"annotations":[{"n":3,"type":"file"}]}`},
+		},
+		"audio": {
+			[]string{`{"audio":{"id":"au","data":"QQ==","transcript":"he"}}`, `{"audio":{"data":"Qg==","transcript":"llo","expires_at":5}}`},
+			[]string{`"audio":{"data":"QUI=","expires_at":5,"id":"au","transcript":"hello"}`},
+		},
+		"provider fields": {
+			[]string{`{"provider_specific_fields":{"a":1,"citation":["x"]}}`, `{"provider_specific_fields":{"b":2,"citation":["y"]}}`},
+			[]string{`"provider_specific_fields":{"a":1,"b":2,"citations":[["x"],["y"]]}`},
+		},
+		"citations that are no lists": {
+			[]string{`{"provider_specific_fields":{"citation":{"n":1}}}`, `{"provider_specific_fields":{"citation":{"n":2}}}`},
+			[]string{`"provider_specific_fields":{"citations":[[{"n":1},{"n":2}]]}`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var chunks []string
+			for _, d := range append(tt.deltas, `{"content":"a MASKME"}`) {
+				chunks = append(chunks, `{"id":"c","created":1,"model":"m","choices":[{"index":0,"delta":`+d+`}]}`)
+			}
+			s := streamOf(hook.CallTypeCompletion, append(chunks, `[DONE]`)...)
+			if err := guardStream(t, hook.CallTypeCompletion, marker(false), s); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range append(tt.want, `"content":"a {NAME}"`) {
+				if !strings.Contains(s.Events[0].Data, want) {
+					t.Errorf("sent %s\nwant %s", s.Events[0].Data, want)
+				}
+			}
+		})
+	}
+}
+
+// TestGuardResponsesStreamRemains masks a text wherever else its stream says it: in an event that does not name its
+// output item, in a part announced with text, and in the pieces of it that provider_specific_fields kept.
+func TestGuardResponsesStreamRemains(t *testing.T) {
+	t.Parallel()
+	const (
+		created = `{"type":"response.created","response":{"id":"r","output":[]}}`
+		final   = `{"type":"response.completed","response":{"id":"r","output":[%s]%s}}`
+		answer  = `{"type":"message","content":[{"type":"output_text","text":"a MASKME b"}]}`
+		thought = `{"type":"reasoning","summary":[{"type":"summary_text","text":"the MASKME b"}]}`
+	)
+	for name, tt := range map[string]struct {
+		events []string
+		// want is in what is sent, text what its text deltas and announced parts say
+		want, text string
+	}{
+		"no output index": {[]string{
+			created, `{"type":"response.output_text.delta","delta":"a MAS"}`, `{"type":"response.output_text.delta","delta":"KME b"}`,
+			fmt.Sprintf(final, answer, ""),
+		}, `"text":"a {NAME} b"`, "a {NAME} b"},
+		"no output index and no final event": {[]string{
+			created, `{"type":"response.output_text.delta","delta":"a MAS"}`, `{"type":"response.output_text.delta","delta":"KME b"}`,
+			`{"type":"response.reasoning_text.delta","delta":"the MASKME"}`,
+		}, `"delta":"the {NAME}"`, "a {NAME} b"},
+		"a part announced with text": {[]string{
+			created, `{"type":"response.content_part.added","output_index":0,"content_index":0,"part":{"type":"output_text","text":"a MAS"}}`,
+			`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"KME b"}`,
+			fmt.Sprintf(final, answer, ""),
+		}, `"text":"a {NAME} b"`, "a {NAME} b"},
+		"the last piece of a thought": {[]string{
+			created, fmt.Sprintf(final, thought, `,"provider_specific_fields":{"reasoningContent":{"text":"KME b"},"thinking_blocks":[{"type":"thinking","thinking":"KME b"}],"n":" b"}`),
+		}, `"n":" b"`, ""},
+		"a source of the answer": {[]string{
+			created, fmt.Sprintf(final, answer, `,"provider_specific_fields":{"citationsContent":{"content":[{"text":"MASKME b"}],"title":"T"},"list":["SKME","b"]}`),
+		}, `"citationsContent":{"content":[{"text":""}],"title":"T"},"list":["","b"]`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := streamOf(hook.CallTypeResponses, tt.events...)
+			if err := guardStream(t, hook.CallTypeResponses, marker(true), s); err != nil {
+				t.Fatal(err)
+			}
+			logged, _ := json.Marshal(s.Response)
+			for _, got := range []string{sent(s), string(logged)} {
+				if strings.Contains(got, "MAS") || strings.Contains(got, "KME") {
+					t.Errorf("masked text left: %s", got)
+				}
+			}
+			if !strings.Contains(sent(s), tt.want) {
+				t.Errorf("sent %s, want %s", sent(s), tt.want)
+			}
+			text := ""
+			for _, ev := range s.Events {
+				m := jsonMap(t, ev.Data)
+				switch m["type"] {
+				case "response.output_text.delta":
+					text += m["delta"].(string)
+				case "response.content_part.added":
+					text += m["part"].(map[string]any)["text"].(string)
+				}
+			}
+			if text != tt.text {
+				t.Errorf("text %q, want %q", text, tt.text)
+			}
+		})
+	}
+}
