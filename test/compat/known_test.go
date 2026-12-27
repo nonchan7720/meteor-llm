@@ -189,13 +189,6 @@ var known = []knownDiff{
 		},
 	},
 	{
-		reason: "a thread to continue is refused by LiteLLM's proxy before any provider when no answer of the key's " +
-			"has the message it continues (MessageThreadOwnership, an HTTPException with no provider); meteor-llm keeps " +
-			"no owners of threads, and refuses it with the NotFoundError LiteLLM gives an owned one",
-		paths: []string{"$.log[0].error_information.error_class", "$.log[0].error_information.llm_provider"},
-		tests: []string{"TestBedrockClaude/messages/refused-thread-continue"},
-	},
-	{
 		reason: "the logging payload has no cost, budget, organization, project, team, routing, batch, " +
 			"prompt-management or model-map tracking: LiteLLM's fields for those are not logged",
 		within: "$.log[",

@@ -21,6 +21,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/threads"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 )
 
@@ -65,6 +66,8 @@ type Proxy struct {
 	background *recentSet
 	// cache is the response cache, nil for none
 	cache *responseCache
+	// threads is whom the messages of the message threads were made for
+	threads *threads.Owners
 	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
 	autoRouters map[string]*autoRouter
 }
@@ -87,7 +90,7 @@ func WithTokenCounter(c *tokens.Counter) Option { return func(s *Proxy) { s.toke
 // and their hooks run on it.
 func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager, opts ...Option) *Proxy {
 	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks, costs: cost.Default(),
-		background: newRecentSet(chargedBackground)}
+		background: newRecentSet(chargedBackground), threads: threads.NewOwners()}
 	for _, o := range opts {
 		o(s)
 	}

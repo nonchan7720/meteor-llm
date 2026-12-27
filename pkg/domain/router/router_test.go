@@ -61,6 +61,12 @@ func fail(status int) error {
 	return &hook.ServiceError{Service: "openai", StatusCode: status, Message: http.StatusText(status)}
 }
 
+// noThread is Anthropic's refusal of a thread to continue.
+func noThread(status int) error {
+	return &hook.ServiceError{Service: "anthropic", StatusCode: status, Message: "gone",
+		Body: []byte(`{"type":"error","error":{"type":"not_found_error","message":"gone","details":{"error_code":"thread_not_found"}}}`)}
+}
+
 func failClass(status int, class string) error {
 	return &hook.ServiceError{Service: "openai", StatusCode: status, Class: class, Message: class}
 }
@@ -277,6 +283,9 @@ func TestCooldownRule(t *testing.T) {
 		{"no answer never", []llm.Deployment{dep("g", "a"), dep("g", "b")}, failClass(500, "APIConnectionError"), 10, false},
 		{"a lone deployment's 404", []llm.Deployment{dep("g", "a")}, fail(404), 1, true},
 		{"a refusal before the call never", []llm.Deployment{dep("g", "a")}, router.Unsent(fail(404)), 1, false},
+		{"a message thread that is gone never", []llm.Deployment{dep("g", "a")}, noThread(404), 1, false},
+		{"nor said by the message alone", []llm.Deployment{dep("g", "a")}, &hook.ServiceError{StatusCode: 404, Message: "error_code: thread_not_found"}, 1, false},
+		{"another status of a thread", []llm.Deployment{dep("g", "a")}, noThread(401), 1, true},
 		{"refusals do not count to the ratio", []llm.Deployment{dep("g", "a"), dep("g", "b")}, router.Unsent(fail(500)), 10, false},
 	} {
 		r, _ := newRouter(t, tc.group, router.DefaultSettings())

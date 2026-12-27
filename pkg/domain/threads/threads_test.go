@@ -297,8 +297,8 @@ func TestRefuse(t *testing.T) {
 		code    string
 	}{
 		{name: "none"},
-		{name: "continue", thread: thread(continued), status: 404, class: "NotFoundError", refused: hook.RefusedBeforeParams, code: "thread_not_found"},
-		{name: "continue with drop", thread: thread(continued), drop: true, status: 404, class: "NotFoundError", refused: hook.RefusedBeforeParams, code: "thread_not_found"},
+		{name: "continue", thread: thread(continued), status: 404, class: "NotFoundError", refused: hook.RefusedBeforeProvider, code: "thread_not_found"},
+		{name: "continue with drop", thread: thread(continued), drop: true, status: 404, class: "NotFoundError", refused: hook.RefusedBeforeProvider, code: "thread_not_found"},
 		{name: "new", thread: thread(created), status: 400, class: "BadRequestError", refused: hook.RefusedBeforeProvider, code: "thread_unsupported_request"},
 		{name: "malformed", thread: thread(`{"type":"continue","previous_message_id":5}`), status: 400, class: "BadRequestError", refused: hook.RefusedBeforeProvider, code: "thread_unsupported_request"},
 		{name: "new with drop", thread: thread(created), drop: true},

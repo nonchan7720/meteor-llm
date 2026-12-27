@@ -12,6 +12,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/threads"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redisstore"
@@ -79,18 +80,18 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if err != nil {
 		return nil, nil, closeAlso(errors.Join(err, a.close(ctx)), shared)
 	}
+	owners, ownersRedis, err := threadOwners(ctx, cfg, shared, logger)
+	if err != nil {
+		return nil, nil, closeAlso(errors.Join(err, a.close(ctx), closeCache()), shared)
+	}
 	cleanup := func(ctx context.Context) error {
-		err := errors.Join(a.close(ctx), closeCache())
-		if shared != nil {
-			err = errors.Join(err, shared.Close())
-		}
-		return err
+		return closeAlso(closeAlso(errors.Join(a.close(ctx), closeCache()), shared), ownersRedis)
 	}
 	// no client timeout: streams last as long as the model writes; deployments set their own
 	gateway := upstream.New(&http.Client{Transport: transport})
 	handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes),
 		proxy.WithTokenCounter(tokens.NewCounter(tokenizer.Cl100k)), proxy.WithSpend(a.spend, cfg.SpendHeaders()),
-		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), cacheOpt)).Register(a.mux)
+		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), proxy.WithThreadOwners(owners), cacheOpt)).Register(a.mux)
 	var keys *keyadmin.Service
 	if a.keys != nil {
 		keys = keyadmin.New(a.keys)
@@ -106,15 +107,46 @@ const inferredRedisPing = 2 * time.Second
 // sharedState is the Redis the router shares its state through, or nil to keep it in the process.
 func sharedState(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*redisstore.Store, error) {
 	rc, err := cfg.Redis(os.LookupEnv)
-	if err != nil || rc == nil {
+	if err != nil {
 		return nil, err
+	}
+	return connect(ctx, rc, "the router's state", logger)
+}
+
+// threadOwners remembers whom the messages of message threads were made for, shared through the
+// proxy's coordination Redis if it has one: routerState, unless the router has a Redis of its own. The
+// store returned is the one to close besides it, if any.
+func threadOwners(ctx context.Context, cfg *config.Config, routerState *redisstore.Store, logger *slog.Logger) (*threads.Owners, *redisstore.Store, error) {
+	shared := routerState
+	var own *redisstore.Store
+	if cfg.RouterHasOwnRedis() {
+		rc, err := cfg.CoordinationRedis(os.LookupEnv)
+		if err != nil {
+			return nil, nil, err
+		}
+		if own, err = connect(ctx, rc, "the owners of message threads", logger); err != nil {
+			return nil, nil, err
+		}
+		shared = own
+	}
+	if shared == nil {
+		return threads.NewOwners(), nil, nil
+	}
+	return threads.NewOwners(threads.WithShared(shared)), own, nil
+}
+
+// connect is the Redis rc names (nil for none), which the proxy shares what through, or nil to keep it
+// in the process.
+func connect(ctx context.Context, rc *config.Redis, what string, logger *slog.Logger) (*redisstore.Store, error) {
+	if rc == nil {
+		return nil, nil
 	}
 	for _, w := range rc.Warnings {
 		logger.Warn(w)
 	}
 	// LiteLLM never fails to start for a Redis only the environment names: it stays in memory
 	inMemory := func(err error) (*redisstore.Store, error) {
-		logger.Warn("the REDIS_* variables name a Redis this proxy cannot use: the router keeps its state in this process", "err", err)
+		logger.Warn("the REDIS_* variables name a Redis this proxy cannot use: it is kept in this process", "what", what, "err", err)
 		return nil, nil
 	}
 	if rc.Unusable != nil {
@@ -127,7 +159,7 @@ func sharedState(ctx context.Context, cfg *config.Config, logger *slog.Logger) (
 		}
 		return nil, err
 	}
-	if rc.Inferred {
+	if rc.Inferred && !rc.Unchecked {
 		ping, cancel := context.WithTimeout(ctx, inferredRedisPing)
 		defer cancel()
 		if err := store.Ping(ping); err != nil {
@@ -137,7 +169,7 @@ func sharedState(ctx context.Context, cfg *config.Config, logger *slog.Logger) (
 			return inMemory(err)
 		}
 	}
-	logger.Info("the router shares its state through Redis")
+	logger.Info("shared through Redis", "what", what)
 	return store, nil
 }
 

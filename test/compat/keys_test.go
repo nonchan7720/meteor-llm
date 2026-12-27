@@ -24,6 +24,8 @@ type keyStep struct {
 	req  clientRequest
 	// capture names the key (body.key) the step makes, for later steps.
 	capture string
+	// captureID names the id (body.id) of the step's answer, for later steps.
+	captureID string
 	// wait is how long to wait before the step (for a key to expire).
 	wait    time.Duration
 	replies []reply
@@ -50,6 +52,13 @@ func runKeyScenarios(t *testing.T, scenarios []keyScenario) {
 				time.Sleep(st.wait)
 				want, got := onBoth(litellmDB, meteorDB, func(p *proxy) map[string]any {
 					c := compatCase{req: expand(st.req, vars[p]), replies: st.replies, logs: st.logs, placeholders: placeholders(vars[p])}
+					if st.captureID != "" {
+						c.answered = func(r clientResponse) {
+							var b struct{ ID string }
+							_ = json.Unmarshal(r.Body, &b)
+							vars[p][st.captureID] = b.ID
+						}
+					}
 					snap := snapshot(t, p, c)
 					if snap == nil {
 						return nil
