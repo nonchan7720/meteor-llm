@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/translatetest"
 )
 
@@ -29,6 +30,7 @@ type requestCase struct {
 	APIVersion string         `json:"api_version"`
 	APIBase    string         `json:"api_base"`
 	DropParams bool           `json:"drop_params"`
+	ModelInfo  map[string]any `json:"model_info"`
 	Auth       map[string]any `json:"auth"`
 	Want       struct {
 		Path    string            `json:"path"`
@@ -70,7 +72,8 @@ func TestGoldenRequests(t *testing.T) {
 			if reason, ok := requestPending[c.Name]; ok {
 				t.Skip(reason)
 			}
-			call, err := Request(c.Deployment, c.Messages, c.Params, Options{APIVersion: c.APIVersion, DropParams: c.DropParams})
+			call, err := Request(c.Deployment, c.Messages, c.Params, Options{APIVersion: c.APIVersion, DropParams: c.DropParams,
+				Levels: effortlevels.Of(llm.Deployment{Info: c.ModelInfo})})
 			if c.Want.Error != nil {
 				if err == nil {
 					t.Fatalf("want error %s, got %s", c.Want.Error.Message, jsonText(t, call.Body))

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -25,6 +26,11 @@ const responseFormatToolName = "json_tool_call"
 // firstAPIVersionWithToolChoice is _FIRST_AZURE_API_VERSION_WITH_TOOL_CHOICE.
 const firstAPIVersionWithToolChoice = "2023-12-01"
 
+// notInSDK are the parameters of get_optional_params that are no argument of the OpenAI SDK's: LiteLLM
+// calls Azure through it with the parameters as its arguments (but for an o-series deployment), so a call
+// that allows one (allowed_openai_params) fails unsent.
+var notInSDK = []string{"thinking", "include_server_side_tool_invocations", "context_management", "api_version"}
+
 // Options are how a call is sent to an Azure deployment.
 type Options struct {
 	// APIVersion is the deployment's api_version, "" for none.
@@ -34,6 +40,8 @@ type Options struct {
 	BaseModel string
 	// DropParams leaves out what the deployment does not take, instead of refusing the call.
 	DropParams bool
+	// Levels are the reasoning effort levels the deployment declares, nil for none.
+	Levels *effortlevels.Levels
 }
 
 // Call is what LiteLLM sends an Azure deployment for a Chat Completions call.
@@ -43,6 +51,9 @@ type Call struct {
 	// JSONMode is whether the call's response_format was sent as the json_tool_call tool, whose
 	// call the response carries as its content.
 	JSONMode bool
+	// Reasoning are the parameters that say how to reason, as the levels the deployment declares leave
+	// them: LiteLLM logs these. It is nil for a deployment that declares none.
+	Reasoning map[string]any
 }
 
 // Request is the call litellm.completion(model="azure/"+deployment, messages, **params) makes:
@@ -60,16 +71,24 @@ func Request(deployment string, messages []any, params map[string]any, opts Opti
 		chat["tools"] = withoutAnthropicOnlyToolKeys(tools)
 	}
 	supported := supportedParams(detection)
+	sendsEffort, err := opts.Levels.Settle(chat, opts.DropParams)
+	if err != nil {
+		return Call{}, err
+	}
+	reasoning := opts.Levels.Settled(chat)
+	if sendsEffort && !slices.Contains(supported, "reasoning_effort") {
+		// reasoning_effort_needs_allowing
+		chatparams.Allow(chat, "reasoning_effort")
+	}
 	if msg := chatparams.Unsupported("Azure", deployment, chat, supported); msg != "" {
 		if !opts.DropParams {
 			return Call{}, translate.UnsupportedParams(msg)
 		}
 		chatparams.DropUnsupported(chat, supported)
 	}
-	m := &mapper{model: detection, deployment: deployment, drop: opts.DropParams, optional: map[string]any{}}
+	m := &mapper{model: detection, deployment: deployment, drop: opts.DropParams, levels: opts.Levels, optional: map[string]any{}}
 	m.names = append(m.names, chatparams.NonDefault(chat)...)
 	m.chat = chat
-	var err error
 	family := familyOf(detection)
 	switch family {
 	case oSeries:
@@ -85,6 +104,16 @@ func Request(deployment string, messages []any, params map[string]any, opts Opti
 	optional := m.optional
 	jsonMode := optional["json_mode"] == true
 	delete(optional, "json_mode")
+	chatparams.AddAllowed(optional, chat, m.names)
+	for _, k := range notInSDK {
+		if _, ok := optional[k]; ok && family != oSeries {
+			// AsyncCompletions.create() takes them for no argument of its
+			return Call{}, translate.APIError("The OpenAI SDK takes no " + k + " for an Azure deployment.")
+		}
+	}
+	if family == oSeries && optional["stream"] != true {
+		delete(optional, "stream_options") // LiteLLM serves this family with its OpenAI handler, which takes them out
+	}
 	delete(optional, "max_retries")
 	delete(optional, "extra_headers")
 	extra := chatparams.ProviderSpecific(chat)
@@ -101,7 +130,7 @@ func Request(deployment string, messages []any, params map[string]any, opts Opti
 		body = gptBody(deployment, messages, optional)
 	}
 	maps.Copy(body, extra)
-	return Call{Body: body, JSONMode: jsonMode}, nil
+	return Call{Body: body, JSONMode: jsonMode, Reasoning: reasoning}, nil
 }
 
 // anthropicOnlyToolKeys are _ANTHROPIC_ONLY_TOOL_KEYS: completion() leaves them out of the tools
@@ -131,6 +160,7 @@ type mapper struct {
 	model      string // the detection model
 	deployment string
 	drop       bool
+	levels     *effortlevels.Levels
 	names      []string
 	chat       map[string]any
 	optional   map[string]any
@@ -277,7 +307,7 @@ func (m *mapper) gpt5() error {
 			m.chat["reasoning_effort"] = s
 		}
 	}
-	if hasEffort && g5RefusesEffort(m.model, requested) {
+	if hasEffort && !m.levels.Declares(requested) && g5RefusesEffort(m.model, requested) {
 		if !m.drop {
 			return translate.UnsupportedParams(fmt.Sprintf("reasoning_effort %q is not supported on the Azure deployment %s. %s",
 				requested, m.deployment, translate.DropParamsHint))
@@ -328,7 +358,7 @@ func (m *mapper) gpt5() error {
 // oSeries is OpenAIOSeriesConfig.map_openai_params (AzureOpenAIO1Config's).
 func (m *mapper) oSeries() error {
 	requested, hasEffort := m.requestedEffort()
-	refused := hasEffort && oDisablesEffort(m.model, requested)
+	refused := hasEffort && !m.levels.Declares(requested) && !slices.Contains(chatparams.Allowed(m.chat), "reasoning_effort") && oDisablesEffort(m.model, requested)
 	if refused && !m.drop {
 		return translate.UnsupportedParams(fmt.Sprintf("reasoning_effort %q is not supported on the Azure deployment %s. %s",
 			requested, m.deployment, translate.DropParamsHint))

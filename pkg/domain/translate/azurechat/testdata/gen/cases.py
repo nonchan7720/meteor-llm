@@ -79,6 +79,55 @@ for d in ALL:
         _case(f"params/{d}/reasoning_effort_summary", d, {"reasoning_effort": {"effort": "low", "summary": "auto"}})
     )
 
+# allowed_openai_params: parameters the call sends whatever the model takes, by themselves and under drop_params
+ALLOWED = {"reasoning_effort": "low", "top_p": 0.5, "temperature": 0.2, "logprobs": True, "stop": ["x"], "max_tokens": 9,
+           "thinking": {"type": "enabled", "budget_tokens": 2000}, "verbosity": "low", "web_search_options": {"search_context_size": "low"},
+           "context_management": [{"type": "compaction"}], "include_server_side_tool_invocations": True,
+           "prompt_cache_retention": "24h", "parallel_tool_calls": True, "response_format": JSON_SCHEMA, "functions": [WEATHER["function"]],
+           "audio": {"voice": "alloy", "format": "wav"}}
+for m in ("gpt-4.1", "gpt-5", "o_series/my-deployment"):
+    for name, value in ALLOWED.items():
+        for drop in (False, True):
+            PARAM_CASES.append(_case(f"allowed/{m}/{name}{'_drop' * drop}", m, {name: value, "allowed_openai_params": [name]}, drop_params=drop))
+    PARAM_CASES.append(_case(f"allowed/{m}/reasoning_effort_none", m, {"reasoning_effort": "none", "allowed_openai_params": ["reasoning_effort"]}))
+    PARAM_CASES.append(_case(f"allowed/{m}/reasoning_effort_none_drop", m,
+                             {"reasoning_effort": "none", "allowed_openai_params": ["reasoning_effort"]}, drop_params=True))
+for name, allowed in {"text": "stop, reasoning_effort", "object": {"reasoning_effort": False}, "number": 1, "mixed": [1, "reasoning_effort"],
+                      "nested": [["reasoning_effort"]], "other": ["stop"], "null": None, "empty": []}.items():
+    PARAM_CASES.append(_case(f"allowed/form/{name}", "gpt-4.1", {"reasoning_effort": "low", "allowed_openai_params": allowed}))
+
+# model_info.reasoning_effort_levels: the levels a deployment declares, which an effort (or a thinking budget) is rounded to
+LEVELS = {"low_high": ["high", "low"], "none_medium": ["none", "medium", "bogus"], "empty": [], "text": "low"}
+for m in ("gpt-4.1", "gpt-5", "o3-mini"):
+    for levels, declared in LEVELS.items():
+        info = {"reasoning_effort_levels": declared}
+        for effort in ("none", "minimal", "medium", "max", "default", "bogus"):
+            for drop in (False, True):
+                PARAM_CASES.append(_case(f"levels/{m}/{levels}/{effort}{'_drop' * drop}", m, {"reasoning_effort": effort}, model_info=info,
+                                         drop_params=drop))
+    info = {"reasoning_effort_levels": ["low", "high"]}
+    for name, params in {
+        "object": {"reasoning_effort": {"effort": "medium"}},
+        "object_default": {"reasoning_effort": {"effort": "default"}},
+        "thinking": {"thinking": {"type": "enabled", "budget_tokens": 3000}},
+        "thinking_none": {"thinking": {"type": "disabled"}},
+        "thinking_adaptive": {"thinking": {"type": "adaptive"}},
+        "thinking_text_budget": {"thinking": {"type": "enabled", "budget_tokens": "x"}},
+        "thinking_and_effort": {"thinking": {"type": "enabled", "budget_tokens": 9000}, "reasoning_effort": "minimal"},
+        "thinking_and_default": {"thinking": {"type": "enabled", "budget_tokens": 9000}, "reasoning_effort": "default"},
+        "thinking_and_bogus": {"thinking": {"type": "enabled", "budget_tokens": 9000}, "reasoning_effort": "bogus"},
+        "output_config": {"output_config": {"effort": "medium", "x": 1}},
+        "output_config_alone": {"output_config": {"effort": "default"}},
+        "output_config_and_thinking": {"output_config": {"effort": "medium"}, "thinking": {"type": "enabled", "budget_tokens": 1}},
+        "temperature": {"reasoning_effort": "medium", "temperature": 0.3},
+        "top_p": {"reasoning_effort": "medium", "top_p": 0.3},
+    }.items():
+        for drop in (False, True):
+            PARAM_CASES.append(_case(f"levels/{m}/with/{name}{'_drop' * drop}", m, params, model_info=info, drop_params=drop))
+    for rounding in ("down", " DOWN ", "up", "bogus", 1):
+        PARAM_CASES.append(_case(f"levels/{m}/rounding/{rounding}", m, {"reasoning_effort": "medium"},
+                                 model_info=dict(info, reasoning_effort_rounding=rounding)))
+
 # tool_choice and response_format by api-version
 for version in (
     "2023-07-01-preview",

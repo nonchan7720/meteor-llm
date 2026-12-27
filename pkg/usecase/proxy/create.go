@@ -31,6 +31,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/anthropicbeta"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
@@ -727,6 +728,7 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		}
 	}
 	extra, given := nativeparams.ExtraBody(body), body["extra_body"]
+	allowed, streamOptions := chatparams.Allowed(body), body["stream_options"]
 	native := c.bridge == nil && c.in.CallType == hook.CallTypeResponses
 	if c.bridge == nil {
 		// a provider of the call's own API gets the fields that API names alone
@@ -762,7 +764,23 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			c.beta = anthropicbeta.Join(opts.Betas)
 		}
 		translated, chat, err := c.bridge.request(body, model, opts)
-		if chat != nil {
+		switch {
+		case chat == nil:
+		case c.in.CallType == hook.CallTypeCompletion:
+			logged := maps.Clone(c.attempted().Body)
+			for k := range logged {
+				if v, ok := c.continued[k]; ok {
+					logged[k] = v // a continuation lowers the output limits
+				}
+			}
+			// the log reads the messages where a during_call guardrail masks them, and a system passed on too
+			delete(logged, "messages")
+			if c.deployment.Provider != llm.ProviderBedrock {
+				delete(logged, "system")
+			}
+			effortlevels.Log(logged, chat)
+			c.logsParams(logged)
+		default:
 			// the bridges ask the chat call for a stream with its usage; the Responses API's says so too when
 			// the client asks for none
 			if c.req.Stream {
@@ -787,7 +805,8 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	}
 	if c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
 		// a Responses API request, translated or not: with the parameters its model takes
-		mapped, err := responsesparams.Map(body, c.deployment, responsesparams.Options{Capabilities: c.s.capabilities, DropParams: c.dropsParams()})
+		mapped, err := responsesparams.Map(body, c.deployment, responsesparams.Options{Capabilities: c.s.capabilities, DropParams: c.dropsParams(),
+			Allowed: allowed, StreamOptions: streamOptions})
 		if err != nil {
 			return nil, err
 		}

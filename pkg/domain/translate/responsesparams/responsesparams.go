@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
@@ -25,6 +26,11 @@ type Options struct {
 	Capabilities *cost.Capabilities
 	// DropParams leaves out what the model does not take, instead of refusing the request.
 	DropParams bool
+	// Allowed are the names in the call's allowed_openai_params: never refused as unsupported, and sent
+	// as they are when the mapping leaves them out.
+	Allowed []string
+	// StreamOptions are the call's own, whether the Responses API has them or not: sent when allowed.
+	StreamOptions any
 }
 
 // minOutputTokens is the least max_output_tokens OpenAI takes (OPENAI_RESPONSES_API_MIN_MAX_OUTPUT_TOKENS).
@@ -36,26 +42,36 @@ const dropHint = "To drop unsupported params set `litellm.drop_params = True`"
 // Map is the request body with the parameters the deployment d is sent; body holds no null field
 // (nativeparams.Responses), and is not changed.
 func Map(body map[string]any, d llm.Deployment, o Options) (map[string]any, error) {
-	r := &request{params: maps.Clone(body), azure: d.Provider == llm.ProviderAzure, caps: o.Capabilities, drop: o.DropParams}
+	r := &request{params: maps.Clone(body), azure: d.Provider == llm.ProviderAzure, caps: o.Capabilities, drop: o.DropParams, allowed: o.Allowed}
 	r.model = strings.TrimPrefix(r.caps.Aliased(string(d.Provider), d.UpstreamModel), "responses/")
-	r.levels, _ = cost.EffortLevels(d.Info["reasoning_effort_levels"])
-	if r.levels != nil {
-		r.roundEffort(roundsDown(d))
-	}
-	if r.azure {
-		reasons := r.azureReasons()
-		if err := r.checkAzure(reasons); err != nil {
-			return nil, err
-		}
-		if reasons {
-			// AzureOpenAIOSeriesResponsesAPIConfig maps nothing but the temperature
-			return r.params, nil
-		}
-	}
-	if err := r.mapOpenAI(); err != nil {
+	r.levels = effortlevels.Of(d)
+	r.roundEffort()
+	asked := maps.Clone(r.params)
+	if err := r.mapParams(); err != nil {
 		return nil, err
 	}
+	// apply_openai_param_overrides
+	if o.StreamOptions != nil {
+		asked["stream_options"] = o.StreamOptions
+	}
+	for _, k := range r.allowed {
+		if v, ok := asked[k]; ok && r.params[k] == nil {
+			r.params[k] = v
+		}
+	}
 	return r.params, nil
+}
+
+// mapParams maps the parameters as the provider's config does.
+func (r *request) mapParams() error {
+	if r.azure {
+		reasons := r.azureReasons()
+		if err := r.checkAzure(reasons); err != nil || reasons {
+			// AzureOpenAIOSeriesResponsesAPIConfig maps nothing but the temperature
+			return err
+		}
+	}
+	return r.mapOpenAI()
 }
 
 type request struct {
@@ -64,9 +80,11 @@ type request struct {
 	model string
 	azure bool
 	// levels are the reasoning effort levels the deployment declares; nil when it declares none
-	levels []string
+	levels *effortlevels.Levels
 	caps   *cost.Capabilities
 	drop   bool
+	// allowed are the parameters the call allows
+	allowed []string
 }
 
 // azureReasons is whether LiteLLM takes an Azure deployment for an o-series model
@@ -89,21 +107,18 @@ func (r *request) checkAzure(reasons bool) error {
 	}
 	var unsupported []string
 	for _, k := range names {
-		if v, ok := r.params[k]; ok {
+		if v, ok := r.params[k]; ok && !slices.Contains(r.allowed, k) {
 			unsupported = append(unsupported, pytext.Repr(k)+": "+pytext.Repr(v))
 		}
 	}
-	if len(unsupported) == 0 {
-		return nil
+	if len(unsupported) > 0 && !r.drop {
+		return translate.UnsupportedParams("LlmProviders.AZURE does not support parameters: {" + strings.Join(unsupported, ", ") + "}, for model=" + r.model +
+			". To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n")
 	}
-	if r.drop {
-		if reasons {
-			delete(r.params, "temperature")
-		}
-		return nil
+	if r.drop && reasons {
+		delete(r.params, "temperature")
 	}
-	return translate.UnsupportedParams("LlmProviders.AZURE does not support parameters: {" + strings.Join(unsupported, ", ") + "}, for model=" + r.model +
-		". To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n")
+	return nil
 }
 
 // mapOpenAI is map_openai_params_for_deployment.
@@ -130,7 +145,7 @@ func (r *request) mapOpenAI() error {
 // turn off, and no temperature or top_p unless it does not reason.
 func (r *request) mapGPT5() error {
 	name := r.lookupName()
-	if level, ok := r.effort().(string); ok && !slices.Contains(r.levels, level) && r.caps.DisablesEffort(name, level) {
+	if level, ok := r.effort().(string); ok && !r.levels.Declares(level) && r.caps.DisablesEffort(name, level) {
 		if !r.drop {
 			return translate.UnsupportedParams("reasoning.effort=" + level + " is not supported for " + r.model + ". " + dropHint)
 		}
@@ -230,73 +245,14 @@ func (r *request) setEffort(level string) {
 	r.params["reasoning"] = reasoning
 }
 
-// strengths are the reasoning effort levels from the weakest (REASONING_EFFORT_STRENGTH_ORDER); none is
-// the off switch and no strength.
-var strengths = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
-
-// roundEffort replaces a reasoning effort the deployment does not declare by the nearest one it does
-// (resolve_deployment_reasoning_effort): the next stronger, or the next weaker when it rounds down. One
-// that is no strength stays, or is left out when the call drops parameters; default is always left out.
-func (r *request) roundEffort(down bool) {
-	level, ok := r.effort().(string)
-	if !ok {
-		if level, ok = r.params["reasoning"].(string); !ok {
-			return
-		}
+// roundEffort replaces a reasoning effort the deployment does not declare by the one it is sent
+// (resolve_deployment_reasoning_effort); LiteLLM takes a bare level for a reasoning too.
+func (r *request) roundEffort() {
+	if rounded, _ := r.levels.Round(r.params["reasoning"], r.drop); rounded != nil {
+		r.params["reasoning"] = rounded
+	} else {
+		delete(r.params, "reasoning")
 	}
-	sent := ""
-	if level != "default" {
-		sent = nearest(level, r.levels, down)
-	}
-	if r.drop && !slices.Contains(r.levels, sent) {
-		sent = ""
-	}
-	if sent != level {
-		r.setEffort(sent)
-	}
-}
-
-// nearest is nearest_declared_reasoning_effort.
-func nearest(level string, declared []string, down bool) string {
-	var ranked []int
-	for i, s := range strengths {
-		if slices.Contains(declared, s) {
-			ranked = append(ranked, i)
-		}
-	}
-	strength := slices.Index(strengths, level)
-	if strength < 0 || len(ranked) == 0 {
-		return level
-	}
-	if down {
-		for _, i := range slices.Backward(ranked) {
-			if i <= strength {
-				return strengths[i]
-			}
-		}
-		return strengths[ranked[0]]
-	}
-	for _, i := range ranked {
-		if i >= strength {
-			return strengths[i]
-		}
-	}
-	return strengths[ranked[len(ranked)-1]]
-}
-
-// roundsDown is whether the deployment rounds a reasoning effort down (its model_info's
-// reasoning_effort_rounding, else litellm_settings'); LiteLLM rounds up unless told otherwise.
-func roundsDown(d llm.Deployment) bool {
-	for _, v := range []any{d.Info["reasoning_effort_rounding"], d.EffortRounding} {
-		s, _ := v.(string)
-		switch strings.ToLower(strings.TrimSpace(s)) {
-		case "down":
-			return true
-		case "up":
-			return false
-		}
-	}
-	return false
 }
 
 // isOne is Python's v == 1.

@@ -4,6 +4,8 @@
 package chatparams
 
 import (
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -55,6 +57,7 @@ func DropUnsupported(chat map[string]any, supported []string) {
 }
 
 func unsupportedNames(chat map[string]any, supported []string) []string {
+	supported = append(slices.Clone(supported), Allowed(chat)...)
 	var names []string
 	for _, k := range order {
 		v, ok := chat[k]
@@ -72,6 +75,52 @@ func unsupportedNames(chat map[string]any, supported []string) []string {
 		names = append(names, k)
 	}
 	return names
+}
+
+// allowedField is the field that names the parameters a call sends though its model does not take them.
+const allowedField = "allowed_openai_params"
+
+// paramName is _PARAM_NAME: a name in an allowed_openai_params that is text.
+var paramName = regexp.MustCompile(`[\p{L}\p{N}_]+`)
+
+// Allowed are the names in chat's allowed_openai_params (allowed_openai_param_names): a list's texts, an
+// object's keys or a text's words. They are never refused nor dropped as unsupported, and sent as they are
+// when the provider's mapping leaves them (AddAllowed).
+func Allowed(chat map[string]any) []string {
+	switch v := chat[allowedField].(type) {
+	case string:
+		return paramName.FindAllString(v, -1)
+	case map[string]any:
+		return slices.Sorted(maps.Keys(v))
+	case []any:
+		var names []string
+		for _, e := range v {
+			if name, ok := e.(string); ok {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+	return nil
+}
+
+// Allow adds name to chat's allowed_openai_params.
+func Allow(chat map[string]any, name string) {
+	var names []any
+	for _, n := range append(Allowed(chat), name) {
+		names = append(names, n)
+	}
+	chat[allowedField] = names
+}
+
+// AddAllowed is apply_openai_param_overrides: the parameters chat allows that the provider's mapping has
+// neither put in optional nor taken out of names, the non-default ones, are added to optional as they are.
+func AddAllowed(optional, chat map[string]any, names []string) {
+	for _, k := range Allowed(chat) {
+		if _, ok := optional[k]; !ok && slices.Contains(names, k) {
+			optional[k] = chat[k]
+		}
+	}
 }
 
 // ProviderSpecific is add_provider_specific_params_to_optional_params for a provider LiteLLM does not

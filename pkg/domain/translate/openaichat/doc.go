@@ -43,8 +43,8 @@
 //     gpt-5.4 and later with function tools and reasoning; gpt-5.6 and later with function tools
 //     while they reason by default). Request builds the Chat Completions body for them all.
 //   - An api_base other than api.openai.com (LiteLLM keeps cache_control there and sanitizes the
-//     schemas less), and a deployment's model_info (its reasoning_effort_levels, base model info,
-//     prompt cache options); allowed_openai_params.
+//     schemas less), and a deployment's model_info but its reasoning_effort_levels (base model info,
+//     prompt cache options).
 //   - The summary of a reasoning_effort object is sent as it came: LiteLLM refuses one a model's
 //     Responses config does not take.
 //   - A file part whose file_id is a URL: LiteLLM downloads it.
