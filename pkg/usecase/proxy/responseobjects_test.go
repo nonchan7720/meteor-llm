@@ -3,8 +3,10 @@ package proxy_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +178,99 @@ func TestNamedObjectsAreNotRecorded(t *testing.T) {
 		}
 		if _, err := e.asks(t, hook.CallTypeAnthropicMessages, bobKey, body); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// What is sent is checked as the provider gets it: Azure's gets the fields of a tool's function in the tool.
+func TestObjectsAzureIsSent(t *testing.T) {
+	t.Parallel()
+	security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}})
+	for _, tool := range []string{
+		`{"type":"x_code_execution_output","function":{"type":"code_interpreter","container":"cntr_1"}}`,
+		`{"type":"code_execution_output","file_id":"x","function":{"type":"code_interpreter","container":"cntr_1"}}`,
+		`{"type":"tool_use","function":{"type":"code_interpreter","container":"cntr_1"}}`,
+		// seen only once the type is raised
+		`{"type":"tool_use","input":{"container":"cntr_1"},"function":{"type":"code_interpreter"}}`,
+	} {
+		e := newEnvOf(t, azureDeployments)
+		e.svc = proxy.New(azureDeployments, e.gw, nil, e.cbs, proxy.WithResponseIDSecurity(security))
+		for _, body := range []string{`{"tools":[` + tool + `],"model":"gpt-az","input":"x"}`, `{"type":"code_execution_output","tools":[` + tool + `],"model":"gpt-az","input":"x"}`} {
+			if _, err := (&ownedEnv{e}).as(bobKey, body); !isForbidden(err) || (&ownedEnv{e}).sent() != 0 {
+				t.Errorf("%s: %v", body, err)
+			}
+		}
+	}
+}
+
+// Converse has no containers and no files: the arguments of a call are any names. The client's own body is checked.
+func TestObjectsOfConverse(t *testing.T) {
+	t.Parallel()
+	const args = `{"container_id":"x","container":"x","file_id":"x"}`
+	tools := `"tools":[{"name":"f","input_schema":{"type":"object","properties":{"container":{"type":"string"}}}}]`
+	history := `[{"role":"user","content":"x"},{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"f","input":` + args + `}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]}]`
+	chat := `[{"role":"user","content":"x"},{"role":"assistant","content":null,"tool_calls":[{"id":"t","type":"function","function":{"name":"f","arguments":` + strconv.Quote(args) + `}}]},` +
+		`{"role":"tool","tool_call_id":"t","content":"ok"}]`
+	calls := `[{"role":"user","content":"x"},{"type":"function_call","call_id":"t","name":"f","arguments":` + strconv.Quote(args) + `},{"type":"function_call_output","call_id":"t","output":"ok"}]`
+	e, _ := newItemsEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"output":{"message":{"role":"assistant","content":[{"text":"a"}]}},"stopReason":"end_turn","usage":{"inputTokens":1,"outputTokens":1,"totalTokens":2}}`)
+	for ct, body := range map[hook.CallType]string{
+		hook.CallTypeAnthropicMessages: `{"model":"bedrock-nova","max_tokens":9,"messages":` + history + `,` + tools + `}`,
+		hook.CallTypeCompletion:        `{"model":"bedrock-nova","messages":` + chat + `,"tools":[{"type":"function","function":{"name":"f","parameters":{"type":"object","properties":{}}}}]}`,
+		hook.CallTypeResponses:         `{"model":"bedrock-nova","input":` + calls + `,"tools":[{"type":"function","name":"f","parameters":{"type":"object","properties":{}}}]}`,
+	} {
+		if _, err := e.asks(t, ct, bobKey, body); err != nil {
+			t.Errorf("%s: %v", ct, err)
+		} else if _, sent := e.gw.last(t); !strings.Contains(fmt.Sprint(sent), "toolUse") {
+			t.Errorf("%s: sent %v", ct, sent)
+		}
+		before := e.sent()
+		if _, err := e.asks(t, ct, bobKey, strings.Replace(body, "{", `{"container":"cntr_1",`, 1)); !isForbidden(err) || e.sent() != before {
+			t.Errorf("%s: with a container: %v", ct, err)
+		}
+		if _, err := e.asks(t, ct, bobKey, strings.Replace(body, "{", `{"fallbacks":[{"model":"bedrock-nova","container":"cntr_1"}],`, 1)); !isForbidden(err) || e.sent() != before {
+			t.Errorf("%s: with a container of a fallback's: %v", ct, err)
+		}
+	}
+}
+
+// A read of a response records no container the call only named: its owner would be refused from then on.
+func TestReadsClaimNoContainer(t *testing.T) {
+	t.Parallel()
+	for tools, want := range map[string]int{
+		`[{"type":"code_interpreter","container":"cntr_1"}]`:        0,
+		`[{"type":"code_interpreter","container":{"type":"auto"}}]`: 1,
+	} {
+		for _, ct := range []hook.CallType{hook.CallTypeGetResponses, hook.CallTypeCancelResponses} {
+			store := &itemStore{}
+			security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: store, AllowUnmanaged: true})
+			e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(security))
+			id := e.made(t, aliceKey)
+			response := strings.Replace(interpreted, `[{"type":"code_interpreter","container":"cntr_echoed"}]`, tools, 1)
+			answers := map[string]func(){"whole": func() { e.gw.reply = reply(200, "application/json", response) }, "stream": func() {
+				e.gw.reply = reply(200, "text/event-stream", sseBody(`{"type":"response.output_item.done","item":{"type":"code_interpreter_call","id":"ci_1","container_id":"cntr_1"}}`,
+					`{"type":"response.completed","response":`+response+`}`))
+			}}
+			for name, answer := range answers {
+				if name == "stream" && ct != hook.CallTypeGetResponses {
+					continue
+				}
+				store.items = nil
+				answer()
+				if _, err := e.op(aliceKey, ct, id); err != nil {
+					t.Fatal(err)
+				}
+				// the call and the message are Alice's in any case
+				if got := len(store.items) - 2; got != want {
+					t.Errorf("%s, %s, %s: %d containers recorded, want %d", ct, name, tools, got, want)
+				}
+			}
+			body := `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`
+			e.gw.reply = reply(200, "application/json", storedReply)
+			if _, err := e.asks(t, hook.CallTypeResponses, bobKey, body); isForbidden(err) != (want == 1) {
+				t.Errorf("%s: %s: its owner: %v", ct, tools, err)
+			}
 		}
 	}
 }
