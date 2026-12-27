@@ -1019,7 +1019,7 @@ func (cs *clientStream) run(ctx context.Context, res router.Result) error {
 			next, err = cs.continueOn(ctx, h, cut)
 		}
 		if err != nil {
-			if last := cs.last; last != h && last.attempt == cs.attempts {
+			if last := cs.last; !h.chatCall() && last != h && last.attempt == cs.attempts {
 				// a fallback failed before output: its events so far, then the failure
 				h, cut = last, last.cutFailure()
 			} else if ns, ok := errors.AsType[*notStreamed](err); ok {
@@ -1150,7 +1150,12 @@ func (h *hop) sends() bool {
 // with the failure, which is logged as the stream's.
 func (cs *clientStream) failUnsent(ctx context.Context, h *hop, err error) error {
 	c := cs.c
-	c.failedStream = new(cs.attempted(cs.fallbacks))
+	if h.chatCall() {
+		c.routed(cs.w, h.result)
+		c.failedStream = new(h.answer())
+	} else {
+		c.failedStream = new(cs.attempted(cs.fallbacks))
+	}
 	c.logStream(ctx, h, err)
 	c.ended = true
 	return err
