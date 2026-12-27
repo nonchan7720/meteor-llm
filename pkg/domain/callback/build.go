@@ -275,15 +275,16 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			ErrorClass:      errClass,
 			LLMProvider:     new(raisedBy(in.Err, provider)),
 			ErrorMessage:    message,
-			NormalizedError: OptionalString(NormalizedError(status, class, message)),
+			NormalizedError: OptionalString(normalizedError(in.Err, status, class, message)),
 		}
-		if errClass == "ReadError" || errClass == "ReadTimeout" {
-			// httpx's, reading a provider's stream: LiteLLM does not map it to a provider's failure
-			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = "", new("")
+		if svc, ok := errors.AsType[*hook.ServiceError](in.Err); ok && svc.Unmapped {
+			// httpx's or the openai SDK's, reading a provider's stream: LiteLLM does not map it to a
+			// provider's failure
+			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = svc.Code, new("")
 		}
 		switch {
-		case errClass == "BedrockError" || errClass == "HTTPException" || hook.ProxyClass(errClass):
-			// raised by Bedrock's stream (or the proxy) and not mapped: it names no provider
+		case errClass == "BedrockError" || errClass == "AnthropicError" || errClass == "HTTPException" || hook.ProxyClass(errClass):
+			// raised by the reader of Bedrock's or Anthropic's stream (or the proxy) and not mapped: it names no provider
 			p.ErrorInformation.LLMProvider = new("")
 		case errClass == "UnsupportedParamsError" && !namesProvider(in.Err):
 			p.ErrorInformation.LLMProvider = nil
@@ -519,9 +520,12 @@ var (
 var normalizedByClass = map[string]string{
 	"APIConnectionError":         "500_PROVIDER_CONNECTION_ERROR",
 	"ReadError":                  "500_PROVIDER_CONNECTION_ERROR",
+	"RemoteProtocolError":        "500_PROVIDER_CONNECTION_ERROR",
 	"MidStreamFallbackError":     "500_ROUTER_FALLBACK_FAILURE",
 	"ContextWindowExceededError": "400_CONTEXT_WINDOW_EXCEEDED",
 	"Timeout":                    "408_UPSTREAM_TIMEOUT",
+	"ReadTimeout":                "408_UPSTREAM_TIMEOUT",
+	"APITimeoutError":            "408_UPSTREAM_TIMEOUT",
 }
 
 // classTable is LiteLLM's table of classes, for the others: what their message says comes first.
@@ -537,6 +541,14 @@ var classTable = map[string]string{
 	"BadGatewayError":             "500_PROVIDER_INTERNAL_ERROR",
 	"BadRequestError":             "400_INVALID_REQUEST",
 	"UnprocessableEntityError":    "400_INVALID_REQUEST",
+}
+
+// normalizedError is the stable code of err: one LiteLLM did not map has no status to go by.
+func normalizedError(err error, status int, class, message string) string {
+	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && svc.Unmapped {
+		status = 0
+	}
+	return NormalizedError(status, class, message)
 }
 
 // NormalizedError is the failure's stable code, for dashboards to group failures by, as LiteLLM's

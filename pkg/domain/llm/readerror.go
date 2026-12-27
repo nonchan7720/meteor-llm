@@ -18,6 +18,8 @@ const (
 	ReadTimeout
 	// ReadEnded: the body of a stream ended, but not the stream: Err says what is missing.
 	ReadEnded
+	// ReadUnfinished: a chat stream ended cleanly before its finish reason: Err says so.
+	ReadUnfinished
 )
 
 // ReadError is a failure reading a provider's response body, once its headers came.
@@ -34,7 +36,7 @@ func (e *ReadError) Error() string {
 		return fmt.Sprintf("reading the provider's response: nothing came for %s", e.Timeout)
 	case ReadIncomplete:
 		return "reading the provider's response: the connection closed before the response was complete"
-	case ReadEnded:
+	case ReadEnded, ReadUnfinished:
 		return e.Err.Error()
 	}
 	return "reading the provider's response: " + e.Err.Error()

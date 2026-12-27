@@ -142,6 +142,9 @@ type ServiceError struct {
 	// Type, when set, is the type of the client's OpenAI error: the type of LiteLLM's exception
 	// (throttling_error, ...) instead of the status's.
 	Type string
+	// Unmapped is whether LiteLLM raises the failure as the client library that reads the provider's
+	// answer did: the logs name no provider, and no error code but Code.
+	Unmapped bool
 }
 
 func (e *ServiceError) Error() string {
