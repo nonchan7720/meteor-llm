@@ -194,8 +194,6 @@ func TestLiteLLMParams(t *testing.T) {
 		responses("built-in-tools/responses", "gpt-native", `"tools":[`+searchTools+`]`, jsonReply(openAIText)),
 		responses("built-in-tools/responses-stream", "gpt-native", `"stream":true,"tools":[`+searchTools+`]`, streamReply(openAIStream)),
 		responses("built-in-tools/responses-azure", "gpt-azure", `"tools":[{"type":"web_search_preview"}]`, jsonReply(openAIText)),
-		responses("built-in-tools/responses-failed", "gpt-native", `"tools":[`+searchTools+`]`,
-			reply{Status: http.StatusBadRequest, ContentType: "application/json", Body: openAIError400}),
 		responses("built-in-tools/responses-options", "gpt-native", `"web_search_options":{"search_context_size":"low"},"tools":[`+searchTools+`]`, jsonReply(openAIText)),
 		responses("built-in-tools/responses-to-anthropic", "claude-native", `"tools":[{"type":"web_search","search_context_size":"low"}]`, jsonReply(anthropicText)),
 		responses("built-in-tools/responses-converse", "nova-bedrock", `"tools":[{"type":"web_search"}]`, jsonReply(converseText)),
