@@ -260,7 +260,12 @@ func (c *call) chargeSettled() {
 
 // hand hands r, a response of the call, to the tracker.
 func (c *call) hand(r cost.Record) {
-	c.s.spend.Record(spend.Call{ID: c.req.CallID, At: time.Now(), Session: spend.SessionOf(c.in.Header),
+	id := callback.CallID(c.req)
+	if len(c.loggingOnly()) > 0 {
+		// they check the call once this is handed on
+		id = callback.SafeCallID(c.req)
+	}
+	c.s.spend.Record(spend.Call{ID: id, At: time.Now(), Session: spend.SessionOf(c.in.Header),
 		Scopes: c.scopes, Record: r.Strip()})
 }
 
