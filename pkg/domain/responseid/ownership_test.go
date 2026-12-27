@@ -195,6 +195,36 @@ func TestOwners(t *testing.T) {
 	}
 }
 
+// The id for a response that goes on from what is not known to be its maker's says so, and LiteLLM reads it as any other.
+func TestUnprovenResponses(t *testing.T) {
+	t.Parallel()
+	for _, gcm := range []bool{false, true} {
+		s := security(responseid.Settings{AllowUnmanaged: true, AESGCM: gcm})
+		for _, maker := range []hook.UserAPIKeyAuth{alice, user("u1", "red"), user("u;1", "red")} {
+			for _, unproven := range []bool{false, true} {
+				id, _ := s.Advertise(routed, responseid.Addressed{Unproven: unproven}, maker)
+				got, err := s.Authorize(id, maker)
+				if err != nil || got.ID != routed || got.Unproven != unproven || s.Proven(got, maker) == unproven || s.Proven(got, admin) {
+					t.Errorf("%+v, %v, want unproven: %v", got, err, unproven)
+				}
+				if text, ok := openAsLiteLLM(t, id); ok && !strings.Contains(maker.UserID, ";") {
+					first, _, _ := strings.Cut(text, ";")
+					if _, read, _ := strings.CutLast(first, "response_id:"); !strings.HasPrefix(text, "litellm_proxy") || read != routed {
+						t.Errorf("LiteLLM reads %q", text)
+					}
+				}
+			}
+		}
+		if got, err := s.Authorize(routed, alice); err != nil || !got.Unproven || s.Proven(got, alice) {
+			t.Errorf("an id that is not encrypted: %+v, %v", got, err)
+		}
+	}
+	strict := security(responseid.Settings{})
+	if got, err := strict.Authorize(seal(strict, user("", "red")), user("u1", "red")); err != nil || !strict.Proven(got, user("u1", "red")) {
+		t.Errorf("a team-mate's: %+v, %v", got, err)
+	}
+}
+
 // What the id of a response says of its maker names it as its own calls' records do.
 func TestMaker(t *testing.T) {
 	t.Parallel()

@@ -140,6 +140,10 @@ type call struct {
 	// deployment that stores any
 	items    responseid.Output
 	unproven map[string]bool
+	// unprovenHistory is whether the call goes on from what is not known to be the caller's (see responseid.Addressed)
+	unprovenHistory bool
+	// namesUnproven is whether it names a container that is not, which a call that goes on from it may run in
+	namesUnproven bool
 	// standIns are the ids the proxy wrote in place of the containers of earlier calls that are not the caller's
 	standIns     map[string]bool
 	itemsRefusal error

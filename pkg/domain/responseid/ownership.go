@@ -31,6 +31,10 @@ const (
 	// managedPrefix starts what the id of a response the proxy made decrypts to
 	// (SpecialEnums.LITELM_MANAGED_FILE_ID_PREFIX).
 	managedPrefix = "litellm_proxy"
+	// managedType follows it, and says what the id is of; unprovenType does so for an unproven response (see
+	// Addressed). LiteLLM reads neither.
+	managedType  = ":responses_api:"
+	unprovenType = ":responses_api:unproven:"
 	// userField and teamField start the user and team id in it.
 	userField = ";user_id:"
 	teamField = ";team_id:"
@@ -94,6 +98,10 @@ type Addressed struct {
 	// Maker is whom the response was made for, as far as its id says it: nobody when neither a user, a team nor a
 	// key is known.
 	Maker Maker
+	// Unproven is whether the response may have what is others' (a container its call ran in): its maker is not known,
+	// or it goes on from what is not known to be its maker's. An encrypted id says so, and so does every id for a
+	// response that goes on from this one.
+	Unproven bool
 }
 
 // Maker is the user and the team of a caller, or its key when it has neither.
@@ -114,7 +122,7 @@ func (s *Security) Authorize(id string, auth hook.UserAPIKeyAuth) (Addressed, er
 	r, ok := s.open(id)
 	if !ok {
 		if admin || s.disabled || s.allowUnmanaged || !s.sealer.ready() {
-			return Addressed{ID: id}, nil
+			return Addressed{ID: id, Unproven: true}, nil
 		}
 		return Addressed{}, unmanaged()
 	}
@@ -128,7 +136,14 @@ func (s *Security) Authorize(id string, auth hook.UserAPIKeyAuth) (Addressed, er
 			return Addressed{}, notOwned("team")
 		}
 	}
-	return Addressed{ID: r.id, Held: id, Maker: r.maker()}, nil
+	return Addressed{ID: r.id, Held: id, Maker: r.maker(), Unproven: r.unproven}, nil
+}
+
+// Proven is whether a call of the caller that goes on from the response goes on from what is its own. Another's, a
+// team-mate's or one the admin may address, can have a container nobody has a record of: where these may be named, a
+// record for the caller would take it from its maker.
+func (s *Security) Proven(a Addressed, auth hook.UserAPIKeyAuth) bool {
+	return !a.Unproven && (s == nil || !s.allowUnmanaged || a.Maker.TeamID == auth.TeamID && itemOwner(a.Maker.Auth()) == itemOwner(auth))
 }
 
 // AuthorizeComparison authorizes the response a Responses request compares its prompt cache use with
@@ -165,24 +180,28 @@ func (s *Security) Protects() bool { return s != nil && !s.disabled && s.sealer.
 // Advertise is the id the caller gets for the response the router made id for, encrypted afresh, but the
 // one it holds when that is the response it addressed; logged is the fresh one, which LiteLLM logs either
 // way. Both are id itself when the ids are not protected. Two responses are the same when the provider's ids
-// are, whichever deployments answered them (_names_the_same_response).
+// are, whichever deployments answered them (_names_the_same_response). addressed.Unproven is whether the response is.
 func (s *Security) Advertise(id string, addressed Addressed, auth hook.UserAPIKeyAuth) (sent, logged string) {
 	if !s.Protects() {
 		return id, id
 	}
-	logged = s.seal(id, auth)
+	logged = s.seal(id, auth, addressed.Unproven)
 	if addressed.Held != "" && llm.OriginalResponseID(id) == llm.OriginalResponseID(addressed.ID) {
 		return addressed.Held, logged
 	}
 	return logged, logged
 }
 
-func (s *Security) seal(id string, auth hook.UserAPIKeyAuth) string {
+func (s *Security) seal(id string, auth hook.UserAPIKeyAuth, unproven bool) string {
+	of := managedType
+	if unproven {
+		of = unprovenType
+	}
 	user, own := Owner(auth), needsOwnKey(auth)
 	if own {
 		id, user, auth.TeamID = url.QueryEscape(id), url.QueryEscape(user), url.QueryEscape(auth.TeamID)
 	}
-	return idPrefix + s.sealer.seal(managedPrefix+":responses_api:response_id:"+id+userField+user+teamField+auth.TeamID, own)
+	return idPrefix + s.sealer.seal(managedPrefix+of+"response_id:"+id+userField+user+teamField+auth.TeamID, own)
 }
 
 // needsOwnKey reports whether an id that says the user and team of auth as they are would be read as another's:
@@ -199,10 +218,10 @@ func needsOwnKey(auth hook.UserAPIKeyAuth) bool {
 }
 
 // record is what an encrypted id says: the id the router made, and whom the response was made for. own is
-// whether it is encrypted with meteor-llm's own key.
+// whether it is encrypted with meteor-llm's own key, unproven what Addressed.Unproven is.
 type record struct {
 	id, user, team string
-	own            bool
+	own, unproven  bool
 }
 
 // madeFor reports whether the response was made for the user of auth, or for its key.
@@ -238,7 +257,7 @@ func (s *Security) open(id string) (r record, ok bool) {
 		return record{}, false
 	}
 	parts := strings.Split(text, ";")
-	r = record{id: parts[0], own: own}
+	r = record{id: parts[0], own: own, unproven: strings.HasPrefix(text, managedPrefix+unprovenType)}
 	if _, after, found := strings.CutLast(r.id, "response_id:"); found {
 		r.id = after
 	}
