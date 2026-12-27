@@ -71,6 +71,23 @@ var known = []knownDiff{
 		meteor: `"***REDACTED***"`,
 	},
 	{
+		reason: "a credential is never sent in the body of a request, not to OpenAI either: LiteLLM sends it a " +
+			"fallback's azure_ad_token and the api_key in an extra_body",
+		paths: []string{"$.upstream[*].body.azure_ad_token", "$.upstream[*].body.api_key"},
+		tests: []string{"TestCallParams/secret/chat", "TestCallParams/secret/responses"},
+	},
+	{
+		reason: "the model, the stored objects and an extra_body within an extra_body are not sent: the proxy routed " +
+			"and checked the call by the body's own",
+		paths: []string{"$.upstream[*].body.model", "$.upstream[*].body.previous_response_id", "$.upstream[*].body.conversation", "$.upstream[*].body.extra_body"},
+		tests: []string{"TestCallParams/secret/extra-body"},
+	},
+	{
+		reason: "a credential in the URL of a call's MCP server is masked in the log, as those of its headers are",
+		paths:  []string{"$.log[*].model_parameters.tools[*].server_url"},
+		tests:  []string{"TestCallParams/secret/tools"},
+	},
+	{
 		reason: "the response names the upstream model, LiteLLM the model the client asked for",
 		paths:  []string{"$.body.model", "$.body[*].data.response.model", "$.body[*].data.message.model"},
 		// the names a complexity router's answers give are compared

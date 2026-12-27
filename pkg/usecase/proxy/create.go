@@ -28,13 +28,16 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azureresponses"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/nativeparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 )
 
 // proxyOnlyFields are the request fields for the proxy, never sent upstream.
-var proxyOnlyFields = append([]string{"guardrails", "litellm_metadata", "drop_params", "cache"}, routerFields...)
+var proxyOnlyFields = append([]string{"guardrails", "litellm_metadata", "drop_params", "cache", "user_config",
+	"router_settings_override"}, routerFields...)
 
 // routerFields are the request fields for the router.
 var routerFields = []string{
@@ -642,6 +645,10 @@ func (c *call) dropsParamsWith(params map[string]any) bool {
 	return c.deployment.DropParams.For(requested, llm.IsCodingAgent(c.in.Header.Get("User-Agent")))
 }
 
+// storedObjects are the fields that name an object the provider stores. The body's chose the deployment
+// (parse): only that one is sent, not one of an extra_body or of a fallback.
+var storedObjects = []string{"previous_response_id", "conversation"}
+
 // upstreamBody is the request as the provider gets it; params override the client's (a fallback
 // hop's).
 func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
@@ -656,9 +663,30 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 			body = c.continuation.Prefilled(body)
 		}
 	}
+	stored := maps.Clone(body)
 	maps.Copy(body, params)
+	for _, k := range storedObjects {
+		// a fallback may leave the client's out, not name another
+		if v, ok := stored[k]; params[k] != nil && ok {
+			body[k] = v
+		} else if params[k] != nil {
+			delete(body, k)
+		}
+	}
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
+	}
+	// what says where the call goes, and with which credentials, is the deployment's (see useWith)
+	llm.WithoutCallParams(body)
+	extra := c.extraBody(body)
+	if c.bridge == nil {
+		// a provider of the call's own API gets the fields that API names alone
+		switch c.in.CallType {
+		case hook.CallTypeResponses:
+			body = nativeparams.Responses(body, nativeparams.MetadataOrder(c.in.Body))
+		case hook.CallTypeAnthropicMessages:
+			body = nativeparams.Messages(body)
+		}
 	}
 	model := c.deployment.UpstreamModel
 	if c.deployment.Provider == llm.ProviderAzure {
@@ -687,7 +715,34 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 		}
 		body = azure
 	}
+	maps.Copy(body, extra)
 	return json.Marshal(body)
+}
+
+// extraBody takes the client's extra_body out of body, and returns the fields of it the provider gets:
+// the OpenAI SDK, which LiteLLM calls OpenAI and Azure through, merges them into the request it sends. A
+// Chat Completions call's own fields that are no OpenAI parameter are laid over them there. The guardrails
+// read its content as they do the body's (apiformat.GuardRequest). Left out on purpose, where LiteLLM
+// sends all but a Chat Completions call's model, are what the proxy decides or checks on the body alone:
+// the credentials (llm.IsCredentialField), the model, the stored objects, and an extra_body within it,
+// which no guardrail reads.
+func (c *call) extraBody(body map[string]any) map[string]any {
+	extra := maps.Clone(nativeparams.ExtraBody(body))
+	delete(body, "extra_body")
+	maps.DeleteFunc(extra, func(k string, _ any) bool { return llm.IsCredentialField(k) })
+	for _, k := range append([]string{"model", "extra_body"}, storedObjects...) {
+		delete(extra, k)
+	}
+	switch c.deployment.API(c.in.CallType) {
+	case llm.ProviderOpenAI:
+		return extra
+	case llm.ProviderOpenAIChat, llm.ProviderAzureChat:
+		for k := range chatparams.ProviderSpecific(body) {
+			delete(extra, k)
+		}
+		return extra
+	}
+	return nil
 }
 
 type upstreamResult struct {
@@ -801,7 +856,12 @@ func (c *call) gatewaySend(ctx context.Context, req llm.UpstreamRequest) (*llm.U
 		// refused before it was sent: no failure of the deployment
 		return nil, router.Unsent(err)
 	}
-	return nil, unreachable(ctx, c.deployment.Provider, err)
+	err = unreachable(ctx, c.deployment.Provider, err)
+	if e, ok := errors.AsType[*hook.ServiceError](err); ok {
+		// Go's HTTP client names the URL it called, which may hold credentials
+		e.Message = c.deployment.Redact(e.Message)
+	}
+	return nil, err
 }
 
 // unreachable is the error of a provider that did not answer; a request the gateway refused to send
@@ -845,11 +905,14 @@ func upstreamPath(ct hook.CallType) string {
 	}
 }
 
-// providerError is the provider's error response, passed to the client as it is.
-func providerError(p llm.Provider, resp *llm.UpstreamResponse) error {
+// providerError is the deployment's error response, passed to the client as it is, but for the
+// credentials the deployment was called with: a provider that quotes the key it refuses would tell the
+// client the proxy's.
+func providerError(d llm.Deployment, resp *llm.UpstreamResponse) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	body = []byte(d.Redact(string(body)))
 	return &hook.ServiceError{
-		Service:    string(p),
+		Service:    string(d.Provider),
 		StatusCode: resp.StatusCode,
 		Message:    errorMessage(body),
 		Body:       body,
@@ -860,7 +923,7 @@ func providerError(p llm.Provider, resp *llm.UpstreamResponse) error {
 // providerError is the deployment's error response. Through a bridge its body is in the other API's
 // format, so only its status and message reach the client, in the client's format.
 func (c *call) providerError(resp *llm.UpstreamResponse) error {
-	err := providerError(c.deployment.Provider, resp)
+	err := providerError(c.deployment, resp)
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok {
 		svc.Class = llm.ProviderErrorClass(c.deployment.Provider, svc.StatusCode, string(svc.Body))
 		// the router waits as the provider asks; the client's answer does not say it (LiteLLM's)
@@ -1243,17 +1306,42 @@ func (c *call) logFailure(ctx context.Context, in callback.PayloadInput, p *call
 	c.emit(ctx, in, p)
 }
 
-// payload is the logging payload of in: without the router's parameters, which the router spent,
-// and without the stream flag on a failure, as LiteLLM logs them.
+// payload is the logging payload of in: with the parameters of the call LiteLLM's optional_params
+// hold (loggedParam), and without the stream flag on a failure, as LiteLLM logs it.
 func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayload {
 	p := callback.NewPayload(in)
-	for _, k := range routerFields {
-		delete(p.ModelParameters, k)
+	if in.Err != nil {
+		// a provider's error may quote the credentials it was sent, one of a stream too
+		if p.ErrorStr != nil {
+			p.ErrorStr = new(c.deployment.Redact(*p.ErrorStr))
+		}
+		p.ErrorInformation.ErrorMessage = c.deployment.Redact(p.ErrorInformation.ErrorMessage)
+	}
+	if loggedParam := c.loggedParam(); loggedParam != nil {
+		maps.DeleteFunc(p.ModelParameters, func(k string, _ any) bool { return !loggedParam(k) })
 	}
 	if in.Err != nil {
 		p.Stream = false
 	}
 	return p
+}
+
+func (c *call) loggedParam() func(string) bool {
+	if c.deployment.Provider == "" || c.sys != nil {
+		return nil
+	}
+	switch {
+	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
+		return nativeparams.IsResponsesParam
+	case c.bridge == nil && c.in.CallType == hook.CallTypeAnthropicMessages:
+		return nativeparams.IsMessagesParam
+	case c.in.CallType == hook.CallTypeCompletion:
+		switch c.deployment.API(c.in.CallType) {
+		case llm.ProviderOpenAIChat, llm.ProviderAzureChat:
+			return chatparams.IsOpenAIParam
+		}
+	}
+	return nil
 }
 
 // logAttempt logs an attempt that failed with err, on its deployment.
