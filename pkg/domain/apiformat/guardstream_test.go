@@ -209,6 +209,81 @@ func TestGuardContinuedStreamTwice(t *testing.T) {
 	}
 }
 
+// The client gets the text of the streams a fallback continued, though a guardrail masks another part of them and
+// though the stream that answered has no text to put it into.
+func TestGuardContinuedStreamKeepsItsText(t *testing.T) {
+	t.Parallel()
+	const earlierText, call, message = `{"type":"response.output_text.delta","output_index":1,"content_index":0,"item_id":"m1","delta":"early text"}`,
+		`{"type":"function_call","id":"f1","call_id":"c1","name":"f","arguments":"{}"}`,
+		`{"type":"message","id":"m2","content":[{"type":"output_text","text":"late"}]}`
+	stream := func(why, text, answer string) *apiformat.Stream {
+		s := streamOf(hook.CallTypeResponses,
+			`{"type":"response.created","response":{"id":"r0","output":[]}}`,
+			`{"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"item_id":"q0","delta":"`+why+`"}`,
+			`{"type":"response.created","response":{"id":"r1","output":[]}}`,
+			`{"type":"response.reasoning_summary_text.delta","output_index":0,"summary_index":0,"item_id":"q1","delta":"because"}`,
+			strings.Replace(earlierText, "early text", text, 1),
+			`{"type":"response.created","response":{"id":"r2","output":[]}}`,
+			`{"type":"response.output_item.done","output_index":0,"item":`+answer+`}`,
+			`{"type":"response.completed","response":{"id":"r2","output":[`+answer+`]}}`)
+		s.Earlier = text
+		return s
+	}
+	for name, tt := range map[string]struct {
+		why, text, answer string
+		texts, reasoning  []string
+	}{
+		"nothing masked":           {"why", "early text", call, []string{"early text"}, []string{"why", "because"}},
+		"reasoning masked":         {"MASKME", "early text", message, []string{"early text"}, []string{"{NAME}", "because"}},
+		"text before a call":       {"why", "early MASKME", call, []string{"early {NAME}"}, []string{"why", "because"}},
+		"both before a call":       {"MASKME", "early MASKME", call, []string{"early {NAME}"}, []string{"{NAME}", "because"}},
+		"no text":                  {"MASKME", "", call, nil, []string{"{NAME}", "because"}},
+		"text joined to a message": {"why", "early MASKME ", message, nil, []string{"why", "because"}},
+	} {
+		s := stream(tt.why, tt.text, tt.answer)
+		for range 2 {
+			if err := guardStream(t, hook.CallTypeResponses, marker(true), s); err != nil {
+				t.Fatal(err)
+			}
+			if got := sent(s); strings.Contains(got, "MASKME") {
+				t.Errorf("%s: sent %s", name, got)
+			}
+			if name == "nothing masked" {
+				continue
+			}
+			if got := deltas(t, s, "response.output_text.delta"); !slices.Equal(got, tt.texts) {
+				t.Errorf("%s: text %q, want %q", name, got, tt.texts)
+			}
+			if got := deltas(t, s, "response.reasoning_summary_text.delta"); !slices.Equal(got, tt.reasoning) {
+				t.Errorf("%s: reasoning %q, want %q", name, got, tt.reasoning)
+			}
+			if name == "text joined to a message" && !strings.Contains(sent(s), `"early {NAME} late"`) {
+				t.Errorf("%s: sent %s", name, sent(s))
+			}
+		}
+	}
+
+	// the first guardrail masks the seam in the final event alone, the second one the events of the streams
+	s := stream("why SECRET", "early MASKME ", message)
+	s.Events = append(s.Events[:6:6], append(streamOf(hook.CallTypeResponses,
+		`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"late"}`).Events, s.Events[7:]...)...)
+	second := &fakeGuard{base: guardrail.Base{Name: "second", MaskResponseContent: true}, apply: func(in guardrail.Inputs) (guardrail.Inputs, error) {
+		in.Texts = slices.Clone(in.Texts)
+		for i := range in.Texts {
+			in.Texts[i] = strings.ReplaceAll(in.Texts[i], "SECRET", "X")
+		}
+		return in, nil
+	}}
+	for _, g := range []*fakeGuard{marker(false), second} {
+		if err := guardStream(t, hook.CallTypeResponses, g, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := deltas(t, s, "response.output_text.delta"); !slices.Equal(got, []string{"early {NAME} late"}) || strings.Contains(sent(s), "SECRET") {
+		t.Errorf("two guardrails: text %q, sent %s", got, sent(s))
+	}
+}
+
 func TestGuardResponsesReasoningPlaces(t *testing.T) {
 	t.Parallel()
 	resp := jsonMap(t, `{"output":[
