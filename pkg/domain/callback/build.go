@@ -366,10 +366,11 @@ func usageObject(ct hook.CallType, usage map[string]any) map[string]any {
 	}
 }
 
-// urlUserinfo is the credentials of a URL, up to its host, and urlQuery a query parameter with its value.
+// urlUserinfo is the credentials of a URL, up to its host, and urlQuery a query parameter, with its value if it
+// has one.
 var (
 	urlUserinfo = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#]*@`)
-	urlQuery    = regexp.MustCompile(`[?&;][^=&;#]*=[^&;#]*`)
+	urlQuery    = regexp.MustCompile(`[?&;][^=&;#]*(?:=[^&;#]*)?`)
 )
 
 // redactedURL is u without the credentials it carries: an api_base may hold some, and the logs never do.
@@ -384,10 +385,14 @@ func redactedURL(u string) string {
 		fragment = "#" + redacted
 	}
 	return urlQuery.ReplaceAllStringFunc(u, func(param string) string {
-		// a value may go on with a query of its own
-		if llm.IsSecretQuery(param[1:strings.LastIndexByte(param, '=')]) {
-			name, _, _ := strings.Cut(param, "=")
-			return name + "=REDACTED"
+		name, _, ok := strings.Cut(param, "=")
+		switch {
+		case !ok && param[0] != ';' && len(param) > 1:
+			// no parameter's value, but maybe a token
+			return param[:1] + redacted
+		case ok && llm.IsSecretQuery(param[1:strings.LastIndexByte(param, '=')]):
+			// a value may go on with a query of its own
+			return name + "=" + redacted
 		}
 		return param
 	}) + fragment

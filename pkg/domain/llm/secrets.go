@@ -56,14 +56,7 @@ func (d Deployment) Redact(s string) string {
 func (d Deployment) secrets() []string {
 	out := []string{d.APIKey, d.AWS.SecretAccessKey, d.AWS.SessionToken, d.Azure.ADToken, d.Azure.ClientSecret}
 	for name, v := range d.ExtraHeaders {
-		if IsCredentialField(name) || isCredentialHeader(name) {
-			// the scheme of an Authorization is no part of the secret
-			_, secret, ok := strings.Cut(v, " ")
-			if !ok {
-				secret = v
-			}
-			out = append(out, secret)
-		}
+		out = append(out, headerSecrets(name, v)...)
 	}
 	for _, base := range []string{d.APIBase, d.AWS.RuntimeEndpoint} {
 		out = append(out, urlSecrets(base)...)
@@ -72,6 +65,37 @@ func (d Deployment) secrets() []string {
 	slices.SortFunc(out, func(a, b string) int { return len(b) - len(a) })
 	return out
 }
+
+// headerSecrets are the credentials in v, the value of a header: all of it when the header is named for one,
+// but for the scheme of an authorization, and each value of a cookie.
+func headerSecrets(name, v string) []string {
+	if !IsCredentialField(name) && !isCredentialHeader(name) {
+		return nil
+	}
+	v = strings.TrimSpace(v)
+	scheme, credentials, ok := strings.Cut(v, " ")
+	credentials = strings.TrimSpace(credentials)
+	switch {
+	case strings.EqualFold(name, "cookie"):
+		out := []string{v}
+		for _, pair := range strings.Split(v, ";") {
+			_, value, _ := strings.Cut(pair, "=")
+			out = append(out, strings.TrimSpace(value), strings.Trim(strings.TrimSpace(value), `"`))
+		}
+		return out
+	case !ok:
+		return []string{v}
+	case strings.EqualFold(name, "authorization"), strings.EqualFold(name, "proxy-authorization"):
+		return []string{credentials}
+	case slices.ContainsFunc(authSchemes, func(s string) bool { return strings.EqualFold(s, scheme) }):
+		return []string{v, credentials}
+	}
+	return []string{v}
+}
+
+// authSchemes are the schemes that may stand before the credentials in another header than an
+// authorization.
+var authSchemes = []string{"bearer", "basic", "digest", "token", "key", "apikey", "api-key"}
 
 // maxUserName is the length of the longest user name taken for one: a longer one is a token.
 const maxUserName = 20
@@ -101,6 +125,12 @@ func urlSecrets(base string) []string {
 	out = append(out, u.EscapedFragment())
 	// url.Values has no part of a query it cannot read; a path may have parameters too (/v1;token=...)
 	parts := slices.Collect(strings.FieldsFuncSeq(u.RawQuery, func(r rune) bool { return r == '&' || r == ';' }))
+	for _, part := range parts {
+		if !strings.Contains(part, "=") {
+			// no parameter's value, but maybe a token
+			add(part)
+		}
+	}
 	parts = append(parts, strings.FieldsFunc(u.EscapedPath(), func(r rune) bool { return r == '/' || r == ';' })...)
 	for _, part := range parts {
 		name, raw, _ := strings.Cut(part, "=")
@@ -135,9 +165,7 @@ func IsSecretQuery(name string) bool {
 	return secretQuery.MatchString(name)
 }
 
+// isCredentialHeader is whether the header of this name may carry a credential.
 func isCredentialHeader(name string) bool {
-	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '-' || r == '_' })
-	return slices.ContainsFunc(words, func(w string) bool {
-		return slices.Contains([]string{"authorization", "auth", "key", "token", "secret", "password", "cookie", "credential", "apikey"}, w)
-	})
+	return secretQuery.MatchString(name) || strings.Contains(strings.ToLower(name), "cookie")
 }

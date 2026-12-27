@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -142,8 +143,12 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	if c.continued != nil {
 		req = c.continued
 	}
+	if len(c.ownPriced) > 0 {
+		req = maps.Clone(req)
+		maps.Copy(req, c.ownPriced)
+	}
 	r := cost.Record{
-		API: api, Provider: string(d.Provider), Models: models, Request: req, Response: resp, APIBase: c.apiBase(),
+		API: api, Provider: string(d.Provider), Models: models, Request: req, Response: resp, APIBase: origin(c.apiBase()),
 	}
 	if len(d.Prices) > 0 {
 		r.Deployment, r.Prices = d.ID, d.Prices
@@ -159,6 +164,17 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	}
 	r.Charge = c.hitShare()
 	return r, true
+}
+
+// origin is the scheme and host of base, which is all the price depends on (OpenAI's regional endpoints),
+// "" when it has none: the record goes into queues, where neither the credentials of an api_base nor its
+// path belong.
+func origin(base string) string {
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // withUsageCost is resp with the cost of its usage replaced by cost (left out when nil).

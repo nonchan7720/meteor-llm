@@ -4,14 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
+	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
 // credentialed is what a call may bring of its own; each secret holds SECRET.
@@ -223,7 +231,9 @@ func TestExtraBodyRoutesNothing(t *testing.T) {
 		"fallback without the body's": {hook.CallTypeResponses, `"input":"x","previous_response_id":"` + own + `","fallbacks":[{"model":"gpt","api_key":"k","previous_response_id":null}]`, true,
 			map[string]any{"model": "gpt-4o", "input": "x"}},
 	} {
-		e := newEnv(t)
+		settings := router.DefaultSettings()
+		settings.ResponsesAffinity = true
+		e := newEnvWith(t, deployments, settings)
 		e.gw.reply = reply(200, "application/json", `{"id":"r","output":[],"choices":[]}`)
 		if tc.failed {
 			e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"boom"}}`), e.gw.reply)
@@ -235,5 +245,155 @@ func TestExtraBodyRoutesNothing(t *testing.T) {
 		if _, body := e.gw.last(t); !reflect.DeepEqual(body, tc.want) {
 			t.Errorf("%s: sent %v, want %v", name, body, tc.want)
 		}
+	}
+}
+
+// Whether the answer is streamed, and with its usage, is what the call was checked, guarded and billed
+// for: neither an extra_body nor a fallback says otherwise, nor what is meant for the proxy goes along.
+func TestStreamedAsAsked(t *testing.T) {
+	t.Parallel()
+	const (
+		other    = `"extra_body":{"stream":true,"stream_options":{"include_usage":false},"guardrails":["g"],"num_retries":9,"zed":1}`
+		messages = `"messages":[{"role":"user","content":"x"}]`
+		failed   = `{"error":{"message":"boom"}}`
+	)
+	usage := map[string]any{"include_usage": true}
+	for name, tc := range map[string]struct {
+		ct     hook.CallType
+		body   string
+		failed bool
+		want   map[string]any
+	}{
+		"Responses":           {hook.CallTypeResponses, `"input":"x",` + other, false, map[string]any{"input": "x", "zed": 1.0}},
+		"Responses, streamed": {hook.CallTypeResponses, `"input":"x","stream":true,"extra_body":{"stream":false}`, false, map[string]any{"input": "x", "stream": true}},
+		"Responses, unknown":  {hook.CallTypeResponses, `"input":"x","stream":"true"`, false, map[string]any{"input": "x"}},
+		"Responses, fallback": {hook.CallTypeResponses, `"input":"x","fallbacks":[{"model":"gpt","stream":true}]`, true, map[string]any{"input": "x"}},
+		"Chat":                {hook.CallTypeCompletion, messages + `,` + other, false, map[string]any{"zed": 1.0}},
+		"Chat, streamed": {hook.CallTypeCompletion, messages + `,"stream":true,"extra_body":{"stream":false,"stream_options":{"include_usage":false}}`, false,
+			map[string]any{"stream": true, "stream_options": usage}},
+		"Chat, fallback":          {hook.CallTypeCompletion, messages + `,"fallbacks":[{"model":"gpt","stream":true}]`, true, map[string]any{}},
+		"Chat, streamed fallback": {hook.CallTypeCompletion, messages + `,"stream":true,"fallbacks":[{"model":"gpt","stream":false}]`, true, map[string]any{"stream": true, "stream_options": usage}},
+		"Messages, fallback": {hook.CallTypeAnthropicMessages, `"max_tokens":5,` + messages + `,"fallbacks":[{"model":"claude","stream":true}]`, true,
+			map[string]any{"max_tokens": 5.0}},
+	} {
+		e := newEnv(t)
+		e.gw.reply = reply(200, "application/json", `{"id":"r","output":[],"choices":[],"content":[]}`)
+		if tc.failed {
+			e.gw.reply = replies(reply(500, "application/json", failed), e.gw.reply)
+		}
+		model := "gpt"
+		if tc.ct == hook.CallTypeAnthropicMessages {
+			model = "claude"
+		}
+		if _, err := e.create(t, tc.ct, `{"model":"`+model+`","num_retries":0,`+tc.body+`}`); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		_, body := e.gw.last(t)
+		delete(body, "model")
+		delete(body, "messages")
+		if !reflect.DeepEqual(body, tc.want) {
+			t.Errorf("%s: sent %v, want %v", name, body, tc.want)
+		}
+	}
+}
+
+// An answer that is no JSON object cannot be checked: a post_call guardrail lets none through.
+func TestUnreadableAnswerIsNotLetThrough(t *testing.T) {
+	t.Parallel()
+	const answer = "data: {\"choices\":[{\"delta\":{\"content\":\"forbidden\"}}]}\n\ndata: [DONE]\n\n"
+	for _, guarded := range []bool{true, false} {
+		var gs []guardrail.Guardrail
+		if guarded {
+			gs = append(gs, &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}},
+				apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) { return in, nil }})
+		}
+		e := newEnv(t, gs...)
+		e.gw.reply = reply(200, "text/event-stream", answer)
+		w, err := e.create(t, hook.CallTypeCompletion, `{"model":"gpt","messages":[]}`)
+		if se, ok := errors.AsType[*hook.ServiceError](err); ok != guarded || ok && (se.StatusCode != 500 || strings.Contains(se.Error(), "forbidden")) {
+			t.Errorf("guarded %t: %v", guarded, err)
+		}
+		if strings.Contains(w.Body.String(), "forbidden") == guarded {
+			t.Errorf("guarded %t: answered %s", guarded, w.Body)
+		}
+	}
+}
+
+// The log of a stream a fallback continued has the output limits it was sent, and the tools' credentials
+// masked as any other's.
+func TestContinuedStreamLogsNoCredentials(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	r, err := router.New(deployments.All(), router.DefaultSettings(), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc = proxy.New(deployments, e.gw, nil, e.cbs, proxy.WithRouter(r), proxy.WithTokenCounter(tokens.NewCounter(func(s string) int { return len(s) })))
+	e.gw.reply = replies(
+		reply(200, "text/event-stream", sseBody(append(append(responsesStart, responsesText...), responsesServerError)...)),
+		reply(200, "text/event-stream", responsesBackup),
+	)
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["gpt-b"],"max_output_tokens":100,`+
+		`"tools":[{"type":"mcp","server_label":"docs","server_url":"https://mcp.example","authorization":"SECRET-tool"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	e.flush(t)
+	if len(e.rec.successes) != 1 {
+		t.Fatalf("logged %d successes", len(e.rec.successes))
+	}
+	p := e.rec.successes[0].Payload
+	if b, err := json.Marshal(p); err != nil || strings.Contains(string(b), "SECRET") {
+		t.Errorf("logged: %s %v", b, err)
+	}
+	_, body := e.gw.last(t)
+	if want, _ := body["max_output_tokens"].(float64); want >= 100 || fmt.Sprint(p.ModelParameters["max_output_tokens"]) != fmt.Sprint(want) {
+		t.Errorf("logged max_output_tokens %v, sent %v", p.ModelParameters["max_output_tokens"], want)
+	}
+}
+
+// batches is a queue that keeps what is published.
+type batches struct{ published []spend.Batch }
+
+func (q *batches) Publish(_ context.Context, b spend.Batch) error {
+	q.published = append(q.published, b)
+	return nil
+}
+func (q *batches) Consume(ctx context.Context, _ func(context.Context, spend.Batch) error) error {
+	<-ctx.Done()
+	return nil
+}
+func (q *batches) Close() error { return nil }
+
+// What a queue gets of a call has no credentials, and prices it by what was sent, an extra_body's fields
+// too.
+func TestSpendRecordOfOwnParameters(t *testing.T) {
+	t.Parallel()
+	q := &batches{}
+	tracker := spend.NewTracker(spend.NewMemory(), spend.WithQueue(q), spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+	d := llm.Deployment{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o",
+		APIBase: "https://user:SECRET-password@EU.api.openai.com/SECRET-path/v1?key=SECRET-query"}
+	r, err := router.New([]llm.Deployment{d}, router.DefaultSettings(), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t)
+	e.gw.reply = reply(200, "application/json", `{"id":"r","output":[],"usage":{"input_tokens":1000,"output_tokens":100,"total_tokens":1100}}`)
+	e.svc = proxy.New(llm.NewDeployments([]llm.Deployment{d}), e.gw, nil, e.cbs, proxy.WithRouter(r), proxy.WithSpend(tracker, spend.DefaultHeaders()))
+	if err := e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeResponses, Header: costHeader(),
+		Body: []byte(`{"model":"gpt","input":"x","service_tier":"flex","extra_body":{"service_tier":"priority","tools":[{"type":"web_search","search_context_size":"high"}]}}`)},
+		httptest.NewRecorder()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tracker.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.published) != 1 {
+		t.Fatalf("published %d batches", len(q.published))
+	}
+	b, err := json.Marshal(q.published[0])
+	if s := string(b); err != nil || strings.Contains(s, "SECRET") || !strings.Contains(s, `"api_base":"https://EU.api.openai.com"`) ||
+		!strings.Contains(s, `"service_tier":"priority"`) || !strings.Contains(s, `"search_context_size":"high"`) {
+		t.Errorf("published %s %v", s, err)
 	}
 }

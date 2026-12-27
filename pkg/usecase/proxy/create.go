@@ -89,6 +89,9 @@ type call struct {
 	fallbackStarted bool
 	// translated is the request last sent to a provider of the other API.
 	translated map[string]any
+	// ownPriced are the pricedFields that the last request sent has not from the client's body, but from
+	// its extra_body or what a fallback overrides
+	ownPriced map[string]any
 	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
 	// failure before its stream was, ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
@@ -677,9 +680,24 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
 	}
+	// whether the answer is streamed is the client's to say (parse), and what the checks of the answer and
+	// its bill go by: not a fallback's or a tier's
+	if c.req.Stream {
+		body["stream"] = true
+	} else if v := body["stream"]; v != nil && v != false {
+		delete(body, "stream")
+	}
 	// what says where the call goes, and with which credentials, is the deployment's (see useWith)
 	llm.WithoutCallParams(body)
 	extra := c.extraBody(body)
+	c.ownPriced = map[string]any{}
+	for _, k := range pricedFields {
+		for _, own := range []map[string]any{params, extra} {
+			if v, ok := own[k]; ok {
+				c.ownPriced[k] = v
+			}
+		}
+	}
 	if c.bridge == nil {
 		// a provider of the call's own API gets the fields that API names alone
 		switch c.in.CallType {
@@ -720,20 +738,24 @@ func (c *call) upstreamBody(params map[string]any) ([]byte, error) {
 	return json.Marshal(body)
 }
 
+// pricedFields are the fields of a request that its price depends on (cost.Record).
+var pricedFields = []string{"service_tier", "tools", "web_search_options"}
+
 // extraBody takes the client's extra_body out of body, and returns the fields of it the provider gets:
 // the OpenAI SDK, which LiteLLM calls OpenAI and Azure through, merges them into the request it sends. A
 // Chat Completions call's own fields that are no OpenAI parameter are laid over them there. The guardrails
 // read its content as they do the body's (apiformat.GuardRequest). Left out on purpose, where LiteLLM
 // sends all but a Chat Completions call's model, are what the proxy decides or checks on the body alone:
-// the credentials (llm.IsCredentialField), the model, the stored objects, and an extra_body within it,
-// which no guardrail reads.
+// the credentials (llm.IsCredentialField), the model, the stored objects, whether the answer is streamed
+// and with its usage, what is meant for the proxy (proxyOnlyFields), and an extra_body within it, which no
+// guardrail reads.
 func (c *call) extraBody(body map[string]any) map[string]any {
 	extra := maps.Clone(nativeparams.ExtraBody(body))
 	delete(body, "extra_body")
-	maps.DeleteFunc(extra, func(k string, _ any) bool { return llm.IsCredentialField(k) })
-	for _, k := range append([]string{"model", "extra_body"}, storedObjects...) {
-		delete(extra, k)
-	}
+	maps.DeleteFunc(extra, func(k string, _ any) bool {
+		return llm.IsCredentialField(k) || slices.Contains(storedObjects, k) || slices.Contains(proxyOnlyFields, k) ||
+			slices.Contains([]string{"model", "stream", "stream_options", "extra_body"}, k)
+	})
 	switch c.deployment.API(c.in.CallType) {
 	case llm.ProviderOpenAI:
 		return extra
@@ -1017,6 +1039,11 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	if err := dec.Decode(&body); err != nil || body == nil {
 		// not a JSON object: nothing to check or rewrite, and no answer the router learns from
 		c.done(router.Outcome{})
+		if c.classifies == nil && len(c.s.guardrailsFor(c.req, guardrail.PostCall)) > 0 {
+			// the client gets no answer its guardrails did not read
+			return &hook.ServiceError{Service: string(c.deployment.Provider), StatusCode: http.StatusInternalServerError,
+				Message: "the answer is no JSON object, which the guardrails of the call cannot check"}
+		}
 		c.writeHeader(ctx, w, resp.Header, nil, http.StatusOK)
 		_, _ = w.Write(raw)
 		c.logSuccess(ctx)
@@ -1233,6 +1260,9 @@ func (c *call) failureHooks(ctx context.Context, err error) error {
 	return err
 }
 
+// outputLimits are the parameters a continuation is sent lower than the client's (midstream).
+var outputLimits = []string{"max_tokens", "max_completion_tokens", "max_output_tokens"}
+
 func (c *call) logSuccess(ctx context.Context) {
 	c.log(ctx, nil)
 }
@@ -1260,9 +1290,9 @@ func (c *call) log(ctx context.Context, err error) {
 		}
 		return
 	}
-	for k := range p.ModelParameters {
-		if v, ok := c.continued[k]; ok {
-			// a continuation lowers the output limits
+	for _, k := range outputLimits {
+		// a continuation lowers them; the rest is the client's, which is logged without its credentials
+		if v, ok := c.continued[k]; ok && p.ModelParameters[k] != nil {
 			p.ModelParameters[k] = v
 		}
 	}

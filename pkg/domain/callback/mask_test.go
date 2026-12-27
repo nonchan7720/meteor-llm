@@ -3,6 +3,7 @@ package callback_test
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
@@ -55,7 +56,7 @@ func TestNewPayloadLogsNoCredentials(t *testing.T) {
 	for base, want := range map[string]string{
 		"https://user:pa/ss@host/v1": "REDACTED", "user:password@host/v1": "REDACTED", "https:/user:password@host/v1": "REDACTED",
 		"https:///user:password@host/v1": "REDACTED", "https://host/v1;token=k#t": "https://host/v1;token=REDACTED#REDACTED",
-		"host:8000/v1": "host:8000/v1", "https://host/a@b": "https://host/a@b", "": "",
+		"https://host/v1?token-alone&v=1": "https://host/v1?REDACTED&v=1", "host:8000/v1": "host:8000/v1", "https://host/a@b": "https://host/a@b", "": "",
 	} {
 		if p := callback.NewPayload(callback.PayloadInput{APIBase: base, Request: &hook.Request{}}); p.APIBase != want {
 			t.Errorf("api_base %s, want %s", p.APIBase, want)
@@ -92,5 +93,36 @@ func TestNewPayloadMasksToolCredentials(t *testing.T) {
 	}
 	if got := p.ModelParameters["mcp_servers"].([]any)[0].(map[string]any)["authorization_token"]; got != "REDACTED" {
 		t.Errorf("authorization_token %v", got)
+	}
+}
+
+// A tier's credentials are masked wherever LiteLLM's names do not tell them: in any URL, by the names the
+// proxy knows, and in its tools.
+func TestNewPayloadMasksTierCredentials(t *testing.T) {
+	t.Parallel()
+	const params = `{"extra_body":{"apikey":"SECRET-1","tools":[{"type":"mcp","server_url":"https://u:SECRET-2@mcp.example/sse?token=SECRET-3&x=SECRET-4","authorization":"SECRET-5"},` +
+		`{"type":"shell","environment":{"network_policy":{"domain_secrets":[{"domain":"a.example","name":"KEY","value":"SECRET-6"}]}}}]},` +
+		`"aws_bedrock_runtime_endpoint":"https://user:SECRET-7@gateway/bedrock","aws_role_name":"SECRET-8","langfuse_host":"https://SECRET-9@langfuse",` +
+		`"slack_webhook_url":"https://hooks.example/SECRET-10","note":"see https://u:SECRET-11@host/a, or postgres://u:SECRET-12@db/x?password=SECRET-13",` +
+		`"proxy":"https://user:pass SECRET-14@host","azure_ad_token":"SECRET-15","list":["https://u:SECRET-16@host"],"docs_url":"https://host?SECRET-17","other":"https://host/a;v=1?SECRET-18&a=1",` +
+		`"model":"small","aws_region_name":"us-east-1","api_base":"https://gateway/v1?api-version=2024-10-21","fallbacks":["gpt",{"gpt":["other"]}]}`
+	var given map[string]any
+	if err := json.Unmarshal([]byte(params), &given); err != nil {
+		t.Fatal(err)
+	}
+	p := callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{RoutingDecision: map[string]any{"tier_litellm_params": given}}})
+	logged, _ := p.Metadata.RoutingDecision["tier_litellm_params"].(map[string]any)
+	b, err := json.Marshal(logged)
+	if err != nil || strings.Contains(string(b), "SECRET") {
+		t.Errorf("logged %s %v", b, err)
+	}
+	for _, k := range []string{"model", "aws_region_name", "api_base", "fallbacks"} {
+		if !reflect.DeepEqual(logged[k], given[k]) {
+			t.Errorf("%s: logged %v, want %v", k, logged[k], given[k])
+		}
+	}
+	if s := string(b); !strings.Contains(s, "mcp.example/sse") || !strings.Contains(s, "@gateway/bedrock") {
+		t.Errorf("logged %s: the endpoints are not readable", s)
 	}
 }

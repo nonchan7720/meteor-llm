@@ -48,6 +48,7 @@ func TestRedactURL(t *testing.T) {
 		{"https://user-token:x@host/v1", "user-token", "REDACTED"},
 		{"https://a-token-with-a-long-text:x-oauth-basic@host/v1", "a-token-with-a-long-text", "REDACTED"},
 		{"https://host/v1;token=abcdefgh/x", "abcdefgh", "REDACTED"},
+		{"https://host/v1?abcdefgh&v=production", "abcdefgh in production", "REDACTED in production"},
 		{"https://host/v1#abcdefgh", "https://host/v1/chat#abcdefgh", "https://host/v1/chat#REDACTED"},
 		{"https://host/a@b", "https://host/a@b/chat", "https://host/a@b/chat"},
 		{"host:8000/v1", `Post "host:8000/v1/chat": unsupported`, `Post "host:8000/v1/chat": unsupported`},
@@ -59,5 +60,25 @@ func TestRedactURL(t *testing.T) {
 		if got := (llm.Deployment{APIBase: tt.base}).Redact(tt.text); got != tt.want {
 			t.Errorf("%s: %s, want %s", tt.base, got, tt.want)
 		}
+	}
+}
+
+// All of a credential header may be the secret, but for the scheme of an authorization; a cookie's values
+// each are one.
+func TestRedactHeaders(t *testing.T) {
+	t.Parallel()
+	d := llm.Deployment{ExtraHeaders: map[string]string{
+		"Cookie":              `session=SECRET-cookie; theme=dark-mode; token="SECRET=quoted"`,
+		"X-Api-Key":           "SECRET key-with-space",
+		"X-Auth":              "Bearer SECRET-auth",
+		"proxy-authorization": "Basic SECRET-basic",
+		"X-Amz-Signature":     "SECRET-signature",
+	}}
+	const (
+		text = `session=SECRET-cookie, dark-mode, SECRET=quoted, SECRET key-with-space, SECRET-auth, SECRET-basic, SECRET-signature; Basic auth`
+		want = `session=REDACTED, REDACTED, REDACTED, REDACTED, REDACTED, REDACTED, REDACTED; Basic auth`
+	)
+	if got := d.Redact(text); got != want {
+		t.Errorf("%s\nwant %s", got, want)
 	}
 }

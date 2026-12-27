@@ -2,8 +2,11 @@ package callback
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // sensitiveWords are the words that make a parameter's name one of a secret
@@ -37,7 +40,7 @@ const redacted = "REDACTED"
 // authorization_token and headers (_without_entry_credentials); here go those deeper in it and in its URLs
 // too (a container's domain_secrets).
 func maskedParameter(k string, v any) any {
-	if k == "tools" || k == "mcp_servers" || k == "container" {
+	if slices.Contains(toolParams, k) {
 		return maskedTool(k, v)
 	}
 	return v
@@ -47,9 +50,9 @@ func maskedTool(name string, v any) any {
 	switch v := v.(type) {
 	case string:
 		switch {
-		case sensitive(name):
+		case credential(name) && !endpoint(name):
 			return redacted
-		case name == "url" || strings.HasSuffix(name, "_url"):
+		case name == "url" || endpoint(name):
 			return redactedURL(v)
 		}
 	case map[string]any:
@@ -108,17 +111,21 @@ func maskedDecision(d map[string]any) map[string]any {
 	return d
 }
 
+// toolParams are the parameters that hold tools or servers with credentials of their own (maskedTool).
+var toolParams = []string{"tools", "mcp_servers", "container"}
+
 // masked is v, the value of a parameter name, with the secrets in it masked. The headers' (see
-// headerParams) and the credentials of an endpoint's URL (see redactedURL) are too, which LiteLLM logs.
+// headerParams), a tool's (maskedTool) and those of any URL (maskedURLs) are too, which LiteLLM logs.
 func masked(name string, v any, depth int) any {
 	switch v := v.(type) {
 	case string:
 		switch {
-		case sensitive(name):
+		case credential(name) && !endpoint(name):
 			return maskedSecret(v)
-		case name == "api_base" || name == "base_url":
-			return redactedURL(v)
+		case endpoint(name):
+			return maskedURL(v)
 		}
+		return maskedURLs(v)
 	case map[string]any:
 		if depth >= maxMaskDepth {
 			return "REDACTED"
@@ -128,6 +135,9 @@ func masked(name string, v any, depth int) any {
 			if slices.Contains(headerParams, k) {
 				out[k] = maskedHeaders(item)
 				continue
+			}
+			if slices.Contains(toolParams, k) {
+				item = maskedTool(k, item)
 			}
 			out[k] = masked(k, item, depth+1)
 		}
@@ -143,6 +153,49 @@ func masked(name string, v any, depth int) any {
 		return out
 	}
 	return v
+}
+
+// readable are parameters llm.IsCredentialField knows whose text is no secret: a region, and the names of
+// model groups in a list of fallbacks.
+var readable = []string{"aws_region_name", "vertex_location", "vertex_ai_location", "fallbacks", "context_window_fallbacks", "content_policy_fallbacks"}
+
+// credential is whether the text of a parameter of this name may be a secret.
+func credential(name string) bool {
+	return sensitive(name) || llm.IsCredentialField(name) && !slices.Contains(readable, name)
+}
+
+// endpoint is whether a parameter of this name holds the URL of an endpoint, which is logged without its
+// credentials. The URL of a webhook is one itself.
+func endpoint(name string) bool {
+	return name == "api_base" || name == "base_url" || strings.HasSuffix(name, "_endpoint") ||
+		strings.HasSuffix(name, "_url") && !strings.HasSuffix(name, "webhook_url")
+}
+
+// textURL is a URL in a text, wholeURL a text that is one.
+var (
+	textURL  = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://\S+`)
+	wholeURL = regexp.MustCompile(`^\s*[a-zA-Z][a-zA-Z0-9+.-]*:/`)
+)
+
+// maskedURLs is s, a text, with the credentials of the URLs in it masked. A URL may be written with a
+// space in it: a text that starts with one is taken for one.
+func maskedURLs(s string) string {
+	if wholeURL.MatchString(s) {
+		return maskedURL(s)
+	}
+	return textURL.ReplaceAllStringFunc(s, maskedURL)
+}
+
+// maskedURL is redactedURL without the value of any other parameter either, as its name may not tell a
+// credential, but an API's version.
+func maskedURL(u string) string {
+	return urlQuery.ReplaceAllStringFunc(redactedURL(u), func(param string) string {
+		name, _, ok := strings.Cut(param, "=")
+		if !ok || name[1:] == "api-version" || name[1:] == "api_version" {
+			return param
+		}
+		return name + "=" + redacted
+	})
 }
 
 func sensitive(name string) bool {
