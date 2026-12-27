@@ -444,3 +444,69 @@ func TestLoggedCallIDKeepsTheOrder(t *testing.T) {
 		}
 	})
 }
+
+// What a guardrail says of the answer is logged without a quote of it, though it is the request that was refused.
+func TestQuoteOfTheAnswer(t *testing.T) {
+	t.Parallel()
+	const said, argument = "the harbour freezes over in winter", "a warm coat"
+	arguments, _ := json.Marshal(map[string]any{"name": argument})
+	block := map[string]any{"type": "tool_use", "id": "t", "name": "buy", "input": map[string]any{"name": argument}}
+	for ct, resp := range map[hook.CallType]map[string]any{
+		hook.CallTypeCompletion: {"choices": []any{map[string]any{"finish_reason": "stop",
+			"logprobs": map[string]any{"content": []any{map[string]any{"token": "the"}, map[string]any{"token": "quotes"}}},
+			"message":  map[string]any{"content": said, "tool_calls": []any{map[string]any{"function": map[string]any{"name": "buy", "arguments": string(arguments)}}}}}}},
+		hook.CallTypeAnthropicMessages: {"type": "message", "content": []any{map[string]any{"type": "text", "text": said}, block}},
+		hook.CallTypeResponses: {"status": "completed", "output": []any{
+			map[string]any{"type": "message", "content": []any{map[string]any{"type": "output_text", "text": said}}},
+			map[string]any{"type": "function_call", "name": "buy", "arguments": string(arguments)}}},
+		hook.CallTypePassThrough: {"response": map[string]any{"outputs": []any{said, argument}}},
+	} {
+		req := &hook.Request{CallType: ct, Body: map[string]any{"messages": []any{map[string]any{"role": "user", "content": "hi"}}},
+			GuardrailInformation: []hook.GuardrailInformation{{GuardrailName: "judge", GuardrailStatus: hook.GuardrailSuccess,
+				GuardrailResponse: map[string]any{"reason": "the message quotes: " + said + "; it asks for " + argument}}},
+			Block: &hook.Block{GuardrailName: "block", Mode: "logging_only", Texts: []string{"hi"}},
+		}
+		ev := &callback.LogEvent{Request: req, Response: resp}
+		ev.Payload = callback.NewPayload(callback.PayloadInput{Request: req, Response: resp})
+		got := sent(t, ev)
+		b, err := json.Marshal([]any{got.Payload, got.Request, got.Response})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), said) || strings.Contains(string(b), argument) || !strings.Contains(string(b), "the message quotes: "+callback.Blocked) {
+			t.Errorf("%s: logged %s", ct, b)
+		}
+	}
+}
+
+// The search of a log for the texts of its call takes no longer than its client waits, however many texts, tags and
+// findings there are; what is not searched is not logged.
+func TestManyBlockedTexts(t *testing.T) {
+	t.Parallel()
+	const many = 100_000
+	messages, tags, findings := make([]any, many), make([]string, many), make([]any, 2000)
+	for i := range messages {
+		messages[i] = map[string]any{"role": "user", "content": fmt.Sprintf("message %d", i)}
+		tags[i] = fmt.Sprintf("tag %d", i)
+	}
+	for i := range findings {
+		findings[i] = fmt.Sprintf("it says message %d", i)
+	}
+	req := &hook.Request{CallType: hook.CallTypeCompletion, Body: map[string]any{"messages": messages},
+		GuardrailInformation: []hook.GuardrailInformation{{GuardrailName: "block", GuardrailStatus: hook.GuardrailIntervened, GuardrailResponse: findings}},
+		Block:                &hook.Block{GuardrailName: "block", Mode: "pre_call", Texts: []string{"message 1"}}}
+	ev := &callback.LogEvent{Request: req, Payload: callback.NewPayload(callback.PayloadInput{Request: req})}
+	ev.Payload.RequestTags = tags
+	start := time.Now()
+	got := sent(t, ev)
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("it took %v", took)
+	}
+	b, err := json.Marshal([]any{got.Payload, got.Request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := strings.Index(string(b), "message 1"); i >= 0 {
+		t.Errorf("logged %s", b[max(0, i-100):min(len(b), i+100)])
+	}
+}
