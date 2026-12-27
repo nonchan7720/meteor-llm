@@ -76,10 +76,13 @@ type Manager struct {
 const handOver = time.Second
 
 // line is the events of a call to a callback, which it gets one after the other: LiteLLM awaits the log
-// of a failed attempt before it goes on. The events of other calls do not wait for them.
+// of a failed attempt before it goes on. The events of other calls do not wait for them. The call is told by
+// the id the proxy knows, not the one it is logged with (see CallID), and by its start: clients may give two calls
+// one id.
 type line struct {
 	entry  int
 	callID string
+	start  int64
 }
 
 // NewManager returns an empty manager. logger may be nil.
@@ -197,7 +200,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			m.wg.Go(func() { m.run(name, send) })
 			continue
 		}
-		m.inLine(line{i, ev.Request.CallID}, func() { m.run(name, send) })
+		m.inLine(line{i, ev.Request.CallID, ev.Request.StartTime.UnixNano()}, func() { m.run(name, send) })
 	}
 }
 
