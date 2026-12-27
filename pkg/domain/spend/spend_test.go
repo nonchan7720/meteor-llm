@@ -14,6 +14,7 @@ import (
 func TestScopes(t *testing.T) {
 	t.Parallel()
 	hs := spend.DefaultHeaders()
+	const token = "sk-Probe0123456789abcdef"
 	for _, tc := range []struct {
 		name    string
 		header  http.Header
@@ -39,6 +40,12 @@ func TestScopes(t *testing.T) {
 		{name: "a value too long", header: http.Header{
 			"X-Meteor-Cost-Keys": {"project"}, "X-Meteor-Cost-Project": {strings.Repeat("x", spend.MaxLength+1)},
 		}, invalid: "longer than"},
+		{name: "a credential as a value", header: http.Header{
+			"X-Meteor-Cost-Keys": {"project"}, "X-Meteor-Cost-Project": {token},
+		}, invalid: "x-meteor-cost-project holds what looks like a credential"},
+		{name: "a credential as a key", header: http.Header{
+			"X-Meteor-Cost-Keys": {"project, " + token}, "X-Meteor-Cost-Project": {"p"},
+		}, invalid: "x-meteor-cost-keys holds what looks like a credential"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := hs.Scopes(tc.header)
@@ -46,6 +53,9 @@ func TestScopes(t *testing.T) {
 				var ie *spend.InvalidError
 				if !errors.As(err, &ie) || !strings.Contains(err.Error(), tc.invalid) {
 					t.Fatalf("err = %v, want %q", err, tc.invalid)
+				}
+				if strings.Contains(strings.ToLower(err.Error()), strings.ToLower(token)) {
+					t.Errorf("the error repeats the credential: %v", err)
 				}
 				return
 			}
