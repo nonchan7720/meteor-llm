@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestContainersOfResponses(t *testing.T) {
 		if _, err := e.asks(t, hook.CallTypeResponses, aliceKey, ask); err != nil {
 			t.Fatal(err)
 		}
-		if w, r := store.counts(); w != 1 || r != 0 {
+		if w, r := store.counts(); w != 1 || r != 1 {
 			t.Errorf("%d writes, %d reads", w, r)
 		}
 		e.gw.reply = reply(200, "application/json", storedReply)
@@ -173,12 +174,138 @@ func TestNamedObjectsAreNotRecorded(t *testing.T) {
 		if _, err := e.asks(t, hook.CallTypeAnthropicMessages, who, body); err != nil {
 			t.Fatal(err)
 		}
-		if len(store.items) != 0 {
-			t.Errorf("%s: recorded %+v", who.APIKeyHash, store.items)
+		if owned := store.owned(); len(owned) != 0 {
+			t.Errorf("%s: recorded %+v", who.APIKeyHash, owned)
 		}
 		if _, err := e.asks(t, hook.CallTypeAnthropicMessages, bobKey, body); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// owned are the records that say whose something is.
+func (m *itemStore) owned() []responseid.Item {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(m.items), func(i responseid.Item) bool { return i.Owner == "" && i.Team == "" })
+}
+
+// A container a request named without proof is never recorded as its caller's, though a later answer that has it does
+// not say it was named: one of the same response, or of one that goes on from it. What was made is recorded.
+func TestNamedContainersAreNotClaimed(t *testing.T) {
+	t.Parallel()
+	const auto = `"tools":[{"type":"code_interpreter","container":{"type":"auto"}}]`
+	past := `"input":[{"type":"code_interpreter_call","id":"ci_0","code":"1","container_id":"cntr_1","outputs":null},` +
+		`{"type":"code_interpreter_call","id":"ci_2","code":"1","container_id":"cntr_1","outputs":null},{"role":"user","content":"x"}]`
+	response := strings.Replace(interpreted, `[{"type":"code_interpreter","container":"cntr_echoed"}]`, `[{"type":"code_interpreter","container":{"type":"auto"}}]`, 1)
+	for name, c := range map[string]struct {
+		ask   string
+		claim bool
+	}{
+		"past call": {`{"model":"gpt",` + past + `,` + auto + `}`, false},
+		"extra":     {`{"model":"gpt","input":"x",` + auto + `,"extra_body":{` + past + `}}`, false},
+		"named":     {`{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`, false},
+		"not named": {`{"model":"gpt","input":"x","background":true,` + auto + `}`, true},
+	} {
+		for _, then := range []string{"read", "continue", "stream"} {
+			store := &itemStore{}
+			security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: store, AllowUnmanaged: true})
+			e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(security))
+			w, err := e.asks(t, hook.CallTypeResponses, aliceKey, c.ask)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			id, _ := decode(t, w.Body.Bytes())["id"].(string)
+			e.gw.reply = reply(200, "application/json", response)
+			switch then {
+			case "read":
+				_, err = e.op(aliceKey, hook.CallTypeGetResponses, id)
+			case "stream":
+				e.gw.reply = reply(200, "text/event-stream", sseBody(`{"type":"response.completed","response":`+response+`}`))
+				_, err = e.op(aliceKey, hook.CallTypeGetResponses, id)
+			case "continue":
+				_, err = e.asks(t, hook.CallTypeResponses, aliceKey, `{"model":"gpt","input":"x","previous_response_id":"`+id+`",`+auto+`}`)
+			}
+			if err != nil {
+				t.Fatal(name, then, err)
+			}
+			e.gw.reply = reply(200, "application/json", storedReply)
+			_, err = e.asks(t, hook.CallTypeResponses, bobKey, `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`)
+			if isForbidden(err) != c.claim || !c.claim && err != nil {
+				t.Errorf("%s, %s: its owner names it: %v", name, then, err)
+			}
+		}
+	}
+}
+
+// What a background response has is its maker's, whoever reads it first.
+func TestReadsRecordForTheMaker(t *testing.T) {
+	t.Parallel()
+	response := strings.Replace(interpreted, `"object":"response"`, `"object":"response","background":true`, 1)
+	teamKey := hook.UserAPIKeyAuth{APIKeyHash: "team", TeamID: "red"}
+	mateKey := hook.UserAPIKeyAuth{APIKeyHash: "mate", UserID: "mate", TeamID: "red"}
+	named := []string{`{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`, referencing("msg_1")}
+	for _, c := range []struct{ maker, reader hook.UserAPIKeyAuth }{{aliceKey, adminKey}, {teamKey, mateKey}, {teamKey, adminKey}, {aliceKey, aliceKey}} {
+		for _, ct := range []hook.CallType{hook.CallTypeGetResponses, hook.CallTypeCancelResponses} {
+			e, _ := newItemsEnv(t)
+			e.gw.reply = reply(200, "application/json", `{"id":"resp_up","object":"response","model":"gpt-4o","status":"queued","background":true,"output":[]}`)
+			w, err := e.as(c.maker, `{"model":"gpt","input":"x","background":true,"tools":[{"type":"code_interpreter","container":{"type":"auto"}}]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, _ := decode(t, w.Body.Bytes())["id"].(string)
+			e.gw.reply = reply(200, "application/json", response)
+			if _, err := e.op(c.reader, ct, id); err != nil {
+				t.Fatal(err)
+			}
+			e.gw.reply = reply(200, "application/json", storedReply)
+			for _, body := range named {
+				if _, err := e.as(c.maker, body); err != nil {
+					t.Errorf("read by %s: its maker %s: %s: %v", c.reader.APIKeyHash, c.maker.APIKeyHash, body, err)
+				}
+				if _, err := e.as(bobKey, body); !isForbidden(err) {
+					t.Errorf("read by %s: another: %s: %v", c.reader.APIKeyHash, body, err)
+				}
+			}
+		}
+	}
+	// nobody knows whose this one is: its maker may go on as before
+	store := &itemStore{}
+	e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: store, AllowUnmanaged: true})))
+	e.gw.reply = reply(200, "application/json", response)
+	for _, who := range []hook.UserAPIKeyAuth{bobKey, adminKey} {
+		if _, err := e.op(who, hook.CallTypeGetResponses, routedID); err != nil || len(store.items) != 0 {
+			t.Errorf("%s: %v, recorded %+v", who.APIKeyHash, err, store.items)
+		}
+	}
+}
+
+// The container of an earlier call that is not the caller's has one stand-in, whichever provider it goes to.
+func TestStandInOnAzure(t *testing.T) {
+	t.Parallel()
+	security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}})
+	var sent []string
+	for _, model := range []string{"gpt-az", "gpt"} {
+		e := newEnvOf(t, azureDeployments)
+		e.svc = proxy.New(azureDeployments, e.gw, nil, e.cbs, proxy.WithResponseIDSecurity(security))
+		e.gw.reply = reply(200, "application/json", storedReply)
+		if _, err := (&ownedEnv{e}).as(bobKey, `{"model":"`+model+`","input":[{"type":"code_interpreter_call","id":"ci_1","code":"1","container_id":"cntr_1","outputs":null}]}`); err != nil {
+			t.Fatal(err)
+		}
+		_, body := e.gw.last(t)
+		sent = append(sent, fmt.Sprint(body["input"]))
+	}
+	if sent[0] != sent[1] || strings.Contains(sent[0], "cntr_1 ") {
+		t.Errorf("sent %s to Azure, %s to OpenAI", sent[0], sent[1])
+	}
+	// the client that writes a stand-in names a container no one made
+	_, id, _ := strings.Cut(sent[0], "container_id:")
+	id, _, _ = strings.Cut(id, " ")
+	e := newEnvOf(t, azureDeployments)
+	e.svc = proxy.New(azureDeployments, e.gw, nil, e.cbs, proxy.WithResponseIDSecurity(security))
+	body := `{"model":"gpt-az","input":[{"type":"code_interpreter_call","id":"ci_1","code":"1","container_id":"cntr_1","outputs":null}],"tools":[{"type":"code_interpreter","container":"` + id + `"}]}`
+	if _, err := (&ownedEnv{e}).as(bobKey, body); !isForbidden(err) {
+		t.Errorf("a stand-in %q to run in: %v", id, err)
 	}
 }
 

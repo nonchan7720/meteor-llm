@@ -96,6 +96,17 @@ type Addressed struct {
 	ID string
 	// Held is the encrypted id the caller sent for it, "" for one that was not encrypted.
 	Held string
+	// Maker is whom the response was made for, as far as its id says it: nobody when neither a user, a team nor a
+	// key is known.
+	Maker Maker
+}
+
+// Maker is the user and the team of a caller, or its key when it has neither.
+type Maker struct{ UserID, TeamID, KeyHash string }
+
+// Auth is the caller as its records name it (see RecordItems).
+func (m Maker) Auth() hook.UserAPIKeyAuth {
+	return hook.UserAPIKeyAuth{UserID: m.UserID, TeamID: m.TeamID, APIKeyHash: m.KeyHash}
 }
 
 // Authorize returns the response the caller addresses by id, or a 403 when the response is another's
@@ -122,7 +133,7 @@ func (s *Security) Authorize(id string, auth hook.UserAPIKeyAuth) (Addressed, er
 			return Addressed{}, notOwned("team")
 		}
 	}
-	return Addressed{ID: r.id, Held: id}, nil
+	return Addressed{ID: r.id, Held: id, Maker: r.maker()}, nil
 }
 
 // AuthorizeComparison authorizes the response a Responses request compares its prompt cache use with
@@ -206,6 +217,13 @@ func (r record) madeFor(auth hook.UserAPIKeyAuth) bool {
 		return r.own && r.user == auth.UserID
 	}
 	return r.user == Owner(auth)
+}
+
+func (r record) maker() Maker {
+	if key, ok := strings.CutPrefix(r.user, keyOwner); ok && !r.own {
+		return Maker{TeamID: r.team, KeyHash: key}
+	}
+	return Maker{UserID: r.user, TeamID: r.team}
 }
 
 // open reads an encrypted id (_decrypt_response_id): what stands between its first "resp_" and the next, or
