@@ -92,6 +92,12 @@ type Settings struct {
 	// failure class.
 	RetryPolicy      RetryPolicy
 	GroupRetryPolicy map[string]RetryPolicy
+	// ResponsesAffinity is LiteLLM's responses_api_deployment_check: a call that continues a
+	// previous response stays on the deployment holding it while that is healthy. Without it the
+	// call is routed as any other. GroupResponsesAffinity (model_group_affinity_config) sets it for a
+	// group in the router's place.
+	ResponsesAffinity      bool
+	GroupResponsesAffinity map[string]bool
 }
 
 // StrategyArgs are routing_strategy_args: what latency- and usage-based routing read of them.
