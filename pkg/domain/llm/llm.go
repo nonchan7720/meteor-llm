@@ -172,6 +172,10 @@ type Routing struct {
 	// them when no deployment has a weight, latency- and usage-based routing hold the deployment
 	// to them. Nil for unset.
 	RPM, TPM *float64
+	// SharedRPM and SharedTPM are the limits another deployment of the same upstream model sets in its
+	// model_info, which LiteLLM takes for those of a deployment that sets none when it counts its
+	// usage and tells clients what is left of a group's limits. Nothing picks a deployment by them.
+	SharedRPM, SharedTPM *float64
 	// TokenLimits is whether the deployment sets itpm or otpm, which meteor-llm does not hold the
 	// deployment to: LiteLLM counts the usage of a deployment with any of these limits.
 	TokenLimits bool

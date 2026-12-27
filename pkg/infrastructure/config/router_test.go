@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -198,6 +199,38 @@ router_settings:
 		got := deps[i].Routing.MaxParallelRequests
 		if (got == nil) != (want == nil) || got != nil && *got != *want {
 			t.Errorf("%s: %v, want %v", deps[i].UpstreamModel, got, want)
+		}
+	}
+}
+
+// The limits a model_info sets are those of every deployment of the same litellm_params.model that sets
+// none, the last one that sets them winning, as LiteLLM registers model_info under the model's name.
+func TestSharedLimits(t *testing.T) {
+	t.Parallel()
+	cfg := load(t, `
+model_list:
+  - {model_name: first, litellm_params: {model: openai/a}, model_info: {tpm: 1}}
+  - {model_name: last, litellm_params: {model: openai/a}, model_info: {tpm: 2}}
+  - {model_name: rpm, litellm_params: {model: openai/responses/a}, model_info: {rpm: 0, tpm: null}}
+  - {model_name: none, litellm_params: {model: openai/a}}
+  - {model_name: params, litellm_params: {model: openai/b, tpm: 5}}
+  - {model_name: other, litellm_params: {model: openai/b}}
+  - {model_name: azure, litellm_params: {model: azure/a, api_base: "https://a.example", api_key: k}}
+`)
+	deps, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(f *float64) string {
+		if f == nil {
+			return "-"
+		}
+		return fmt.Sprint(*f)
+	}
+	for i, want := range []string{"1 - 2 0", "2 - 2 0", "- 0 2 0", "- - 2 0", "5 - - -", "- - - -", "- - - -"} {
+		r := deps[i].Routing
+		if got := strings.Join([]string{text(r.TPM), text(r.RPM), text(r.SharedTPM), text(r.SharedRPM)}, " "); got != want {
+			t.Errorf("%s: %s, want %s", deps[i].ModelName, got, want)
 		}
 	}
 }

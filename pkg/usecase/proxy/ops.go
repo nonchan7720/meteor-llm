@@ -112,6 +112,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) (err error) {
 			}
 		}
 	}
+	res.Done(router.Outcome{Answered: true, Counted: c.countedTokens(c.response)})
 	h := w.Header()
 	c.routed(w, res)
 	if c.unbilled() {
@@ -121,7 +122,11 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) (err error) {
 	} else {
 		c.costHeaders(h)
 	}
-	c.answerHeaders(h, answerOf(res.Deployment, res.Group, resp), false)
+	a := answerOf(res.Deployment, res.Group, resp)
+	if target.deployment == nil {
+		a.left = res.Remaining(ctx, res.Group)
+	}
+	c.answerHeaders(h, a, false)
 	h["Content-Type"] = resp.Header.Values("Content-Type")
 	c.writeHeader(ctx, w, body, resp.StatusCode)
 	_, _ = w.Write(raw)

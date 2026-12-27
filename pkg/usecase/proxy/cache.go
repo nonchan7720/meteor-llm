@@ -16,6 +16,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/midstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
@@ -44,6 +45,8 @@ type cacheCall struct {
 	// hit is set when the call was served from the cache; bridged when the entry is a chat response
 	// its Responses API stream was replayed from through the bridge to Chat Completions
 	hit, bridged bool
+	// left is what the group had left of its limits when the hit was found
+	left router.Remaining
 }
 
 // lookUp serves the call from the cache when it holds the call's answer, as LiteLLM looks it up
@@ -115,7 +118,10 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 // its router-wide usage counts a hit as a call.
 func (c *call) hitCache(ctx context.Context, body map[string]any) {
 	c.cache.hit, c.cache.store = true, false
-	c.s.router.CountAside(ctx, c.deployment, c.req.Stream, c.countedTokens(body), nil)
+	// a stream's tokens are counted once it ends, after its headers went out
+	aside := c.s.router.CountAside(ctx, c.deployment, c.req.Stream, c.countedTokens(body), nil)
+	c.cache.left = aside.Remaining(ctx, c.req.Model)
+	aside.End(ctx)
 }
 
 func decodeBody(raw []byte) (map[string]any, bool) {
@@ -263,7 +269,7 @@ func (c *call) serveCachedStream(ctx context.Context, w Sink, body map[string]an
 	h.Set("x-litellm-cache-key", c.cache.key)
 	h.Set("x-litellm-attempted-retries", "0")
 	h.Set("x-litellm-attempted-fallbacks", "0")
-	c.answerHeaders(h, answer{deployment: c.deployment, group: c.req.Model}, true)
+	c.answerHeaders(h, answer{deployment: c.deployment, group: c.req.Model, left: c.cache.left}, true)
 	if err := c.newClientStream(w).guard(ctx); err != nil {
 		return c.blockOr(ctx, w, err)
 	}
@@ -352,7 +358,7 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 	// the router served the call at once (LiteLLM's lookup is within its first attempt)
 	h.Set("x-litellm-attempted-retries", "0")
 	h.Set("x-litellm-attempted-fallbacks", "0")
-	c.answerHeaders(h, answer{deployment: c.deployment, group: c.req.Model}, false)
+	c.answerHeaders(h, answer{deployment: c.deployment, group: c.req.Model, left: c.cache.left}, false)
 	c.writeHeader(ctx, w, body, http.StatusOK)
 	_, _ = w.Write(raw)
 	c.logSuccess(ctx)

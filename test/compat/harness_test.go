@@ -861,6 +861,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
       rpm: 100
+      tpm: 5000
     model_info:
       id: router-count
   - model_name: router-count-other
@@ -869,6 +870,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
       rpm: 100
+      tpm: 5000
     model_info:
       id: router-count-other
   - model_name: router-count-claude
@@ -877,6 +879,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
       rpm: 100
+      tpm: 5000
     model_info:
       id: router-count-claude
   - model_name: router-count-nova
@@ -887,6 +890,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       aws_access_key_id: AKIDCOMPAT
       aws_secret_access_key: compat-secret
       rpm: 100
+      tpm: 5000
     model_info:
       id: router-count-nova
   - model_name: router-count-azure
@@ -895,6 +899,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}
       api_key: sk-upstream-azure
       rpm: 100
+      tpm: 5000
     model_info:
       id: router-count-azure
   - model_name: router-count-azure-responses
@@ -903,6 +908,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}
       api_key: sk-upstream-azure
       rpm: 100
+      tpm: 5000
     model_info:
       id: router-count-azure-responses
   - model_name: router-count-converse
@@ -913,6 +919,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       aws_access_key_id: AKIDCOMPAT
       aws_secret_access_key: compat-secret
       rpm: 100
+      tpm: 5000
     model_info:
       id: router-count-converse
   - model_name: router-count-itpm
@@ -929,6 +936,7 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}
       api_key: sk-upstream-typesafe
       rpm: 100
+      tpm: 5000
     model_info:
       id: router-count-jev
   - model_name: router-count-closed
@@ -979,6 +987,76 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       max_parallel_requests: 1
     model_info:
       id: router-count-parallel
+  # groups with limits of requests and tokens, whose answers tell what is left of them (TestLimitHeaders)
+  - model_name: limits-openai
+    litellm_params:
+      model: openai/gpt-limits
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream
+      tpm: 1000
+      rpm: 50
+    model_info:
+      id: limits-openai-1
+  - model_name: limits-claude
+    litellm_params:
+      model: anthropic/claude-limits
+      api_base: {{.Upstream}}
+      api_key: sk-upstream
+      tpm: 1000
+      rpm: 50
+  - model_name: limits-claude-rpm
+    litellm_params:
+      model: anthropic/claude-limits-rpm
+      api_base: {{.Upstream}}
+      api_key: sk-upstream
+      rpm: 50
+  - model_name: limits-backup
+    litellm_params:
+      model: openai/gpt-limits-backup
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream
+      tpm: 300
+  - model_name: limits-tiers
+    litellm_params:
+      model: openai/gpt-limits-tier-1
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream
+      tpm: 1000
+      rpm: 50
+      order: 1
+    model_info:
+      id: limits-tier-1
+      cooldown_time: 0
+  - model_name: limits-tiers
+    litellm_params:
+      model: openai/gpt-limits-tier-2
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream
+      tpm: 20
+      order: 2
+    model_info:
+      id: limits-tier-2
+  - model_name: limits-info
+    litellm_params:
+      model: openai/gpt-limits-info
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream
+    model_info:
+      tpm: 500
+      rpm: 7
+  - model_name: limits-info-shared
+    litellm_params:
+      model: openai/gpt-limits-info
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream
+      rpm: 3
+  - model_name: limits-smart
+    litellm_params:
+      model: auto_router/complexity_router
+      tpm: 77
+      complexity_router_config:
+        context_compaction: false
+        tiers: {SIMPLE: limits-openai, MEDIUM: limits-openai, COMPLEX: limits-openai, REASONING: limits-openai}
   - model_name: router-shared-usage-a
     litellm_params:
       model: openai/gpt-shared-usage-a

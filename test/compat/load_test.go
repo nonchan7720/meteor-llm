@@ -47,6 +47,10 @@ type outcome struct {
 	ProviderRetryAfter string `json:"provider_retry_after,omitempty"`
 	Type               string `json:"type,omitempty"`
 	Code               string `json:"code,omitempty"`
+	// Limits are the x-ratelimit-* headers of the limits of requests and tokens: meteor-llm supports no
+	// itpm and otpm, whose headers LiteLLM names input-tokens and output-tokens. They depend on the minute's calls so far, so only
+	// TestRouterWideUsage, which starts each case from none, compares them (see TestLimitHeaders).
+	Limits map[string]string `json:"-"`
 }
 
 // runLoad sends the case's requests to p and returns how each was served, in the order they were
@@ -91,6 +95,12 @@ func runLoad(t *testing.T, p *proxy, c loadCase) ([]outcome, []string) {
 				RetryAfter: resp.Header.Get("retry-after"),
 
 				ProviderRetryAfter: resp.Header.Get("llm_provider-retry-after"),
+				Limits:             map[string]string{},
+			}
+			for _, name := range []string{"limit-requests", "remaining-requests", "limit-tokens", "remaining-tokens"} {
+				if v := resp.Header.Get("x-ratelimit-" + name); v != "" {
+					o.Limits[name] = v
+				}
 			}
 			if resp.Status == http.StatusOK {
 				o.ModelID = resp.Header.Get("x-litellm-model-id")

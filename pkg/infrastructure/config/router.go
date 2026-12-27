@@ -199,6 +199,32 @@ func countsOf(name string, v any, fields []string) (map[string]int, error) {
 	return out, nil
 }
 
+// sharedLimits are the rpm and tpm the model_info of the deployments of an upstream model set: LiteLLM
+// registers model_info under the model's name, so the last deployment that sets one sets it for each
+// that sets none (get_router_model_info).
+type sharedLimits map[string]struct{ rpm, tpm *float64 }
+
+func (l sharedLimits) set(m ModelEntry) {
+	name := limitsName(m.LiteLLMParams.Model)
+	of := l[name]
+	if n, ok := number(m.ModelInfo["rpm"]); ok {
+		of.rpm = &n
+	}
+	if n, ok := number(m.ModelInfo["tpm"]); ok {
+		of.tpm = &n
+	}
+	l[name] = of
+}
+
+func (l sharedLimits) of(model string) (rpm, tpm *float64) {
+	of := l[limitsName(model)]
+	return of.rpm, of.tpm
+}
+
+// limitsName is the name LiteLLM registers a model under: without the mark of a call sent to the
+// Responses API.
+func limitsName(model string) string { return strings.Replace(model, "/responses/", "/", 1) }
+
 // routing reads the deployment's routing from litellm_params and model_info.
 func (m ModelEntry) routing() (llm.Routing, error) {
 	var r llm.Routing
