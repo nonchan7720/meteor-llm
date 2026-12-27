@@ -13,6 +13,7 @@ package s3
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -217,7 +219,16 @@ func clock(t time.Time) string {
 	return fmt.Sprintf("%02d-%02d-%02d-%06d", t.Hour(), t.Minute(), t.Second(), t.Nanosecond()/1e3)
 }
 
-// ObjectKey is where a payload is stored.
+// The bounds of an object's names, in bytes (constants.py): of its key and of the key's last part, which
+// S3 sets, of the name it downloads as, and of what a longer name keeps ahead of its digest.
+const (
+	maxKey, maxKeyName, maxDownloadName = 1024, 255, 1024
+	boundedHead, minBoundedName         = 64, 64
+	prefixDigest                        = 16
+)
+
+// ObjectKey is where a payload is stored (get_s3_object_key). The id may be the client's: a name too long
+// for S3 is cut and followed by its digest, and so are the prefixes only when that is not enough.
 func ObjectKey(path string, prefixes []string, start time.Time, id string, hourly bool) string {
 	var sb strings.Builder
 	if path != "" {
@@ -226,17 +237,69 @@ func ObjectKey(path string, prefixes []string, start time.Time, id string, hourl
 	for _, p := range prefixes {
 		sb.WriteString(p + "/")
 	}
-	sb.WriteString(start.Format("2006-01-02") + "/")
+	prefix := sb.String()
+	date := start.Format("2006-01-02") + "/"
 	if hourly {
-		fmt.Fprintf(&sb, "%02d/", start.Hour())
+		date += fmt.Sprintf("%02d/", start.Hour())
 	}
 	name := "time-" + clock(start) + "_" + id
-	sb.WriteString(strings.NewReplacer("/", "_", ":", "_").Replace(name) + ".json")
-	return sb.String()
+	safe := strings.NewReplacer("/", "_", ":", "_").Replace(name)
+	const ext = ".json"
+	if key := prefix + date + safe + ext; len(key) <= maxKey && len(safe) <= maxKeyName-len(ext) {
+		return key
+	}
+	budget := maxKey - len(date) - len(ext)
+	if len(prefix)+minBoundedName <= budget {
+		return prefix + date + boundedName(name, safe, min(maxKeyName-len(ext), budget-len(prefix))) + ext
+	}
+	shortest := boundedName(name, safe, minBoundedName)
+	return boundedPrefix(prefix, budget-len(shortest)) + date + shortest + ext
 }
 
+// downloadName is the name the object downloads as (get_s3_object_download_filename).
 func downloadName(start time.Time, id string) string {
-	return "time-" + start.Format("2006-01-02") + "T" + clock(start) + "_" + strings.NewReplacer("/", "_", `"`, "_").Replace(id) + ".json"
+	name := "time-" + start.Format("2006-01-02") + "T" + clock(start) + "_"
+	safe := name + strings.NewReplacer("/", "_", `"`, "_").Replace(id)
+	const ext = ".json"
+	if len(safe) <= maxDownloadName-len(ext) {
+		return safe + ext
+	}
+	return boundedName(name+id, safe, maxDownloadName-len(ext)) + ext
+}
+
+// boundedName is as much of name, made safe, as limit allows, then the digest of the whole name.
+func boundedName(name, safe string, limit int) string {
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
+	if head := truncated(safe, min(boundedHead, limit-len(digest)-1)); head != "" {
+		return head + "_" + digest
+	}
+	return digest
+}
+
+// boundedPrefix is as much of the prefix as limit allows, then a part with its digest.
+func boundedPrefix(prefix string, limit int) string {
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(prefix)))[:prefixDigest] + "/"
+	if limit < len(digest) {
+		return ""
+	}
+	if head := strings.TrimRight(truncated(prefix, limit-len(digest)-1), "/"); head != "" {
+		return head + "/" + digest
+	}
+	return digest
+}
+
+// truncated is s cut to at most limit bytes, between two characters.
+func truncated(s string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(s) <= limit {
+		return s
+	}
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
 }
 
 // upload puts each object of a batch, a few at a time, and returns those that failed with an error

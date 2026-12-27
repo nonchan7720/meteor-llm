@@ -64,11 +64,18 @@ var known = []knownDiff{
 		tests: []string{"TestRouterLoad/max-parallel/stream"},
 	},
 	{
-		reason: "meteor-llm masks a header named for a token, a secret or a key (X-Auth-Token, X-Access-Token) " +
-			"in the logged headers; LiteLLM logs it as it came",
+		reason: "meteor-llm masks a header named for a token, a secret or a key (X-Auth-Token, X-Access-Token), " +
+			"or whose value has the shape of one, in the logged headers; LiteLLM logs it as it came",
 		paths:  []string{"$.log[*].metadata.requester_custom_headers.*"},
 		tests:  []string{"TestProxyEdges/headers/credentials"},
 		meteor: `"***REDACTED***"`,
+	},
+	{
+		reason: "a client's x-litellm-call-id with the shape of a credential is not logged: the log has an id of " +
+			"the proxy's; LiteLLM logs the client's",
+		paths:  []string{"$.log[0].litellm_call_id"},
+		tests:  []string{"TestProxyEdges/call-id/credential"},
+		meteor: `"\u003cstring\u003e"`,
 	},
 	{
 		reason: "a provider's cookies, credentials and requests for one are not passed on to the client; LiteLLM " +

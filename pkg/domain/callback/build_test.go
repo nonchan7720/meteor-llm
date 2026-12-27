@@ -1,6 +1,7 @@
 package callback_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -550,13 +551,28 @@ func TestNewPayloadMasksTheAuthToken(t *testing.T) {
 	req := &hook.Request{CallType: hook.CallTypeResponses, CallID: "c", Model: "m",
 		Headers: http.Header{"X-Auth-Token": {"secret-token"}, "X-Pass-X-Auth-Token": {"secret-token"}, "X-Access-Token": {"t"},
 			"X-Session_Secret": {"s"}, "X-Admin-Password": {"p"}, "X-Service-Api-Key": {"k"}, "X-Custom-Apikey": {"k"},
-			"X-Max-Tokens": {"100"}, "X-Keyword": {"kept"}, "X-Custom": {"kept"}},
+			"X-Max-Tokens": {"100"}, "X-Keyword": {"kept"}, "X-Custom": {"kept"},
+			"X-Deploy": {"sk-proj-0123456789abcdef"}, "X-Litellm-Call-Id": {"Bearer 0123456789abcdef"},
+			"User-Agent": {"tool/1 sk-proj-0123456789abcdef"}},
+		Host: "sk-proj-0123456789abcdef.example",
 		Body: map[string]any{"model": "m", "input": "hi"}}
 	got := marshal(t, callback.NewPayload(callback.PayloadInput{Request: req}))
 	want := `{"x-access-token":"***REDACTED***","x-admin-password":"***REDACTED***","x-auth-token":"***REDACTED***",` +
-		`"x-custom":"kept","x-custom-apikey":"***REDACTED***","x-keyword":"kept","x-max-tokens":"100",` +
+		`"x-custom":"kept","x-custom-apikey":"***REDACTED***","x-deploy":"***REDACTED***","x-keyword":"kept","x-litellm-call-id":"***REDACTED***","x-max-tokens":"100",` +
 		`"x-pass-x-auth-token":"***REDACTED***","x-service-api-key":"***REDACTED***","x-session_secret":"***REDACTED***"}`
 	if g := lookup(got, "metadata.requester_custom_headers"); g != want {
 		t.Errorf("custom headers %s, want %s", g, want)
+	}
+	for _, field := range []string{"user_agent", "metadata.user_agent"} {
+		if g := lookup(got, field); g != `"***REDACTED***"` {
+			t.Errorf("%s %s", field, g)
+		}
+	}
+	chat := *req
+	chat.CallType = hook.CallTypeCompletion
+	for _, r := range []*hook.Request{req, &chat} {
+		if b, _ := json.Marshal(callback.NewPayload(callback.PayloadInput{Request: r})); bytes.Contains(b, []byte("0123456789abcdef")) {
+			t.Errorf("%s: a key is logged: %s", r.CallType, b)
+		}
 	}
 }

@@ -61,6 +61,7 @@ x-meteor-cost-session: s-123
 `x-meteor-cost-keys` にキーをカンマ区切りで並べ、各キーの値を `x-meteor-cost-<キー>` で送ります。呼び出しのコストは `(project, proj-a)` と `(session, s-123)` のそれぞれに加算されます。
 
 - キーは英小文字・数字・`-`・`_`（大文字は小文字として扱います）、値は 255 文字までです。キーを並べたのに値のヘッダがなければ 400 にします（意図した上限をすり抜けないように）。
+- トークンやパスワードの形をしたキーと値も 400 です（ログ・集計のキュー・データベースに残るため）。エラーにはヘッダ名だけを書き、値は書きません。
 - ヘッダ名は `general_settings.cost_keys_header`（既定 `x-meteor-cost-keys`）と `general_settings.cost_header_prefix`（既定 `x-meteor-cost-`）で変えられます。
 
 ## 仮想キーへの紐付け
@@ -123,7 +124,7 @@ general_settings:
 | `kafka` | トピックにバッチのグループ（セッション、無ければバッチ ID）をキーにしたレコードを送り（`acks=all`。同じセッションのバッチは同じパーティションに入る）、コンシューマグループで読む。オフセットは DB に書いてからコミットする。書けないレコードがあると、そのパーティションだけを止めて少し待ってからやり直し（パーティションの中の順序は保つ）、ほかのパーティションはそのまま読み続ける | `brokers`（リストかカンマ区切り）、`topic`（既定 `meteor-llm-cost-spends`）、`group`（既定 `meteor-llm`）、`sasl_mechanism`（`PLAIN` / `SCRAM-SHA-256` / `SCRAM-SHA-512`）、`sasl_username` / `sasl_password`、`tls` |
 
 - **読むプロセス**: `consume` を省くか `true` にすると、プロキシ自身もキューを読んで DB に書きます。`consume: false` のプロキシは送るだけです。そのときは `meteor-llm cost-worker` を同じ設定で動かします（プロキシと一緒に動かしても構いません）。ワーカーは設定の `litellm_settings`（割引・マージン）で価格を計算するので、プロキシと同じ設定にしてください。ワーカーは `--port` で `/health/liveliness` と `/health/readiness` を提供し、キューの読み取りがエラーで止まったときは、再起動されるように両方とも 503 を返します。
-- **バッチとセッション**: バッチは 1 つのセッションの記録だけをまとめます。セッションは LiteLLM の `get_chain_id_from_headers` と同じ順にヘッダから読みます（`x-litellm-trace-id`、`x-litellm-session-id`、Claude Code の `x-claude-code-session-id` などの `x-<vendor>-session-id`、Codex の `session-id` / `thread-id`、`x-session-id`）。セッションの無い呼び出しは、それだけで 1 つのバッチにします。メッセージをグループに分けるキューでは、セッション（無ければバッチ ID）をグループにします（SQS・SNS の `MessageGroupId`、Kafka のレコードのキー。Redis Stream にはグループがありません）。1 つのバッチの記録は 128 KiB までで、超える分は別のバッチにします。
+- **バッチとセッション**: バッチは 1 つのセッションの記録だけをまとめます。セッションは LiteLLM の `get_chain_id_from_headers` と同じ順にヘッダから読みます（`x-litellm-trace-id`、`x-litellm-session-id`、Claude Code の `x-claude-code-session-id` などの `x-<vendor>-session-id`、Codex の `session-id` / `thread-id`、`x-session-id`）。認証情報の形をした値はキューに残さないため、セッションの無い呼び出しとして扱います。セッションの無い呼び出しは、それだけで 1 つのバッチにします。メッセージをグループに分けるキューでは、セッション（無ければバッチ ID）をグループにします（SQS・SNS の `MessageGroupId`、Kafka のレコードのキー。Redis Stream にはグループがありません）。1 つのバッチの記録は 128 KiB までで、超える分は別のバッチにします。
 - **一度だけ数える**: どのキューも「少なくとも 1 回」届けるので、同じバッチが 2 回届くことがあります。DB にはバッチ ID を記録し（テーブル `cost_batches`）、加算と同じトランザクションで書くので、何回届いても 1 回だけ数えます。ID は 14 日（SQS がメッセージを保持する最長期間）残して消します。
 - **上限の確認**: 上限の確認に数えるのは DB の集計だけです。キューに送ってまだ書かれていない分は、送ったプロセスでも数えません。反映されるのは DB に書かれ、キャッシュ（5 秒）が切れてからです。
 - **リセット**: リセットの時刻より前に作られたバッチは、キューから遅れて届いても加算しません（[上限と集計の保存](#上限と集計の保存)の `POST /cost/spend/reset`）。

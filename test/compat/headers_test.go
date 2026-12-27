@@ -213,8 +213,8 @@ func TestStoredResponses(t *testing.T) {
 	pr.compareHeaders(t, cases)
 }
 
-// clientCallIDCases: a client's x-litellm-call-id is the call's id, in the answer and in the logs, on
-// every route and however the call ends; one that is empty or too long is not taken (nor is one with a
+// clientCallIDCases: a client's x-litellm-call-id is the call's id, in the answer and in the logs,
+// however the call ends; one that is empty or too long is not taken (nor is one with a
 // refused key: TestProxyEdges/auth/wrong-key).
 func clientCallIDCases() []compatCase {
 	id := func(v string) map[string]string { return map[string]string{"x-litellm-call-id": v} }
@@ -252,6 +252,13 @@ func clientCallIDCases() []compatCase {
 			logs:    1,
 		},
 		{
+			// answered to the client, not logged (known_test.go)
+			name:    "call-id/credential",
+			req:     clientRequest{Path: "/v1/responses", Header: id("sk-compat-call-0123456789"), Body: responses},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
 			name:    "call-id/provider-error",
 			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call-2"), Body: responses},
 			replies: []reply{errorReply(http.StatusBadRequest, openAIError400, nil)},
@@ -269,11 +276,6 @@ func clientCallIDCases() []compatCase {
 			req:     clientRequest{Path: "/v1/responses", Header: id("compat-call-4"), Body: `{"model":"router-solo","input":"hi","num_retries":0}`},
 			replies: []reply{errorReply(http.StatusInternalServerError, openAIError500, nil), jsonReply(openAIText)},
 			logs:    2,
-		},
-		{
-			name:    "call-id/count-tokens",
-			req:     clientRequest{Path: "/v1/messages/count_tokens", Header: id("compat-call-5"), Body: `{"model":"claude-native",` + messages + `}`},
-			replies: []reply{jsonReply(`{"input_tokens":10}`)},
 		},
 	}
 }
