@@ -488,11 +488,7 @@ func (c *call) parse() error {
 	if err := dec.Decode(&body); err != nil || body == nil {
 		c.unreadable = true
 		he := &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyException",
-			Detail: "invalid JSON body: the request body must be a JSON object"}
-		if c.sys != nil {
-			// the System One route reads the body itself (Invalid JSON payload)
-			he.Param = "request_body"
-		}
+			Detail: "invalid JSON body: the request body must be a JSON object", Param: "request_body"}
 		return he
 	}
 	c.req.Body = body

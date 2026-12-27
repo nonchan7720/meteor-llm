@@ -40,13 +40,13 @@ func checkMessageRoles(input any) error {
 		if !jsonvalue.Truthy(role) {
 			_, hasContent := item["content"]
 			if item["type"] == "message" || (item["type"] == nil && hasContent) {
-				return invalidRequest("Missing required parameter: '"+param+"'.", param)
+				return invalidRequest("Missing required parameter: '" + param + "'.")
 			}
 			continue
 		}
 		if _, isStr := role.(string); present && !isStr {
 			return invalidRequest(fmt.Sprintf("Invalid type for '%s': expected a string, got %s",
-				param, jsonvalue.JSONType(role)), param)
+				param, jsonvalue.JSONType(role)))
 		}
 	}
 	return nil
@@ -215,9 +215,9 @@ func convertInputItem(item map[string]any, plan *toolPlan, inspect bool) ([]map[
 		// meteor-llm reads neither when it only inspects the request
 		return nil, nil
 	case itemType == "compaction":
-		return nil, excluded("A compaction input item", "input")
+		return nil, excluded("A compaction input item")
 	case itemType == "tool_search_call" || itemType == "tool_search_output":
-		return nil, excluded("A tool_search input item", "input")
+		return nil, excluded("A tool_search input item")
 	case itemType == "reasoning" && inspect:
 		return inspectedReasoning(item), nil
 	case itemType == "reasoning":

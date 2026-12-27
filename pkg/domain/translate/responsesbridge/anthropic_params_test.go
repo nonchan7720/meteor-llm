@@ -148,9 +148,15 @@ func TestRbSamplingParams(t *testing.T) {
 		_, err := mapAnthropicParams("claude-fable-5", params, translate.RequestOptions{})
 		testBadRequest(t, err, "drop_params")
 	}
+	// the error names no param, as LiteLLM answers null
 	_, err := mapAnthropicParams("claude-fable-5", map[string]any{"temperature": 0.5}, translate.RequestOptions{})
-	if he, _ := errors.AsType[*hook.HTTPError](err); he == nil || he.Param != "temperature" {
-		t.Errorf("err = %#v, want one naming temperature in Param", err)
+	if he, _ := errors.AsType[*hook.HTTPError](err); he == nil || he.Param != "" {
+		t.Errorf("err = %#v, want one naming no Param", err)
+	}
+	// the one refusal that names its param, as LiteLLM's UnresolvablePreviousResponseError
+	_, err = ToAnthropicRequest(testDecode(t, `{"input": "Hi", "previous_response_id": "resp_1"}`), testModel, translate.RequestOptions{})
+	if he, _ := errors.AsType[*hook.HTTPError](err); he == nil || he.Param != "previous_response_id" {
+		t.Errorf("err = %#v, want one naming previous_response_id", err)
 	}
 	got, err := mapAnthropicParams("claude-fable-5", map[string]any{"temperature": int64(1)}, translate.RequestOptions{})
 	if err != nil {
