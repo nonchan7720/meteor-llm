@@ -131,12 +131,12 @@ func (h *hop) endOf(err error, eof bool) error {
 // openai SDK passes httpx's on); an APIConnectionError of its own for a Responses stream that ended early.
 func (h *hop) brokenStream(re *llm.ReadError) *hook.ServiceError {
 	class := "ReadError"
-	switch {
-	case re.Kind == llm.ReadTimeout:
+	switch re.Kind {
+	case llm.ReadTimeout:
 		class = "ReadTimeout"
-	case re.Kind == llm.ReadUnfinished:
+	case llm.ReadUnfinished:
 		class = "RemoteProtocolError"
-	case re.Kind == llm.ReadEnded:
+	case llm.ReadEnded:
 		class = "APIConnectionError"
 	}
 	return &hook.ServiceError{
