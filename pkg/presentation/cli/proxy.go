@@ -93,10 +93,14 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	if warning != "" {
 		logger.Warn(warning)
 	}
-	handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes),
+	servers, serverTimeout := cfg.ModelInfoServers()
+	modelInfo := proxy.WithModelInfoServers(upstream.NewModelInfoClient(transport, serverTimeout), servers)
+	llmProxy := handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes),
 		proxy.WithTokenCounter(tokens.NewCounter(tokenizer.Cl100k)), proxy.WithSpend(a.spend, cfg.SpendHeaders()),
-		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), cacheOpt,
-		proxy.WithResponseIDSecurity(responseid.New(responseIDs)))).Register(a.mux)
+		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), modelInfo, cacheOpt,
+		proxy.WithResponseIDSecurity(responseid.New(responseIDs))))
+	llmProxy.ModelsCreated = config.ModelCreatedAt()
+	llmProxy.Register(a.mux)
 	var keys *keyadmin.Service
 	if a.keys != nil {
 		keys = keyadmin.New(a.keys)
