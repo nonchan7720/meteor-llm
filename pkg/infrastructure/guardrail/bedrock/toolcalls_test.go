@@ -34,8 +34,8 @@ func TestToolCallTexts(t *testing.T) {
 	} {
 		url, calls := maskingBedrock(t)
 		out, err := newGuardrail(t, url, nil).ApplyGuardrail(t.Context(), guardrail.Inputs{ToolCalls: []guardrail.ToolCall{{Name: "f", Arguments: c.arguments}}}, &hook.Request{}, guardrail.InputRequest)
-		if err != nil || !slices.Equal(*calls, []string{c.want}) {
-			t.Errorf("%v: %v, calls %q", c.arguments, err, *calls)
+		if seen := calls(); err != nil || !slices.Equal(seen, []string{c.want}) {
+			t.Errorf("%v: %v, calls %q", c.arguments, err, seen)
 			continue
 		}
 		want := guardrail.ToolCall{Name: "f", Arguments: c.arguments}
@@ -114,11 +114,10 @@ func TestToolCallsOnlyNew(t *testing.T) {
 		{[]guardrail.ToolCall{one}, []string{"one"}}, {[]guardrail.ToolCall{one, two}, []string{"two"}}, {[]guardrail.ToolCall{two, one}, nil},
 		{[]guardrail.ToolCall{one, masked}, []string{"m|a: MASKME"}}, {[]guardrail.ToolCall{one, masked}, []string{"m|a: MASKME"}},
 	} {
-		*calls = nil
 		req := &hook.Request{Body: map[string]any{"litellm_session_id": "s"}}
 		out, err := guardrail.Apply(t.Context(), g, guardrail.Inputs{ToolCalls: step.calls}, req, guardrail.InputRequest, guardrail.PreCall)
-		if err != nil || !slices.Equal(*calls, step.want) || strings.Contains(fmt.Sprint(out.ToolCalls), "MASKME") {
-			t.Errorf("%v: calls %v, %v, %v", step.calls, *calls, out.ToolCalls, err)
+		if seen := calls(); err != nil || !slices.Equal(seen, step.want) || strings.Contains(fmt.Sprint(out.ToolCalls), "MASKME") {
+			t.Errorf("%v: calls %v, %v, %v", step.calls, seen, out.ToolCalls, err)
 		}
 	}
 }
@@ -129,7 +128,6 @@ func TestToolDescriptions(t *testing.T) {
 	url, calls := maskingBedrock(t)
 	g := newGuardrail(t, url, nil)
 	run := func(event guardrail.EventHook, tools ...guardrail.ToolTexts) (guardrail.Inputs, *hook.Request, error) {
-		*calls = nil
 		req := &hook.Request{}
 		out, err := guardrail.Apply(t.Context(), g, guardrail.Inputs{Texts: []string{"hi"}, Tools: tools}, req, guardrail.InputRequest, event)
 		return out, req, err
@@ -137,21 +135,24 @@ func TestToolDescriptions(t *testing.T) {
 	first, second := guardrail.ToolTexts{Texts: []string{"d MASKME", "p"}}, guardrail.ToolTexts{Texts: []string{"q"}}
 	for _, event := range []guardrail.EventHook{guardrail.PreCall, guardrail.LoggingOnly} {
 		out, req, err := run(event, first, second)
-		slices.Sort(*calls)
-		if err != nil || !slices.Equal(out.Tools[0].Texts, []string{"d {NAME}", "p"}) || !slices.Equal(*calls, []string{"d MASKME|p", "hi", "q"}) || len(req.GuardrailInformation) != 3 {
-			t.Errorf("%s: %v, %v, calls %q, logged %d", event, out.Tools, err, *calls, len(req.GuardrailInformation))
+		seen := calls()
+		slices.Sort(seen)
+		if err != nil || !slices.Equal(out.Tools[0].Texts, []string{"d {NAME}", "p"}) || !slices.Equal(seen, []string{"d MASKME|p", "hi", "q"}) || len(req.GuardrailInformation) != 3 {
+			t.Errorf("%s: %v, %v, calls %q, logged %d", event, out.Tools, err, seen, len(req.GuardrailInformation))
 		}
 	}
-	if _, _, err := run(guardrail.PreCall, guardrail.ToolTexts{Texts: []string{"BLOCKME"}}); !guardrail.IsBlock(err) || len(*calls) != 1 {
-		t.Errorf("blocked: %v, calls %v", err, *calls)
+	_, _, err := run(guardrail.PreCall, guardrail.ToolTexts{Texts: []string{"BLOCKME"}})
+	if seen := calls(); !guardrail.IsBlock(err) || len(seen) != 1 {
+		t.Errorf("blocked: %v, calls %v", err, seen)
 	}
 	if _, _, err := run(guardrail.PreCall, second, guardrail.ToolTexts{TooDeep: true}); !guardrail.IsBlock(err) || !strings.Contains(err.Error(), "nesting depth") {
 		t.Errorf("too deep: %v", err)
 	}
 	// a log has the rest checked though a call does not pass
-	*calls = nil
+	calls()
 	in := guardrail.Inputs{Texts: []string{"hi"}, ToolCalls: []guardrail.ToolCall{{Name: "BLOCKME"}}, Tools: []guardrail.ToolTexts{second}}
-	if _, err := guardrail.Apply(t.Context(), g, in, &hook.Request{}, guardrail.InputRequest, guardrail.LoggingOnly); !guardrail.IsBlock(err) || !slices.Equal(*calls, []string{"BLOCKME", "hi", "q"}) {
-		t.Errorf("logged: %v, calls %v", err, *calls)
+	_, err = guardrail.Apply(t.Context(), g, in, &hook.Request{}, guardrail.InputRequest, guardrail.LoggingOnly)
+	if seen := calls(); !guardrail.IsBlock(err) || !slices.Equal(seen, []string{"BLOCKME", "hi", "q"}) {
+		t.Errorf("logged: %v, calls %v", err, seen)
 	}
 }
