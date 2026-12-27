@@ -174,3 +174,18 @@ func supportedParams(model, baseModel string) []string {
 func SupportedParams(model string) []string {
 	return supportedParams(model, "")
 }
+
+// TakesEffort is whether LiteLLM's router leaves a reasoning effort that an auto router's tier adds to a call to
+// OpenAI's model: the model takes one, and listed, the levels the cost map lists for a GPT-5 model, has it
+// (_deployment_supports_param). An effort that is no level is not looked up.
+func TakesEffort(model, baseModel string, effort any, listed func(model string) ([]string, bool)) bool {
+	if !slices.Contains(supportedParams(model, baseModel), "reasoning_effort") {
+		return false
+	}
+	level, ok := effortLevel(effort)
+	if !ok || !isGPT5(model) {
+		return true
+	}
+	levels, ok := listed(model)
+	return !ok || slices.Contains(levels, level)
+}

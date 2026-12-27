@@ -325,7 +325,7 @@ func (c *call) routeTo(ctx context.Context, h http.Header, name string) (*comple
 	if c.limits == nil {
 		c.limits = outputLimits(c.req.Body)
 	}
-	pinTierParams(c.in.CallType, c.req.Body, d.Params)
+	pinTierParams(c.in.CallType, c.req.Body, c.tierParams(d.Group, d.Params))
 	if d.Tier != "" {
 		h.Set("x-litellm-complexity-router-tier", d.Tier)
 	}

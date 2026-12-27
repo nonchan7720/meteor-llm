@@ -120,7 +120,7 @@ func ToResponsesRequest(body map[string]any, model string, opts translate.Reques
 		maps.Copy(out, translation.fields)
 	}
 
-	reasoning, err := reasoning(body, opts.DropParams)
+	reasoning, err := reasoning(body, opts)
 	if err != nil {
 		return nil, err
 	}

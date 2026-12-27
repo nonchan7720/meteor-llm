@@ -48,6 +48,44 @@ func chatParamsDeployments() *llm.Deployments {
 	return llm.NewDeployments(ds)
 }
 
+// effortDeployment is the deployment of a golden case of the Messages API's efforts (effort_deployments).
+func effortDeployment(t *testing.T, name string) *llm.Deployments {
+	d := llm.Deployment{ID: name, ModelName: name, Provider: llm.ProviderOpenAI, APIBase: "https://provider.example"}
+	i, ok := strings.CutPrefix(name, "effort-info-")
+	if !ok {
+		d.UpstreamModel = strings.TrimPrefix(name, "effort-")
+		return llm.NewDeployments([]llm.Deployment{d})
+	}
+	n, err := strconv.Atoi(i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := []struct {
+		model string
+		info  map[string]any
+	}{
+		{"mine", map[string]any{"base_model": "gpt-5"}},
+		{"mine", map[string]any{"base_model": "openai/gpt-6-sol"}},
+		{"mine", map[string]any{"supports_reasoning": true}},
+		{"mine", map[string]any{"supports_reasoning": false}},
+		{"mine", map[string]any{"supports_minimal_reasoning_effort": true}},
+		{"mine", map[string]any{"mode": "chat"}},
+		{"gpt-5", map[string]any{"supports_reasoning": false}},
+		{"gpt-5", map[string]any{"supports_none_reasoning_effort": true}},
+		{"gpt-5.1", map[string]any{"default_reasoning_effort": "low"}},
+		{"gpt-5", map[string]any{"base_model": "gpt-4o"}},
+		{"gpt-5", map[string]any{"base_model": "gpt-5.1"}},
+		{"gpt-4o", map[string]any{"reasoning_effort_levels": []any{"low", "high"}}},
+		{"gpt-5", map[string]any{"reasoning_effort_levels": []any{}}},
+		{"gpt-5", map[string]any{"reasoning_effort_levels": []any{"none"}}},
+		{"mine", map[string]any{"reasoning_effort_levels": []any{"none", "max"}}},
+		{"gpt-5.6", map[string]any{"reasoning_effort_levels": []any{"minimal", "low"}, "reasoning_effort_rounding": "down"}},
+	}[n]
+	d.UpstreamModel, d.Info = info.model, info.info
+	d.BaseModel, _ = info.info["base_model"].(string)
+	return llm.NewDeployments([]llm.Deployment{d})
+}
+
 // A call that allows parameters its model does not take, and one to a deployment that declares the reasoning
 // efforts it takes, send and log what LiteLLM does: testdata/chat_params.json.
 func TestChatParams(t *testing.T) {
@@ -77,7 +115,11 @@ func TestChatParams(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.API+"/"+c.Model+"/"+c.Name, func(t *testing.T) {
 			t.Parallel()
-			e := newEnvOf(t, chatParamsDeployments())
+			ds := chatParamsDeployments()
+			if strings.HasPrefix(c.Model, "effort-") {
+				ds = effortDeployment(t, c.Model)
+			}
+			e := newEnvOf(t, ds)
 			e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
 				if req.Path == llm.OpenAIChatPath {
 					req.Path = llm.AzureChatPath // it answers alike

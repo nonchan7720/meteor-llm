@@ -809,6 +809,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		})
 		infoBase, _ := m.ModelInfo["base_model"].(string)
 		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
+		out[len(out)-1].ParamsBaseModel = m.LiteLLMParams.BaseModel
 		out[len(out)-1].Prices = m.prices()
 		if v, ok := m.ModelInfo["supports_assistant_prefill"].(bool); ok {
 			out[len(out)-1].AssistantPrefill = &v

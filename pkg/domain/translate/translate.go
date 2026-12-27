@@ -40,6 +40,23 @@ type RequestOptions struct {
 	Provider string
 	// Levels, if set, are the reasoning effort levels the deployment declares.
 	Levels EffortLevels
+	// Efforts, if set, is what is known of the reasoning efforts of an OpenAI model that a Messages API call is
+	// sent to.
+	Efforts ModelEfforts
+}
+
+// ModelEfforts is what is known of a model's reasoning efforts (cost.ModelEfforts).
+type ModelEfforts interface {
+	// MapsBare is whether an output_config.effort counts without a thinking.
+	MapsBare() bool
+	// Off is the effort that turns reasoning off, "" for none; dropped is whether a call that drops parameters
+	// leaves it out.
+	Off(drop, betweenTools bool) (level string, dropped bool)
+	// Lower is the effort, or the nearest one the model takes.
+	Lower(effort string) string
+	// Known is whether it is one of OpenAI's efforts, and Excludes whether the model is known not to take it.
+	Known(effort string) bool
+	Excludes(effort string) bool
 }
 
 // EffortLevels are the reasoning effort levels a deployment declares (effortlevels.Levels).
