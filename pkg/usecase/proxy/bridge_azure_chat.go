@@ -13,6 +13,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azurechat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatstream"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messageschat"
 )
@@ -32,6 +33,7 @@ func azureChatBridge(d llm.Deployment) *bridge {
 		// map_openai_params reads api_version, else AZURE_API_VERSION, else its default
 		APIVersion: cmp.Or(d.Azure.APIVersion, d.Azure.EnvAPIVersion),
 		BaseModel:  strings.TrimPrefix(d.BaseModel, string(llm.ProviderAzure)+"/"),
+		Levels:     effortlevels.Of(d),
 	}
 	call := func(body map[string]any, ro translate.RequestOptions) (c azurechat.Call, messages []any, chat map[string]any, err error) {
 		messages, chat, err = messageschat.RequestToChat(body, string(llm.ProviderAzure)+"/"+deployment, ro)
@@ -41,6 +43,9 @@ func azureChatBridge(d llm.Deployment) *bridge {
 		o := opts
 		o.DropParams = ro.DropParams
 		c, err = azurechat.Request(deployment, messages, chat, o)
+		if c.Reasoning != nil {
+			effortlevels.Log(chat, c.Reasoning)
+		}
 		return c, messages, chat, err
 	}
 	return &bridge{

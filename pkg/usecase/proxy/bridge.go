@@ -16,7 +16,8 @@ type bridge struct {
 	// request translates the client's body for the upstream model. chat are the parameters of the Chat
 	// Completions call the translation goes through, which LiteLLM logs as the call's (see
 	// chatparams.Logged): set as soon as they are known, so also with an error of a later step; nil if it
-	// goes through none, or the call is one itself.
+	// goes through none. Of a call that is one itself it is the reasoning alone, as the levels the
+	// deployment declares have settled it, nil if it declares none.
 	request func(body map[string]any, model string, opts translate.RequestOptions) (translated, chat map[string]any, err error)
 	// response translates the upstream response for the client; req is the client's body, model the
 	// model it names and upstream the deployment's.

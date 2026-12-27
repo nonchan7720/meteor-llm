@@ -51,6 +51,9 @@ type Call struct {
 	// JSONMode is whether the call's response_format was sent as the json_tool_call tool, whose
 	// call the response carries as its content.
 	JSONMode bool
+	// Reasoning are the parameters that say how to reason, as the levels the deployment declares leave
+	// them: LiteLLM logs these. It is nil for a deployment that declares none.
+	Reasoning map[string]any
 }
 
 // Request is the call litellm.completion(model="azure/"+deployment, messages, **params) makes:
@@ -72,6 +75,7 @@ func Request(deployment string, messages []any, params map[string]any, opts Opti
 	if err != nil {
 		return Call{}, err
 	}
+	reasoning := opts.Levels.Settled(chat)
 	if sendsEffort && !slices.Contains(supported, "reasoning_effort") {
 		// reasoning_effort_needs_allowing
 		chatparams.Allow(chat, "reasoning_effort")
@@ -107,6 +111,9 @@ func Request(deployment string, messages []any, params map[string]any, opts Opti
 			return Call{}, translate.APIError("The OpenAI SDK takes no " + k + " for an Azure deployment.")
 		}
 	}
+	if family == oSeries && optional["stream"] != true {
+		delete(optional, "stream_options") // LiteLLM serves this family with its OpenAI handler, which takes them out
+	}
 	delete(optional, "max_retries")
 	delete(optional, "extra_headers")
 	extra := chatparams.ProviderSpecific(chat)
@@ -123,7 +130,7 @@ func Request(deployment string, messages []any, params map[string]any, opts Opti
 		body = gptBody(deployment, messages, optional)
 	}
 	maps.Copy(body, extra)
-	return Call{Body: body, JSONMode: jsonMode}, nil
+	return Call{Body: body, JSONMode: jsonMode, Reasoning: reasoning}, nil
 }
 
 // anthropicOnlyToolKeys are _ANTHROPIC_ONLY_TOOL_KEYS: completion() leaves them out of the tools

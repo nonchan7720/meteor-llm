@@ -9,6 +9,7 @@ package responsesparams
 
 import (
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -25,6 +26,11 @@ type Options struct {
 	Capabilities *cost.Capabilities
 	// DropParams leaves out what the model does not take, instead of refusing the request.
 	DropParams bool
+	// Allowed are the names in the call's allowed_openai_params: never refused as unsupported, and sent
+	// as they are when the mapping leaves them out.
+	Allowed []string
+	// StreamOptions are the call's own, whether the Responses API has them or not: sent when allowed.
+	StreamOptions any
 }
 
 // minOutputTokens is the least max_output_tokens OpenAI takes (OPENAI_RESPONSES_API_MIN_MAX_OUTPUT_TOKENS).
@@ -36,24 +42,36 @@ const dropHint = "To drop unsupported params set `litellm.drop_params = True`"
 // Map is the request body with the parameters the deployment d is sent; body holds no null field
 // (nativeparams.Responses), and is not changed.
 func Map(body map[string]any, d llm.Deployment, o Options) (map[string]any, error) {
-	r := &request{params: maps.Clone(body), azure: d.Provider == llm.ProviderAzure, caps: o.Capabilities, drop: o.DropParams}
+	r := &request{params: maps.Clone(body), azure: d.Provider == llm.ProviderAzure, caps: o.Capabilities, drop: o.DropParams, allowed: o.Allowed}
 	r.model = strings.TrimPrefix(r.caps.Aliased(string(d.Provider), d.UpstreamModel), "responses/")
 	r.levels = effortlevels.Of(d)
 	r.roundEffort()
-	if r.azure {
-		reasons := r.azureReasons()
-		if err := r.checkAzure(reasons); err != nil {
-			return nil, err
-		}
-		if reasons {
-			// AzureOpenAIOSeriesResponsesAPIConfig maps nothing but the temperature
-			return r.params, nil
-		}
-	}
-	if err := r.mapOpenAI(); err != nil {
+	asked := maps.Clone(r.params)
+	if err := r.mapParams(); err != nil {
 		return nil, err
 	}
+	// apply_openai_param_overrides
+	if o.StreamOptions != nil {
+		asked["stream_options"] = o.StreamOptions
+	}
+	for _, k := range r.allowed {
+		if v, ok := asked[k]; ok && r.params[k] == nil {
+			r.params[k] = v
+		}
+	}
 	return r.params, nil
+}
+
+// mapParams maps the parameters as the provider's config does.
+func (r *request) mapParams() error {
+	if r.azure {
+		reasons := r.azureReasons()
+		if err := r.checkAzure(reasons); err != nil || reasons {
+			// AzureOpenAIOSeriesResponsesAPIConfig maps nothing but the temperature
+			return err
+		}
+	}
+	return r.mapOpenAI()
 }
 
 type request struct {
@@ -65,6 +83,8 @@ type request struct {
 	levels *effortlevels.Levels
 	caps   *cost.Capabilities
 	drop   bool
+	// allowed are the parameters the call allows
+	allowed []string
 }
 
 // azureReasons is whether LiteLLM takes an Azure deployment for an o-series model
@@ -87,21 +107,18 @@ func (r *request) checkAzure(reasons bool) error {
 	}
 	var unsupported []string
 	for _, k := range names {
-		if v, ok := r.params[k]; ok {
+		if v, ok := r.params[k]; ok && !slices.Contains(r.allowed, k) {
 			unsupported = append(unsupported, pytext.Repr(k)+": "+pytext.Repr(v))
 		}
 	}
-	if len(unsupported) == 0 {
-		return nil
+	if len(unsupported) > 0 && !r.drop {
+		return translate.UnsupportedParams("LlmProviders.AZURE does not support parameters: {" + strings.Join(unsupported, ", ") + "}, for model=" + r.model +
+			". To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n")
 	}
-	if r.drop {
-		if reasons {
-			delete(r.params, "temperature")
-		}
-		return nil
+	if r.drop && reasons {
+		delete(r.params, "temperature")
 	}
-	return translate.UnsupportedParams("LlmProviders.AZURE does not support parameters: {" + strings.Join(unsupported, ", ") + "}, for model=" + r.model +
-		". To drop these, set `litellm.drop_params=True` or for proxy:\n\n`litellm_settings:\n drop_params: true`\n")
+	return nil
 }
 
 // mapOpenAI is map_openai_params_for_deployment.

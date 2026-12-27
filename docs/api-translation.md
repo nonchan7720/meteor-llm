@@ -79,7 +79,8 @@ Responses API に送る呼び出し（Messages API から変換したものも�
 - **o シリーズの `temperature`**: OpenAI ではそのまま送り（`drop_params` なら外す）、Azure では 400 です。
 - **`context_management`（Azure）**: 400 です。LiteLLM と同じく、`drop_params` では外さずに送ります。
 - **`max_output_tokens`**: 1〜15 は、OpenAI の下限の 16 にします。
-- **`model_info.reasoning_effort_levels`**: デプロイメントが受け付ける強さの一覧です。一覧にない強さは、近い強いほうに丸めます。`reasoning_effort_rounding: down`（`model_info` か `litellm_settings`）なら弱いほうです。`default` は送りません。
+- **`model_info.reasoning_effort_levels`**: デプロイメントが受け付ける強さの一覧です。一覧にない強さは、近い強いほうに丸めます。`reasoning_effort_rounding: down`（`model_info` か `litellm_settings`）なら弱いほうです。`default` は送りません。 OpenAI・Azure の Chat Completions API に送る呼び出し（Messages API から変換した Azure への呼び出しも）でも、`reasoning_effort` と `output_config.effort` を同じように丸めます。`reasoning_effort` がなければ `thinking` の予算から強さを決め、`thinking` は送りません。一覧を書いたデプロイメントには、モデルが推論しなくても `reasoning_effort` を送ります。ログの `model_parameters` には丸めた後の値を残します。
+- **`allowed_openai_params`**: リクエストに書いた名前のパラメータは、モデルが受け付けなくても 400 にせず、`drop_params` でも外さずに、そのまま送ります。書き方は名前の配列・文字列（単語に分けます）・オブジェクト（キーを使います）です。OpenAI・Azure の Chat Completions API に送る呼び出しにも効きます。LiteLLM と同じく、Azure の Chat Completions API（o シリーズ以外）に `thinking`・`context_management`・`include_server_side_tool_invocations` を許可すると、上流へ送らずに 500 にします。
 
 `extra_body` の項目は、この処理を通さずに送り、ログにも残しません（次の節）。
 

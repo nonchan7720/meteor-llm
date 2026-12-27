@@ -1,0 +1,111 @@
+package proxy_test
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"os"
+	"reflect"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+)
+
+// chatParamsDeployments are the deployments of the golden cases, as testdata/gen/chat_params.py has them.
+func chatParamsDeployments() *llm.Deployments {
+	azure := llm.Azure{APIVersion: "2025-04-01-preview"}
+	var ds []llm.Deployment
+	for _, d := range []llm.Deployment{
+		{ModelName: "gpt", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+		{ModelName: "gpt-o3", Provider: llm.ProviderOpenAI, UpstreamModel: "o3-mini"},
+		{ModelName: "gpt-5", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-5.1"},
+		{ModelName: "azure", Provider: llm.ProviderAzure, UpstreamModel: "gpt-4o", Azure: azure},
+		{ModelName: "azure-o3", Provider: llm.ProviderAzure, UpstreamModel: "o3", Azure: azure},
+		{ModelName: "azure-5", Provider: llm.ProviderAzure, UpstreamModel: "gpt-5.1", Azure: azure},
+	} {
+		d.ID, d.APIBase = d.ModelName, "https://provider.example"
+		ds = append(ds, d)
+		d.ModelName += "-levels"
+		d.ID, d.Info = d.ModelName, map[string]any{"reasoning_effort_levels": []any{"low", "high"}}
+		ds = append(ds, d)
+	}
+	return llm.NewDeployments(ds)
+}
+
+// A call that allows parameters its model does not take, and one to a deployment that declares the reasoning
+// efforts it takes, send and log what LiteLLM does: testdata/chat_params.json.
+func TestChatParams(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("testdata/chat_params.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		API             string         `json:"api"`
+		Model           string         `json:"model"`
+		Name            string         `json:"name"`
+		Request         map[string]any `json:"request"`
+		Sent            map[string]any `json:"sent"`
+		ModelParameters map[string]any `json:"model_parameters"`
+		Error           *struct {
+			Class  string `json:"class"`
+			Status int    `json:"status"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	callTypes := map[string]hook.CallType{
+		"chat": hook.CallTypeCompletion, "responses": hook.CallTypeResponses, "messages": hook.CallTypeAnthropicMessages,
+	}
+	for _, c := range cases {
+		t.Run(c.API+"/"+c.Model+"/"+c.Name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnvOf(t, chatParamsDeployments())
+			e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+				if req.Path == llm.OpenAIChatPath {
+					req.Path = llm.AzureChatPath // it answers alike
+				}
+				return translatedReply(ctx, req)
+			}
+			request := maps.Clone(c.Request)
+			request["model"], request["num_retries"] = c.Model, 0
+			body, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = e.create(t, callTypes[c.API], string(body))
+			e.flush(t)
+			logs := slices.Concat(e.rec.successes, e.rec.failures)
+			if len(logs) != 1 {
+				t.Fatalf("%d logs", len(logs))
+			}
+			p := logs[0].Payload
+			if c.Error != nil {
+				if err == nil {
+					t.Fatalf("no error, want %v", *c.Error)
+				}
+				if info := p.ErrorInformation; info.ErrorClass != c.Error.Class || info.ErrorCode != strconv.Itoa(c.Error.Status) {
+					t.Errorf("error %v (%v), want %v", info, err, *c.Error)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.Sent["stream"] == false {
+					delete(c.Sent, "stream") // what a provider takes a call without it for
+				}
+				_, sent := e.gw.last(t)
+				if !reflect.DeepEqual(sent, c.Sent) {
+					t.Errorf("sent %v, want %v", sent, c.Sent)
+				}
+			}
+			if got := asJSON(t, p.ModelParameters); !reflect.DeepEqual(got, any(c.ModelParameters)) {
+				t.Errorf("model_parameters %v, want %v", got, c.ModelParameters)
+			}
+		})
+	}
+}

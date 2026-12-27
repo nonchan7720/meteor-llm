@@ -144,15 +144,16 @@ func (l *Levels) Settle(chat map[string]any, drop bool) (sends bool, err error) 
 	}
 	effort, sends := l.Round(chat["reasoning_effort"], drop)
 	var output any
-	if o, ok := jsonvalue.Object(chat["output_config"]); ok {
-		output, _ = l.Round(o, drop)
+	config, ok := jsonvalue.Object(chat["output_config"])
+	if ok {
+		output, _ = l.Round(config, drop)
 		put(chat, "output_config", output)
 	}
 	if thinking := chat["thinking"]; thinking != nil {
 		switch {
 		case keeps(chat["reasoning_effort"], effort):
 			delete(chat, "thinking")
-		case keeps(chat["output_config"], output):
+		case keeps(config, output):
 			level, _ := Level(output)
 			effort, sends = l.Round(orNil(level), drop)
 			delete(chat, "thinking")
@@ -169,6 +170,31 @@ func (l *Levels) Settle(chat map[string]any, drop bool) (sends bool, err error) 
 	}
 	put(chat, "reasoning_effort", effort)
 	return sends, nil
+}
+
+// settles are the parameters Settle reads and sets.
+var settles = []string{"reasoning_effort", "thinking", "output_config"}
+
+// Settled are the parameters of chat Settle has settled, nil for a deployment that declares no levels.
+func (l *Levels) Settled(chat map[string]any) map[string]any {
+	if l == nil {
+		return nil
+	}
+	settled := map[string]any{}
+	for _, k := range settles {
+		if v, ok := chat[k]; ok {
+			settled[k] = v
+		}
+	}
+	return settled
+}
+
+// Log puts settled, what Settled gave, in the place of those parameters of params.
+func Log(params, settled map[string]any) {
+	for _, k := range settles {
+		delete(params, k)
+	}
+	maps.Copy(params, settled)
 }
 
 // keeps is whether the effort requested still counts once it is resolved (keeps_effort): one the call

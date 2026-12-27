@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azurechat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatstream"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/effortlevels"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/openaichat"
 )
@@ -56,14 +57,15 @@ func azureChatCompletionBridge(d llm.Deployment) *bridge {
 		// map_openai_params reads api_version, else AZURE_API_VERSION, else its default
 		APIVersion: cmp.Or(d.Azure.APIVersion, d.Azure.EnvAPIVersion),
 		BaseModel:  strings.TrimPrefix(d.BaseModel, string(llm.ProviderAzure)+"/"),
+		Levels:     effortlevels.Of(d),
 	}
 	return chatCompletions{
 		path: llm.AzureChatPath,
-		request: func(messages []any, params map[string]any, drop bool) (map[string]any, bool, error) {
+		request: func(messages []any, params map[string]any, drop bool) (chatCall, error) {
 			o := opts
 			o.DropParams = drop
 			c, err := azurechat.Request(deployment, messages, params, o)
-			return c.Body, c.JSONMode, err
+			return chatCall(c), err
 		},
 		response:    azurechat.Response,
 		mapError:    azurechat.MapError,
@@ -78,14 +80,14 @@ var chatOpenAI = &bridge{path: llm.OpenAIChatPath, bind: openAIChatCompletionBri
 // openAIChatCompletionBridge is chatOpenAI bound to the deployment d.
 func openAIChatCompletionBridge(d llm.Deployment) *bridge {
 	model := d.UpstreamModel
-	opts := openaichat.Options{BaseModel: strings.TrimPrefix(d.BaseModel, string(llm.ProviderOpenAI)+"/")}
+	opts := openaichat.Options{BaseModel: strings.TrimPrefix(d.BaseModel, string(llm.ProviderOpenAI)+"/"), Levels: effortlevels.Of(d)}
 	return chatCompletions{
 		path: llm.OpenAIChatPath,
-		request: func(messages []any, params map[string]any, drop bool) (map[string]any, bool, error) {
+		request: func(messages []any, params map[string]any, drop bool) (chatCall, error) {
 			o := opts
 			o.DropParams = drop
 			c, err := openaichat.Request(model, messages, params, o)
-			return c.Body, c.JSONMode, err
+			return chatCall(c), err
 		},
 		response:    openaichat.Response,
 		mapError:    openaichat.MapError,
@@ -97,9 +99,8 @@ func openAIChatCompletionBridge(d llm.Deployment) *bridge {
 // reaches through that provider's transformation of the call.
 type chatCompletions struct {
 	path string
-	// request is the provider's body for the call's messages and params, and whether it asks for
-	// the response format as a tool (JSON mode)
-	request  func(messages []any, params map[string]any, drop bool) (map[string]any, bool, error)
+	// request is what the provider is sent for the call's messages and params
+	request  func(messages []any, params map[string]any, drop bool) (chatCall, error)
 	response func(resp map[string]any, jsonMode bool) (map[string]any, error)
 	// mapError is LiteLLM's exception mapping of the provider's errors
 	mapError func(status int, body string) (int, string, string)
@@ -107,11 +108,19 @@ type chatCompletions struct {
 	streamChunk func(map[string]any) map[string]any
 }
 
+// chatCall is a provider's own request: its body, whether it asks for the response format as a tool (JSON
+// mode), and the parameters the levels of its deployment have settled (nil when it declares none).
+type chatCall struct {
+	Body      map[string]any
+	JSONMode  bool
+	Reasoning map[string]any
+}
+
 func (a chatCompletions) bridge() *bridge {
-	call := func(body map[string]any, ro translate.RequestOptions) (map[string]any, bool, []any, error) {
+	call := func(body map[string]any, ro translate.RequestOptions) (chatCall, []any, error) {
 		messages, params := chatSplit(body)
-		req, jsonMode, err := a.request(messages, params, ro.DropParams)
-		return req, jsonMode, messages, err
+		c, err := a.request(messages, params, ro.DropParams)
+		return c, messages, err
 	}
 	return &bridge{
 		path:          a.path,
@@ -122,22 +131,22 @@ func (a chatCompletions) bridge() *bridge {
 		answeredModel: func(resp map[string]any) string { m, _ := resp["model"].(string); return m },
 		logsAPIBase:   true,
 		request: func(body map[string]any, _ string, ro translate.RequestOptions) (map[string]any, map[string]any, error) {
-			req, _, _, err := call(body, ro)
-			return req, nil, err
+			c, _, err := call(body, ro)
+			return c.Body, c.Reasoning, err
 		},
 		response: func(resp, req map[string]any, _, _ string) (map[string]any, error) {
-			_, jsonMode, _, err := call(req, answeredRequest)
+			c, _, err := call(req, answeredRequest)
 			if err != nil {
 				return nil, err
 			}
-			out, err := a.response(resp, jsonMode)
+			out, err := a.response(resp, c.JSONMode)
 			if err != nil {
 				return nil, err
 			}
 			return chatExplicitNulls(out, resp), nil
 		},
 		chat: func(body map[string]any, _ string) []any {
-			_, _, messages, _ := call(body, answeredRequest)
+			_, messages, _ := call(body, answeredRequest)
 			return messages
 		},
 		stream: func(req map[string]any, model, upstream string) translate.Stream {

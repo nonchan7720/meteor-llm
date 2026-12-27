@@ -32,6 +32,9 @@ type Call struct {
 	// the response carries as its content. LiteLLM never does so for the openai provider: it is
 	// always false, and kept for the bridges' symmetry with Azure's.
 	JSONMode bool
+	// Reasoning are the parameters that say how to reason, as the levels the deployment declares leave
+	// them: LiteLLM logs these. It is nil for a deployment that declares none.
+	Reasoning map[string]any
 }
 
 // Request is the call litellm.completion(model="openai/"+model, messages, **params) makes to
@@ -55,6 +58,7 @@ func Request(model string, messages []any, params map[string]any, opts Options) 
 	if err != nil {
 		return Call{}, err
 	}
+	reasoning := opts.Levels.Settled(chat)
 	if sendsEffort && !slices.Contains(supported, "reasoning_effort") {
 		// reasoning_effort_needs_allowing
 		chatparams.Allow(chat, "reasoning_effort")
@@ -84,6 +88,9 @@ func Request(model string, messages []any, params map[string]any, opts Options) 
 	optional := m.optional
 	chatparams.AddAllowed(optional, chat, m.names)
 	settleReasoningEffort(f, optional, opts.DropParams)
+	if optional["stream"] != true {
+		delete(optional, "stream_options") // OpenAIChatCompletion.completion takes them out
+	}
 	delete(optional, "max_retries")
 	delete(optional, "extra_headers")
 	extra := chatparams.ProviderSpecific(chat)
@@ -95,7 +102,7 @@ func Request(model string, messages []any, params map[string]any, opts Options) 
 		return Call{}, err
 	}
 	maps.Copy(body, extra)
-	return Call{Body: body}, nil
+	return Call{Body: body, Reasoning: reasoning}, nil
 }
 
 // settleReasoningEffort is the Chat Completions form of a reasoning_effort sent as the Responses
