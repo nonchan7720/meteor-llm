@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -52,7 +51,8 @@ func NewRedis(o RedisOptions) (*Redis, error) {
 	if o.URL != "" {
 		var err error
 		if ro, err = redis.ParseURL(o.URL); err != nil {
-			return nil, fmt.Errorf("redis url: %w", err)
+			// the error may show the URL, and so its password
+			return nil, errors.New("the Redis URL cannot be read: it is redis://user:password@host:port/db (or rediss://), a % in the password written as %25")
 		}
 	} else {
 		ro = &redis.Options{Addr: o.Addr, Username: o.Username, Password: o.Password, DB: o.DB}

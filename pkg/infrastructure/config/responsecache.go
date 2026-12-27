@@ -8,6 +8,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
@@ -60,7 +61,7 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 		supported, known := cacheTypes[s]
 		switch {
 		case !ok || !known:
-			return nil, fmt.Errorf("litellm_settings.cache_params.type %v: not a cache type", v)
+			return nil, errors.New("litellm_settings.cache_params.type is not a cache type")
 		case !supported:
 			return nil, fmt.Errorf("litellm_settings.cache_params.type %s is not supported (local and redis are)", s)
 		}
@@ -82,7 +83,7 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 			case responsecache.ModeDefaultOn, responsecache.ModeDefaultOff:
 				s.Mode = m
 			default:
-				fail(fmt.Errorf("%s %v: not default_on or default_off", name, v))
+				fail(fmt.Errorf("%s is not default_on or default_off", name))
 			}
 		case "ttl":
 			d, err := cacheSeconds(name, v)
@@ -115,7 +116,7 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 			fail(fmt.Errorf("%s: a Redis cluster is not supported", name))
 		default:
 			if !slices.Contains(cacheRedisKeys, k) {
-				rc.Warnings = append(rc.Warnings, name+" is not supported: left out")
+				rc.Warnings = append(rc.Warnings, "litellm_settings.cache_params"+strings.Replace(shown(k), " ", ".", 1)+" is not supported: left out")
 			}
 		}
 	}
@@ -244,7 +245,7 @@ func cacheRedis(params map[string]any, env func(string) (string, bool)) (*rediss
 func cacheSeconds(name string, v any) (time.Duration, error) {
 	f, ok := redisNumber(v)
 	if !ok || f <= 0 {
-		return 0, fmt.Errorf("%s %v is not a positive number of seconds", name, v)
+		return 0, fmt.Errorf("%s is not a positive number of seconds", name)
 	}
 	return time.Duration(f * float64(time.Second)), nil
 }
@@ -253,13 +254,13 @@ func cacheSeconds(name string, v any) (time.Duration, error) {
 func cacheList(name string, v any) ([]string, error) {
 	items, ok := v.([]any)
 	if !ok {
-		return nil, fmt.Errorf("%s %v is not a list", name, v)
+		return nil, fmt.Errorf("%s is not a list", name)
 	}
 	out := make([]string, 0, len(items))
 	for _, item := range items {
 		s, ok := item.(string)
 		if !ok {
-			return nil, fmt.Errorf("%s: %v is not a call type", name, item)
+			return nil, fmt.Errorf("%s: a value is not a call type", name)
 		}
 		out = append(out, s)
 	}
@@ -271,7 +272,7 @@ func cacheList(name string, v any) ([]string, error) {
 func (c *Config) CacheHitCostRatio() (float64, error) {
 	r := float64(c.GeneralSettings.CacheHitCostRatio)
 	if r < 0 || math.IsNaN(r) || math.IsInf(r, 0) {
-		return 0, fmt.Errorf("general_settings.cache_hit_cost_ratio %v: not a number of 0 or more", r)
+		return 0, errors.New("general_settings.cache_hit_cost_ratio is not a number of 0 or more")
 	}
 	return r, nil
 }

@@ -205,7 +205,7 @@ func cacheKwargs(r *Redis, kw map[string]any) error {
 		case "startup_nodes", "sentinel_nodes", "service_name", "sentinel_password":
 			err = fmt.Errorf("%s: a Redis cluster or Sentinel is not supported", name)
 		default:
-			r.Warnings = append(r.Warnings, name+" is not supported: left out")
+			r.Warnings = append(r.Warnings, "router_settings.cache_kwargs"+strings.Replace(shown(k), " ", ".", 1)+" is not supported: left out")
 		}
 		errs = append(errs, err)
 	}
@@ -215,7 +215,7 @@ func cacheKwargs(r *Redis, kw map[string]any) error {
 func redisText(name string, v any) (string, error) {
 	s, ok := v.(string)
 	if !ok {
-		return "", fmt.Errorf("%s %v is not a string", name, v)
+		return "", fmt.Errorf("%s is not a string", name)
 	}
 	return s, nil
 }
@@ -237,7 +237,7 @@ func redisNumber(v any) (float64, bool) {
 func redisInt(name string, v any) (int, error) {
 	f, ok := redisNumber(v)
 	if !ok || f != float64(int(f)) {
-		return 0, fmt.Errorf("%s %v is not a whole number", name, v)
+		return 0, fmt.Errorf("%s is not a whole number", name)
 	}
 	return int(f), nil
 }

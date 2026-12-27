@@ -1,6 +1,7 @@
 package router
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -128,11 +129,11 @@ func (s Settings) validate() error {
 	a := s.StrategyArgs
 	switch {
 	case a.TTL < 0:
-		return fmt.Errorf("routing_strategy_args.ttl %v is negative", a.TTL)
+		return errors.New("routing_strategy_args.ttl is negative")
 	case a.MaxLatencyListSize < 0:
-		return fmt.Errorf("routing_strategy_args.max_latency_list_size %d is negative", a.MaxLatencyListSize)
+		return errors.New("routing_strategy_args.max_latency_list_size is negative")
 	case a.TTFTPercentile < 0 || a.TTFTPercentile > 1:
-		return fmt.Errorf("routing_strategy_args.ttft_percentile %v is not in (0, 1]", a.TTFTPercentile)
+		return errors.New("routing_strategy_args.ttft_percentile is not in (0, 1]")
 	}
 	switch {
 	case s.Strategy == "" || slices.Contains(implemented, s.Strategy):
@@ -140,7 +141,7 @@ func (s Settings) validate() error {
 	case slices.Contains(litellmStrategies, s.Strategy):
 		return fmt.Errorf("router_settings.routing_strategy %q is not supported; use one of %v", s.Strategy, implemented)
 	default:
-		return fmt.Errorf("router_settings.routing_strategy %q is not a routing strategy; use one of %v", s.Strategy, implemented)
+		return fmt.Errorf("router_settings.routing_strategy is not a routing strategy; use one of %v", implemented)
 	}
 }
 
