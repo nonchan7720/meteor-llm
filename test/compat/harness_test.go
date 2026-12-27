@@ -69,17 +69,12 @@ func costMap() (string, error) {
 	if b, err := os.ReadFile(path); err == nil && sha256Hex(b) == sum {
 		return path, nil
 	}
-	resp, err := http.Get("https://raw.githubusercontent.com/BerriAI/litellm/" + ref + "/model_prices_and_context_window.json")
+	b, err := download("https://raw.githubusercontent.com/BerriAI/litellm/"+ref+"/model_prices_and_context_window.json", time.Second)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("the cost map of LiteLLM %s: %w", ref, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode != http.StatusOK || sha256Hex(b) != sum {
-		return "", fmt.Errorf("the cost map of LiteLLM %s: status %d, not the one pinned (%s)", ref, resp.StatusCode, sum)
+	if sha256Hex(b) != sum {
+		return "", fmt.Errorf("the cost map of LiteLLM %s is not the one pinned (%s)", ref, sum)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
@@ -88,6 +83,32 @@ func costMap() (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// download gets url. What its server may do better the next time (no answer, a 429 or a 5xx) is tried again: five
+// times in all, after wait at first and twice as long each time.
+func download(url string, wait time.Duration) ([]byte, error) {
+	client := http.Client{Timeout: 30 * time.Second}
+	get := func() (b []byte, again bool, err error) {
+		resp, err := client.Get(url)
+		if err != nil {
+			return nil, true, err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusOK {
+			return nil, resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500, fmt.Errorf("status %d", resp.StatusCode)
+		}
+		b, err = io.ReadAll(resp.Body)
+		return b, true, err
+	}
+	for left := 4; ; left-- {
+		b, again, err := get()
+		if err == nil || !again || left == 0 {
+			return b, err
+		}
+		time.Sleep(wait)
+		wait *= 2
+	}
 }
 
 func sha256Hex(b []byte) string {
