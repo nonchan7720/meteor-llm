@@ -55,6 +55,11 @@ func TestVectorStores(t *testing.T) {
 		`{"tool_choice":{"type":"allowed_tools","tools":[{"vector_store_ids":["vs_bad"]}]}}`:    all("vs_bad"),
 		`{"file_search":{"vector_store_ids":["vs_bad"]}}`:                                       all("vs_bad"),
 		`{"vector_store_ids":[],"tools":[{"vector_store_ids":null},7,{"vector_store_ids":[]}]}`: {},
+		// a type hides nothing but the field of its own
+		`{"type":"tool_use","input":[{"type":"additional","tools":[{"vector_store_ids":["vs_bad"]}]}]}`:                              all("vs_bad"),
+		`{"type":"code_execution_output","tools":[{"type":"x_tool_use","input":{"vector_store_ids":["vs_bad"]}}]}`:                   all("vs_bad"),
+		`{"tools":[{"type":"code_execution_output","variables":{"vector_store_ids":["vs_bad"]},"function":{"type":"file_search"}}]}`: all("vs_bad"),
+		`{"prompt":{"id":"p","variables":{"vector_store_ids":"x","vector_store_id":"x"}}}`:                                           {},
 		`{"tools":"vs_bad"}`: {},
 		`{"metadata":{"vector_store_ids":["vs_bad"]},"tools":[{"type":"function","parameters":{"properties":{"vector_store_ids":{"type":"array"}}}}]}`: {},
 		`{"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"f","input":{"vector_store_ids":["vs_bad"]}}]}]}`:                       {},

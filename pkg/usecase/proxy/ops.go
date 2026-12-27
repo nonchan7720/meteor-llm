@@ -200,7 +200,7 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 		w.Header().Del("x-litellm-call-id")
 		return err
 	}
-	if err := c.authorizeGrants(); err != nil {
+	if err := c.authorizeGrants(w); err != nil {
 		return err
 	}
 	if err != nil {

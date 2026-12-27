@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
@@ -94,10 +95,12 @@ func WriteOpenAI(w http.ResponseWriter, err error) {
 // AnthropicBody is err as an Anthropic error body, and its status.
 func AnthropicBody(err error) (int, map[string]any) {
 	status, message, _ := Parts(err)
-	return status, map[string]any{
-		"type":  "error",
-		"error": map[string]any{"type": anthropicType(status), "message": message},
+	e := map[string]any{"type": anthropicType(status), "message": message}
+	if pe, ok := errors.AsType[*hook.ProxyError](err); ok && strings.HasSuffix(pe.Type, "_access_denied") {
+		// the type LiteLLM's error has, where neither API has it (_with_litellm_error_type): what the key was not granted
+		e["litellm_error_type"] = pe.Type
 	}
+	return status, map[string]any{"type": "error", "error": e}
 }
 
 // WriteAnthropic writes err as an Anthropic error response.
