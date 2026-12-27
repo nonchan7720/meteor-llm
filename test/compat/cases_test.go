@@ -782,6 +782,7 @@ func TestBedrockClaude(t *testing.T) {
 				Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"hi"}]}`},
 		},
 	})
+	pr.runCases(t, claudeProfileCases())
 }
 
 // TestBedrockConverse: the Responses API on Bedrock deployments goes to Converse, for Claude and for
@@ -1070,6 +1071,7 @@ func TestBedrockConverse(t *testing.T) {
 			replies: []reply{jsonReply(converseText)},
 		},
 	})
+	pr.runCases(t, converseProfileCases())
 }
 
 // TestDropParams: a call whose parameters the deployment has no equivalent for is refused, unless

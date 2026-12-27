@@ -308,7 +308,7 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 		})
 	}
 	body, err := c.upstreamBody(params)
-	if err != nil && c.sys != nil {
+	if _, failed := errors.AsType[*hook.ServiceError](err); err != nil && (failed || c.sys != nil) {
 		return nil, err // LiteLLM's failure of the deployment, though the call never reached it
 	}
 	if err != nil {
@@ -586,6 +586,12 @@ func (c *call) useWith(d llm.Deployment, params map[string]any) error {
 	if d.Provider == llm.ProviderTypeSafe {
 		return badRequest(fmt.Sprintf("model=%s is a typesafe deployment of %s: it serves the System One API (/v1/systemone) alone, not %s",
 			model, d.UpstreamModel, c.in.Route))
+	}
+	if d.UnknownInvokeProvider(c.in.CallType) {
+		c.bridge = unknownInvoke(c.in.CallType)
+		c.deployment = d
+		c.answeredModel, c.billStamped, c.upstreamCost = "", false, nil
+		return nil
 	}
 	if !d.Serves(c.in.CallType) {
 		return badRequest(fmt.Sprintf("model=%s is a %s deployment of %s: %s on it is not served by this proxy, "+

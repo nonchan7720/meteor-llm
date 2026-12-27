@@ -33,8 +33,6 @@
 //     believes do not take it.
 //   - a schema inlined into the last user turn is JSON with sorted keys, where LiteLLM keeps the client's
 //     key order; a schema with both anyOf and oneOf gets the anyOf branches first.
-//   - an application inference profile ARN is served with the capabilities of its last path segment;
-//     LiteLLM answers 404 for it, as it cannot tell the provider.
 //   - a chunk with NaN or Infinity (Python's json reads them, JSON has not) ends the stream with an error;
 //     LiteLLM relays it.
 //   - the messages of the errors are meteor-llm's own; their status and class (which the logs report) are

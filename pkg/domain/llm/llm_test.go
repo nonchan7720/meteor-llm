@@ -2,6 +2,7 @@ package llm_test
 
 import (
 	"encoding/base64"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,6 +127,32 @@ func TestDeploymentAPI(t *testing.T) {
 		if got, want := d.Serves(count), tt.provider != llm.ProviderBedrock; got != want {
 			t.Errorf("%s/%s: Serves(count_tokens) = %v, want %v", tt.provider, tt.model, got, want)
 		}
+	}
+}
+
+// LiteLLM answers 404 for a model it sends to InvokeModel and whose provider it cannot tell.
+func TestUnknownInvokeProvider(t *testing.T) {
+	t.Parallel()
+	const profile = "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/"
+	msgs, resp, chat, count := hook.CallTypeAnthropicMessages, hook.CallTypeResponses, hook.CallTypeCompletion, hook.CallTypeAnthropicCountTokens
+	for model, want := range map[string][]hook.CallType{
+		profile + "abc123":                      nil, // Converse
+		"invoke/" + profile + "abc123":          {msgs, resp, chat},
+		"invoke/" + profile + "myclaude":        {resp, chat}, // the Messages API in Claude's format
+		"invoke/foo":                            {msgs, resp, chat},
+		"us-west-2/x/foo":                       {msgs, resp, chat},
+		"invoke/meta.llama3-1-8b-instruct-v1:0": nil,
+		"mantle/foo":                            nil,
+	} {
+		d := llm.Deployment{Provider: llm.ProviderBedrock, UpstreamModel: model}
+		for _, ct := range []hook.CallType{msgs, resp, chat, count} {
+			if got := d.UnknownInvokeProvider(ct); got != slices.Contains(want, ct) {
+				t.Errorf("%s: UnknownInvokeProvider(%s) = %v", model, ct, got)
+			}
+		}
+	}
+	if (llm.Deployment{Provider: llm.ProviderOpenAI, UpstreamModel: "invoke/foo"}).UnknownInvokeProvider(chat) {
+		t.Error("an OpenAI deployment")
 	}
 }
 

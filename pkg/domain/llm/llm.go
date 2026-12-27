@@ -325,6 +325,30 @@ func (d Deployment) API(ct hook.CallType) Provider {
 	return ""
 }
 
+// UnknownInvokeProvider reports whether LiteLLM sends a call of the type to InvokeModel's chat format
+// and cannot tell from the model (an application inference profile's ARN on the invoke/ route, say)
+// which provider's format that is: it answers 404 without sending the call.
+func (d Deployment) UnknownInvokeProvider(ct hook.CallType) bool {
+	model := d.UpstreamModel
+	if d.Provider != ProviderBedrock || d.API(ct) != "" {
+		return false
+	}
+	switch ct {
+	case hook.CallTypeAnthropicMessages:
+		if bedrockMessagesOtherAPI(model) {
+			return false
+		}
+	case hook.CallTypeResponses:
+		if bedrockOpenAIResponses(model) {
+			return false
+		}
+	case hook.CallTypeCompletion:
+	default:
+		return false
+	}
+	return bedrockRouteOf(model) == string(BedrockInvoke) && bedrockInvokeProvider(model) == ""
+}
+
 // TakesStreamOptions reports whether the deployment's model takes stream_options, as LiteLLM's
 // get_supported_openai_params lists it: OpenAI's, Azure's and Bedrock Converse's do, Anthropic's
 // and Bedrock InvokeModel's (Claude) do not.

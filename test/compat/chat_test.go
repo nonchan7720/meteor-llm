@@ -214,4 +214,5 @@ func TestChatCompletions(t *testing.T) {
 			logs: 1,
 		},
 	})
+	pr.runCases(t, chatProfileCases())
 }
