@@ -407,22 +407,22 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       extra_headers:
         x-team: compat
   # deployments of a provider that answers with errors, which no failure takes out
-  - model_name: errors-openai
+  - model_name: router-errors-openai
     litellm_params:
       model: openai/gpt-4o-mini
       api_base: {{.Upstream}}/v1
       api_key: sk-upstream-openai
     model_info:
-      id: errors-openai-1
+      id: router-errors-openai-1
       cooldown_time: 0
-  - model_name: errors-azure
+  - model_name: router-errors-azure
     litellm_params:
       model: azure/gpt-azure-dep
       api_base: {{.Upstream}}
       api_key: sk-upstream-azure
       api_version: 2025-04-01-preview
     model_info:
-      id: errors-azure # a group's name too
+      id: router-errors-azure # a group's name too
       cooldown_time: 0
   - model_name: gpt-mini-chat
     litellm_params:
