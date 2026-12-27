@@ -130,6 +130,8 @@ func chatUsageOf(usage map[string]any) *chatUsage {
 			write = details["cache_creation_tokens"]
 		}
 		u.cacheCreation = usageCount(write)
+	} else {
+		u.undetailed = true
 	}
 	if details, ok := jsonvalue.Object(usage["completion_tokens_details"]); ok {
 		if n, ok := jsonvalue.Integer(details["reasoning_tokens"]); ok {

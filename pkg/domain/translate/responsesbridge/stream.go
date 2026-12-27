@@ -236,7 +236,10 @@ func (s *responsesStream) Close(emit translate.Emit) error {
 			s.fail(emit, "server_error", streamEndedEarly)
 			return nil
 		}
+		// a stream without a chunk is a chat answer that is empty, of no tokens
 		s.receivedFinish = "stop"
+		none := int64(0)
+		s.parser.usage = &chatUsage{undetailed: true, reasoningTokens: &none, textTokens: &none}
 	}
 	s.feed(&chatChunk{}, emit)
 	s.complete(emit)

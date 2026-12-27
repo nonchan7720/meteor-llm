@@ -15,6 +15,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/chatparams"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/responsesbridge"
 )
 
@@ -194,6 +195,19 @@ func (f *failures) record(err error) (int, string) {
 	}
 	msg, _ := he.MessageAndFields()
 	return he.StatusCode, msg
+}
+
+// anthropicError is the error event of status and message a Messages stream ends with, with the code of
+// the provider's error, if it named one, as LiteLLM's proxy sends it (anthropic_error_sse_frame).
+func (f *failures) anthropicError(status int, message string) []byte {
+	event := messagesbridge.AnthropicError(status, message)
+	if se, ok := errors.AsType[*hook.ServiceError](f.failure); ok && (reportedError{code: se.Code}).named() {
+		if detail, ok := event["error"].(map[string]any); ok {
+			detail["provider_specific_fields"] = map[string]any{"code": se.Code}
+		}
+	}
+	data, _ := json.Marshal(event)
+	return data
 }
 
 // Failure is the error the stream failed with, nil if it did not.

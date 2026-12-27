@@ -38,8 +38,7 @@ var (
 
 // TestChatStreamEnd: a stream LiteLLM reads as a chat stream, whichever API the client called, fails
 // when it ends before its finish reason, completes empty without a chunk, and is whole once it
-// finished, unless the openai SDK reads it, for which a broken connection always fails it. Usage the
-// provider did not send is counted.
+// finished. Usage the provider did not send is counted.
 func TestChatStreamEnd(t *testing.T) {
 	t.Parallel()
 	dep := func(group string, p llm.Provider, model string) llm.Deployment {
@@ -72,11 +71,17 @@ func TestChatStreamEnd(t *testing.T) {
 		{"nova closed early", "nova", converseEvents, func(e chatEvents) string { return e.start + e.text }, nil, "RemoteProtocolError", 1},
 		{"nova without usage", "nova", converseEvents, func(e chatEvents) string { return e.start + e.text + e.finish }, nil, "", 1},
 		{"azure closed early", "azure", azureEvents, func(e chatEvents) string { return e.text + e.end }, nil, "RemoteProtocolError", 1},
-		{"azure dropped after the finish", "azure", azureEvents, func(e chatEvents) string { return e.text + e.finish }, dropped, "APIConnectionError", 1},
-		{"azure stalled", "azure", azureEvents, func(e chatEvents) string { return e.text }, stalled, "APITimeoutError", 1},
+		{"azure dropped after the finish", "azure", azureEvents, func(e chatEvents) string { return e.text + e.finish }, dropped, "", 1},
+		{"azure stalled", "azure", azureEvents, func(e chatEvents) string { return e.text }, stalled, "ReadTimeout", 1},
 		{"azure dropped once done", "azure", azureEvents, func(e chatEvents) string { return e.text + e.finish + e.usage + e.end }, dropped, "", 1},
 		{"azure without usage", "azure", azureEvents, func(e chatEvents) string { return e.text + e.finish + e.end }, nil, "", 1},
 		{"azure unreadable", "azure", azureEvents, func(e chatEvents) string { return e.text + "data: {no\n\n" }, nil, "JSONDecodeError", 1},
+		{"azure error with a code", "azure", azureEvents, func(e chatEvents) string {
+			return e.text + "data: {\"error\":{\"message\":\"busy\",\"code\":\"server_error\"}}\n\n"
+		}, nil, "APIError", 1},
+		{"azure error with a status", "azure", azureEvents, func(e chatEvents) string {
+			return e.text + "data: {\"error\":{\"message\":\"busy\",\"code\":\"429\"}}\n\n"
+		}, nil, "APIError", 1},
 		{"azure error", "azure", azureEvents, func(e chatEvents) string { return e.text + "data: {\"error\":{\"message\":\"busy\"}}\n\n" }, nil, "APIError", 1},
 	} {
 		for ct, body := range map[hook.CallType]string{
@@ -122,9 +127,22 @@ func TestChatStreamEnd(t *testing.T) {
 				}
 			}
 			if strings.HasSuffix(tt.name, "without usage") {
-				if p := e.rec.successes[0].Payload; p.PromptTokens == 0 || p.CompletionTokens != len("hello") {
-					t.Errorf("%s %s: logged %d/%d tokens", tt.name, ct, p.PromptTokens, p.CompletionTokens)
+				p := e.rec.successes[0].Payload
+				if p.PromptTokens == 0 || p.CompletionTokens != len("hello") || p.Metadata.UsageObject["prompt_tokens_details"] != nil {
+					t.Errorf("%s %s: logged %d/%d tokens, %v", tt.name, ct, p.PromptTokens, p.CompletionTokens, p.Metadata.UsageObject)
 				}
+				if strings.Contains(out, "input_tokens_details") {
+					t.Errorf("%s %s: details of an estimated prompt:\n%s", tt.name, ct, out)
+				}
+			}
+			if tt.class == "-" && !unlogged && len(e.rec.successes[0].Payload.Metadata.UsageObject) != 0 {
+				t.Errorf("%s %s: logged the usage %v", tt.name, ct, e.rec.successes[0].Payload.Metadata.UsageObject)
+			}
+			if unlogged && !strings.Contains(out, `"output_tokens_details":{"reasoning_tokens":0,"text_tokens":0}`) {
+				t.Errorf("%s %s: answered\n%s", tt.name, ct, out)
+			}
+			if named := strings.Contains(out, `"provider_specific_fields":{"code":"server_error"}`); named != strings.HasSuffix(tt.name, "code") {
+				t.Errorf("%s %s: the provider's code relayed: %t\n%s", tt.name, ct, named, out)
 			}
 		}
 	}

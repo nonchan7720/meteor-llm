@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// streamDrop is the event a stream breaks off at: the connection is closed without its end.
 const streamDrop = "compat:drop"
 
 // reportedFailure is a provider's Responses event that reports a failure.

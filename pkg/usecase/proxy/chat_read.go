@@ -176,29 +176,47 @@ func (r *chatReading) counted() *callback.CountedUsage {
 // translation to read before it closes: a finish for a stream without a chunk, the usage where the
 // provider did not state both counts; nil for none.
 func (r *chatReading) closing() map[string]any {
-	if !r.answered {
-		return map[string]any{"choices": []any{map[string]any{
-			"index": json.Number("0"), "delta": map[string]any{}, "finish_reason": "stop",
-		}}}
-	}
-	if r.prompt != nil && r.completion != nil {
+	u, reasoning := &callback.CountedUsage{}, 0
+	choices := []any{}
+	switch {
+	case !r.answered:
+		choices = []any{map[string]any{"index": json.Number("0"), "delta": map[string]any{}, "finish_reason": "stop"}}
+	case !r.estimated():
 		return nil
+	default:
+		if u = r.counted(); u == nil {
+			return nil
+		}
+		if r.completion == nil {
+			_, reasoning = r.estimatedCompletion()
+		}
 	}
-	u := r.counted()
-	if u == nil {
-		return nil
-	}
-	reasoning := 0
-	if r.completion == nil {
-		_, reasoning = r.estimatedCompletion()
-	}
-	return map[string]any{"choices": []any{}, "usage": map[string]any{
+	return map[string]any{"choices": choices, "usage": map[string]any{
 		"prompt_tokens": number(u.Prompt), "completion_tokens": number(u.Completion),
 		"total_tokens": number(u.Prompt + u.Completion),
 		"completion_tokens_details": map[string]any{
 			"reasoning_tokens": number(reasoning), "text_tokens": number(u.Completion - reasoning),
 		},
 	}}
+}
+
+// estimated is whether LiteLLM counts the usage of the stream, or a part of it, itself.
+func (r *chatReading) estimated() bool { return r.prompt == nil || r.completion == nil }
+
+// logged is the usage a stream that ended whole is logged with if not its answer's: none of one without
+// a chunk, and LiteLLM's estimate without the details of the prompt; nil for the answer's.
+func (r *chatReading) logged() *callback.CountedUsage {
+	if !r.answered {
+		return &callback.CountedUsage{Details: callback.NoUsage}
+	}
+	if !r.estimated() {
+		return nil
+	}
+	u := r.counted()
+	if u != nil {
+		u.Details = callback.EstimatedDetails
+	}
+	return u
 }
 
 func number(n int) json.Number { return json.Number(strconv.Itoa(n)) }
@@ -236,8 +254,7 @@ var errUnfinished = errors.New("Stream ended before a finish_reason was received
 
 // endOfChat is how a stream LiteLLM reads through its CustomStreamWrapper ended when reading it gave
 // err: a clean end fails it once a chunk came but no finish (_should_fail_on_clean_eof); a connection
-// that breaks once it finished ends it, unless the openai SDK reads it, whose exception is none of
-// httpx's.
+// that breaks once it finished ends it.
 func (h *hop) endOfChat(w chatWrapped, err error, eof bool) error {
 	if h.failure != nil {
 		// an event already failed it, after which LiteLLM reads no more
@@ -249,7 +266,7 @@ func (h *hop) endOfChat(w chatWrapped, err error, eof bool) error {
 		}
 		return nil
 	}
-	if re, ok := errors.AsType[*llm.ReadError](err); ok && re.Kind != llm.ReadTimeout && w.Finished() && !h.readByOpenAI() {
+	if re, ok := errors.AsType[*llm.ReadError](err); ok && re.Kind != llm.ReadTimeout && w.Finished() {
 		return nil
 	}
 	return err

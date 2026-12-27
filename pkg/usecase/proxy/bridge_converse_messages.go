@@ -1,12 +1,9 @@
 package proxy
 
 import (
-	"encoding/json"
-
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messageschat"
 )
 
@@ -104,8 +101,7 @@ func (s *converseMessagesStream) Fail(emit translate.Emit, status int, message s
 		return nil
 	}
 	s.failed = true
-	data, _ := json.Marshal(messagesbridge.AnthropicError(status, message))
-	emit("error", data)
+	emit("error", s.anthropicError(status, message))
 	return nil
 }
 

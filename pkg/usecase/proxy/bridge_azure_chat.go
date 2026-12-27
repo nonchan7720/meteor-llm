@@ -8,7 +8,6 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/azurechat"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messagesbridge"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/messageschat"
 )
 
@@ -131,8 +130,7 @@ func (s *azureChatMessagesStream) Fail(emit translate.Emit, status int, message 
 		return nil
 	}
 	s.failed = true
-	data, _ := json.Marshal(messagesbridge.AnthropicError(status, message))
-	emit("error", data)
+	emit("error", s.anthropicError(status, message))
 	return nil
 }
 

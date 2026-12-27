@@ -127,19 +127,16 @@ func (h *hop) endOf(err error, eof bool) error {
 }
 
 // brokenStream is the failure re of reading a provider's stream as LiteLLM logs it: httpx's ReadError,
-// ReadTimeout or RemoteProtocolError, or the openai SDK's APIConnectionError or APITimeoutError where that reads the
-// stream, an exception of no provider; an APIConnectionError of its own for a Responses stream that
-// ended early.
+// ReadTimeout or RemoteProtocolError, an exception of no provider, whichever client reads the stream (the
+// openai SDK passes httpx's on); an APIConnectionError of its own for a Responses stream that ended early.
 func (h *hop) brokenStream(re *llm.ReadError) *hook.ServiceError {
 	class := "ReadError"
 	switch {
-	case re.Kind == llm.ReadTimeout && h.readByOpenAI():
-		class = "APITimeoutError"
 	case re.Kind == llm.ReadTimeout:
 		class = "ReadTimeout"
 	case re.Kind == llm.ReadUnfinished:
 		class = "RemoteProtocolError"
-	case re.Kind == llm.ReadEnded, h.readByOpenAI():
+	case re.Kind == llm.ReadEnded:
 		class = "APIConnectionError"
 	}
 	return &hook.ServiceError{

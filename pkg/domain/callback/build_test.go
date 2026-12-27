@@ -586,7 +586,6 @@ func TestNewPayloadUnmappedFailure(t *testing.T) {
 		{"RemoteProtocolError", "", "500_PROVIDER_CONNECTION_ERROR"},
 		{"APIConnectionError", "", "500_PROVIDER_CONNECTION_ERROR"},
 		{"ReadTimeout", "", "408_UPSTREAM_TIMEOUT"},
-		{"APITimeoutError", "", "408_UPSTREAM_TIMEOUT"},
 		{"JSONDecodeError", "", "UNCLASSIFIED"},
 		{"APIError", "server_error", "UNCLASSIFIED"},
 	} {

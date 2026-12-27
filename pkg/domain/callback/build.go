@@ -44,15 +44,15 @@ type PayloadInput struct {
 	// Unreadable says the request's body is no JSON object: LiteLLM logs the call with its default
 	// message and none of the requester's details, which it had not read yet.
 	Unreadable bool
-	// Counted is the usage of a stream cut short, which has no response to read it from: what the
-	// proxy counted of it. It is logged in place of the response's.
+	// Counted is the usage of a stream cut short, which has no response to read it from, or without a
+	// usage of its own: what the proxy counted of it. It is logged in place of the response's.
 	Counted *CountedUsage
 	// ReportedTotal, if not 0, is the total of tokens the provider reported for a response translated
 	// into the client's API, which carries none: LiteLLM logs the usage of the call it made.
 	ReportedTotal int
 }
 
-// CountedUsage is the usage the proxy counted of a stream cut short.
+// CountedUsage is the usage the proxy counted of a stream, one cut short or without a usage of its own.
 type CountedUsage struct {
 	// Prompt is the prompt's tokens, of which CacheRead were read from the cache and CacheWrite
 	// written to it; Completion the tokens the stream generated.
@@ -61,7 +61,7 @@ type CountedUsage struct {
 	Details UsageDetails
 }
 
-// UsageDetails is where the usage of a stream cut short comes from, as LiteLLM tells by the token
+// UsageDetails is where the usage counted of a stream comes from, as LiteLLM tells by the token
 // details it logs.
 type UsageDetails int
 
@@ -74,6 +74,11 @@ const (
 	// ChatDetails: LiteLLM's estimate of a chat stream (its chunks and the prompt of its messages),
 	// with a chat usage's details, which have no text count for the prompt.
 	ChatDetails
+	// EstimatedDetails: LiteLLM's estimate of a chat stream that ended whole, which has no details of
+	// the prompt.
+	EstimatedDetails
+	// NoUsage: a stream without a chunk, which is logged without a usage.
+	NoUsage
 )
 
 // usageObject is the usage_object of u.
@@ -95,6 +100,9 @@ func (u *CountedUsage) usageObject() map[string]any {
 			"audio_tokens": nil, "cached_tokens": u.CacheRead, "image_tokens": nil,
 			"initial_prompt_tokens": nil, "text_tokens": nil, "video_tokens": nil,
 		}
+	case EstimatedDetails:
+	case NoUsage:
+		return map[string]any{}
 	default:
 		return out
 	}
@@ -282,7 +290,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			NormalizedError: OptionalString(normalizedError(in.Err, status, class, message)),
 		}
 		if svc, ok := errors.AsType[*hook.ServiceError](in.Err); ok && svc.Unmapped {
-			// httpx's or the openai SDK's, reading a provider's stream: LiteLLM does not map it to a
+			// raised reading a provider's stream (httpx's, or the openai SDK's): LiteLLM does not map it to a
 			// provider's failure
 			p.ErrorInformation.ErrorCode, p.ErrorInformation.LLMProvider = svc.Code, new("")
 		}
@@ -529,7 +537,6 @@ var normalizedByClass = map[string]string{
 	"ContextWindowExceededError": "400_CONTEXT_WINDOW_EXCEEDED",
 	"Timeout":                    "408_UPSTREAM_TIMEOUT",
 	"ReadTimeout":                "408_UPSTREAM_TIMEOUT",
-	"APITimeoutError":            "408_UPSTREAM_TIMEOUT",
 }
 
 // classTable is LiteLLM's table of classes, for the others: what their message says comes first.
