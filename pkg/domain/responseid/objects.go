@@ -44,6 +44,7 @@ const (
 	// among them, and of their environment
 	inputItems
 	pastEnvironment
+	prompt
 	// variables are a prompt's, whose names are the client's
 	variables
 )
@@ -57,7 +58,14 @@ var ownData = map[string]bool{
 	"fallbacks": true, "context_window_fallbacks": true, "content_policy_fallbacks": true,
 }
 
-// see notes what v names, which stands at the place.
+// ownField is the field of a content block of the type that is a model's data, or a file an earlier call made.
+var ownField = map[string]string{
+	"tool_use": "input", "server_tool_use": "input", "mcp_tool_use": "input",
+	"code_execution_output": "file_id", "bash_code_execution_output": "file_id",
+}
+
+// see notes what v names, which stands at the place. A type is what the client says, wherever it stands, so it takes
+// no more out of what is seen than the one field a provider does not look up in an object of that type.
 func (n *Named) see(v any, at place) {
 	if list, ok := v.([]any); ok {
 		for _, e := range list {
@@ -70,17 +78,14 @@ func (n *Named) see(v any, at place) {
 	}
 	object, _ := v.(map[string]any)
 	kind, _ := object["type"].(string)
-	if strings.HasSuffix(kind, "code_execution_output") {
-		// a file an earlier call made
-		return
-	}
+	own, hasOwn := ownField[kind]
 	call := at == inputItems && isCall(kind)
 	for k, e := range object {
 		text, isText := e.(string)
 		switch {
 		case at == variables:
 			n.see(e, inside)
-		case ownData[k], k == "input" && strings.HasSuffix(kind, "tool_use"):
+		case ownData[k], hasOwn && k == own && at == inside:
 		case k == "container_id", k == "container" && isText:
 			n.container(text, call || at == pastEnvironment)
 		case k == "container":
@@ -100,12 +105,19 @@ func (n *Named) see(v any, at place) {
 				}
 			}
 		case k == "input" && (at == request || at == extraBody):
-			n.see(e, inputItems)
+			if _, list := e.([]any); list {
+				n.see(e, inputItems)
+			} else {
+				// WithoutContainers takes nothing out of it
+				n.see(e, inside)
+			}
 		case k == "extra_body" && at == request:
 			n.see(e, extraBody)
 		case k == environment && call:
 			n.see(e, pastEnvironment)
-		case k == "variables":
+		case k == "prompt" && (at == request || at == extraBody):
+			n.see(e, prompt)
+		case k == "variables" && at == prompt:
 			n.see(e, variables)
 		default:
 			n.see(e, inside)
@@ -163,6 +175,38 @@ func (s *Security) WithoutContainers(input any, ids map[string]bool) any {
 
 // Made is what an answer says its call made, or used.
 type Made struct{ Containers, Files []string }
+
+// MadeByRead is what of m the call that made the stored response made, which another call reads: a container its tools
+// name by the id was the caller's to name, not made, and only a background response, or one with a container the
+// provider picks, tells of one that was not recorded when it was made.
+func (m Made) MadeByRead(response map[string]any) Made {
+	tools := map[string]any{"tools": response["tools"]}
+	if response["background"] != true && !picksContainer(tools) {
+		return Made{Files: m.Files}
+	}
+	var named []string
+	for _, c := range Objects(tools).Containers {
+		named = append(named, c.ID)
+	}
+	m.Containers = slices.DeleteFunc(slices.Clone(m.Containers), func(id string) bool { return slices.Contains(named, id) })
+	return m
+}
+
+// picksContainer is whether tools, of a Responses answer, have a container the provider picks.
+func picksContainer(v any) bool {
+	switch v := v.(type) {
+	case []any:
+		return slices.ContainsFunc(v, picksContainer)
+	case map[string]any:
+		for k, e := range v {
+			object, _ := e.(map[string]any)
+			if k == "container" && object["type"] == "auto" || k == environment && object["type"] == "container_auto" || k == "tools" && picksContainer(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // MadeBy adds what a part of an answer names: an item of a Responses answer's output, a Messages answer or its
 // message_delta, or a block of its content.
