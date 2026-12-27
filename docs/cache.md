@@ -101,6 +101,7 @@ general_settings:
 `stream: true` の呼び出しも、LiteLLM と同じくキャッシュします（`pkg/domain/cachereplay`。期待値は LiteLLM 自身から作成）。キーには `stream` が入るので、ストリームとそうでない呼び出しは別のエントリです。
 
 - 保存するのは、最後まで正常に流れたストリームだけです。
+  - LiteLLM と同じく、中身のない応答（出力の項目がない、メッセージや content のブロックが空）は保存しません。ストリームでない応答も同じです。
   - Chat Completions と Responses API は、ストリームを組み立てた応答を保存します。
   - Responses API を Anthropic や Bedrock（Converse）のデプロイメントへ変換して送ったストリームは、LiteLLM と同じく、変換の途中の Chat Completions の応答を保存します。
   - Messages API は、プロバイダが送ったイベントをそのまま保存します。
