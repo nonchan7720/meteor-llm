@@ -359,3 +359,29 @@ func different(want, got any) string {
 	g, _ := json.Marshal(got)
 	return fmt.Sprintf("want %s\ngot  %s", w, g)
 }
+
+// A chat stream sent output once its first choice generated something, which a role, a refusal, a finish
+// reason, a later choice or any number of empty chunks is not.
+func TestProgressChat(t *testing.T) {
+	t.Parallel()
+	for chunk, want := range map[string]bool{
+		`{"choices":[{"delta":{"content":"a"}}]}`:                                   true,
+		`{"choices":[{"delta":{"reasoning_content":"a"}}]}`:                         true,
+		`{"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}`:                      true,
+		`{"choices":[{"delta":{"annotations":[{"type":"url_citation"}]}}]}`:         true,
+		`{"choices":[{"delta":{"role":"assistant","content":"","tool_calls":[]}}]}`: false,
+		`{"choices":[{"delta":{"refusal":"no"}}]}`:                                  false,
+		`{"choices":[{"delta":{},"finish_reason":"stop"}]}`:                         false,
+		`{"choices":[{"delta":{}},{"delta":{"content":"a"}}]}`:                      false,
+		`{"choices":[]}`: false,
+		`x`:              false,
+	} {
+		var p midstream.Progress
+		for range midstream.MaxHeld + 1 {
+			p.See(hook.CallTypeCompletion, []byte(chunk))
+		}
+		if got := p.Output(); got != want {
+			t.Errorf("%s: output %v, want %v", chunk, got, want)
+		}
+	}
+}
