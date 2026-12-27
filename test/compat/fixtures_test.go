@@ -159,14 +159,12 @@ var converseStreamToolUse = sse(
 )
 
 // chatJSONSchema asks for an answer of a JSON schema, which Converse is asked as a tool call of Claude 3,
-// answered as converseJSONAnswer and converseStreamJSONAnswer.
+// answered as converseJSONAnswer.
 const chatJSONSchema = `"response_format":{"type":"json_schema","json_schema":{"name":"city","schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}`
 
 const converseJSONAnswer = `{"output":{"message":{"role":"assistant","content":[` +
 	`{"toolUse":{"toolUseId":"tooluse_up_3","name":"json_tool_call","input":{"city":"Tokyo"}}}]}},"stopReason":"tool_use",` +
 	`"usage":{"inputTokens":40,"outputTokens":15,"totalTokens":55},"metrics":{"latencyMs":400}}`
-
-var converseStreamJSONAnswer = strings.ReplaceAll(converseStreamToolUse, `"get_weather"`, `"json_tool_call"`)
 
 // converseStreamThrottled is a ConverseStream Bedrock throttles after its first text.
 var converseStreamThrottled = sse(

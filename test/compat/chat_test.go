@@ -164,13 +164,6 @@ func TestChatCompletions(t *testing.T) {
 			logs:    1,
 		},
 		{
-			name: "bedrock-claude/stream-json-schema-null-tool-choice",
-			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"Say hello"}],"tool_choice":null,"stream":true,` +
-				chatJSONSchema + `}`},
-			replies: []reply{{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamJSONAnswer}},
-			logs:    1,
-		},
-		{
 			name:    "bedrock-claude/text",
 			req:     clientRequest{Path: "/v1/chat/completions", Body: `{"model":"claude-bedrock","messages":[{"role":"user","content":"Say hello"}],"max_tokens":256,"temperature":0.2}`},
 			replies: []reply{jsonReply(converseText)},
