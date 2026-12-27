@@ -482,6 +482,10 @@ func usageCases() []usageCase {
 		one("cut/chat-nothing-came", chat("router-count", stream), cut(openAIChatStream, 0, "compat:drop")),
 		one("cut/messages-dropped", messages("router-count-claude", stream), cut(anthropicStream, 4, "compat:drop")),
 		one("cut/messages-dropped-at-once", messages("router-count-claude", stream), cut(anthropicStream, 0, "compat:drop")),
+		// the connection opens, and drops before the first event
+		one("cut/responses-before-its-start", responses("router-count", stream), cut(openAIStream, 0, ": open\n\ncompat:drop")),
+		one("cut/messages-before-its-start", messages("router-count-claude", stream), cut(anthropicStream, 0, ": open\n\ncompat:drop")),
+		one("cut/chat-before-its-start", chat("router-count", stream), cut(openAIChatStream, 0, ": open\n\ncompat:drop")),
 		one("cut/messages-nova", messages("router-count-nova", stream), reply{Status: http.StatusOK, ContentType: converseStreamType, Body: converseStreamDropped}),
 		one("cut/messages-nova-ended-early", messages("router-count-nova", stream), nova(converseStream, 2)),
 		one("cut/messages-nova-no-usage", messages("router-count-nova", stream), nova(converseStream, 5)),
@@ -523,6 +527,9 @@ func usageCases() []usageCase {
 		// response is
 		twice("cache/responses", responses("router-count", cached), jsonReply(openAIText)),
 		twice("cache/chat-stream", chat("router-count", cached+stream), streamReply(openAIChatStream)),
+		// a fallback's hit, after its group's failure
+		twice("cache/responses-fallback", responses("router-count", `,"temperature":0.3`+cached+fallback), e500, jsonReply(openAIText), e500),
+		twice("cache/chat-stream-fallback", chat("router-count", `,"temperature":0.3`+cached+stream+fallback), e500, streamReply(openAIChatStream), e500),
 		one("operation/get", op(http.MethodGet, ""), jsonReply(openAIText)),
 		one("operation/items", op(http.MethodGet, "/input_items"), jsonReply(`{"object":"list","data":[],"first_id":null,"last_id":null,"has_more":false}`)),
 		one("operation/not-found", op(http.MethodGet, ""), errorReply(http.StatusNotFound, openAIError400, nil), errorReply(http.StatusNotFound, openAIError400, nil)),

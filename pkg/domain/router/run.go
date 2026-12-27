@@ -50,6 +50,10 @@ type Call struct {
 	// InputTokens estimates the request's input tokens, which latency- and usage-based routing
 	// hold against the deployments' tpm; nil for 0. It is called once at most.
 	InputTokens func() int
+	// Refused, if set, is told the failure of a pick that found the call no deployment, or one at its
+	// rpm limit, before the call goes on to a retry or a fallback: LiteLLM logs it as it logs an
+	// attempt's (_log_refused_pick), unlike a full deployment's.
+	Refused func(ctx context.Context, err error)
 }
 
 // Attempt sends the call to a deployment; params are the request parameters the fallback targets
@@ -67,9 +71,9 @@ type Result struct {
 	// Fallbacks is how many fallbacks the call went through.
 	Fallbacks int
 	// done ends the call on its deployment; freeSlot gives back the deployment's slot before, opened
-	// counts a stream.
-	done             func(Outcome)
-	freeSlot, opened func()
+	// counts a stream, sending counts the call in flight for the proxy's other instances.
+	done                      func(Outcome)
+	freeSlot, opened, sending func()
 	// where the call was served, for a response that fails under way to fall back from
 	router *Router
 	walk   *walk
@@ -85,6 +89,9 @@ type Outcome struct {
 	FirstByte time.Time
 	// OutputTokens and TotalTokens are the tokens the response reported; 0 when it reported none.
 	OutputTokens, TotalTokens int
+	// NoLatencyTokens is an answer latency-based routing counts none of the tokens of this minute, as
+	// LiteLLM counts none of a Responses one's.
+	NoLatencyTokens bool
 	// Counted are the tokens LiteLLM's router-wide usage counts for the response, which are not always
 	// those it reported.
 	Counted int
@@ -94,9 +101,19 @@ type Outcome struct {
 	// Unfinished is an answer whose stream closed before its end, though without an error: LiteLLM's
 	// router-wide usage counts a failure.
 	Unfinished bool
+	// Hit is set for an answer out of the response cache, which counts as LiteLLM counts one.
+	Hit *Hit
 	// Err is the failure that cut the response short once under way (a stream that failed): it
 	// counts as the deployment's failure, as a failed attempt does.
 	Err error
+}
+
+// Hit is how a call answered out of the response cache counts for the routing strategies.
+type Hit struct {
+	// Latency is whether latency-based routing learns from it.
+	Latency bool
+	// TokensOf is the deployment usage-based routing counts the answer's tokens on; nil for none.
+	TokensOf *llm.Deployment
 }
 
 // Done tells the router the deployment is done with the call, and how: its response was read to
@@ -128,6 +145,15 @@ func (r Result) Opened() {
 	}
 }
 
+// Sending tells the router the attempt sends the call to its deployment: least-busy counts it in
+// flight for the proxy's other instances from then on. It acts once, and only on the Result an
+// attempt is told of.
+func (r Result) Sending() {
+	if r.sending != nil {
+		r.sending()
+	}
+}
+
 // FallBack serves the call again after its response failed under way with cause (a stream cut
 // after it started): the deployment that served it counts the failure, and the call goes on along
 // the fallbacks of the level that served it, the targets already tried left out, as LiteLLM falls
@@ -146,12 +172,16 @@ func (r Result) FallBack(ctx context.Context, cause error, attempt Attempt) (Res
 
 // Attempting is what an attempt is told of itself (see AttemptingOf).
 type Attempting struct {
-	// Result is how the router answers if the attempt serves the call (Done does nothing; FreeSlot
-	// and Opened do).
+	// Result is how the router answers if the attempt serves the call (Done does nothing; FreeSlot,
+	// Opened and Sending do).
 	Result Result
 	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
 	// LiteLLM holds back a stream's events until its output only then.
 	Recoverable bool
+	// RetryOnly is whether only a retry within the level may take over, no fallback of any kind
+	// (LiteLLM's stream policy: can_retry, and neither can_fall_back nor a content policy or context
+	// window fallback): a Messages stream then sends its message_start at once.
+	RetryOnly bool
 }
 
 type attemptingKey struct{}
@@ -217,6 +247,14 @@ type level struct {
 	params map[string]any
 	depth  int
 	pinned string
+}
+
+// refuse notes a pick that failed with err as LiteLLM logs it (see Call.Refused).
+func (w *walk) refuse(ctx context.Context, err error) {
+	w.failureLogged = true
+	if w.call.Refused != nil {
+		w.call.Refused(ctx, err)
+	}
 }
 
 // lists are the fallback lists the call reads: the request's own where it gave them.
@@ -477,9 +515,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 			// reservation of a pick that never started does
 			w.refused[d.ID]++
 		} else {
-			// LiteLLM logs a pick that found no deployment as the call's failure (_log_refused_pick),
-			// and no full one
-			w.failureLogged = true
+			w.refuse(ctx, err)
 		}
 		return Result{}, d, err
 	}
@@ -493,16 +529,15 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 	if strategy == UsageBasedV2 {
 		// within the deployment's slot, as LiteLLM's pre-call check runs
 		if err := r.usage.admit(ctx, d, r.now(), r.settings.StrategyArgs); err != nil {
-			// a failure LiteLLM logs, unlike a full deployment's
-			w.failureLogged = true
+			w.refuse(ctx, err)
 			r.failed(ctx, d, FailureOf(err), err.Error(), w.call.CooldownTime)
 			return Result{}, d, err
 		}
 	}
 	start := r.now()
 	counts := &attemptUsage{r: r, d: d, w: w, after: w.failureLogged}
-	res.Deployment, res.freeSlot, res.opened = d, fl.freeSlot, func() { counts.open(ctx) }
-	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
+	res.Deployment, res.freeSlot, res.opened, res.sending = d, fl.freeSlot, func() { counts.open(ctx) }, fl.sending
+	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res), RetryOnly: r.retryOnly(w, lv, d, res)}
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)
@@ -559,8 +594,18 @@ func (r *Router) learn(ctx context.Context, group string, d llm.Deployment, stre
 		ttft = new(first.Sub(start).Seconds())
 	}
 	args := r.settings.StrategyArgs
-	r.latencies.served(ctx, group, d.ID, latency, ttft, o.TotalTokens, end, args)
-	r.usage.served(ctx, d, o.TotalTokens, end, args)
+	if o.Hit == nil || o.Hit.Latency {
+		tokens := o.TotalTokens
+		if o.NoLatencyTokens {
+			tokens = 0
+		}
+		r.latencies.served(ctx, group, d.ID, latency, ttft, tokens, end, args)
+	}
+	if o.Hit == nil {
+		r.usage.served(ctx, d, o.TotalTokens, end, args)
+	} else if o.Hit.TokensOf != nil {
+		r.usage.served(ctx, *o.Hit.TokensOf, o.TotalTokens, end, args)
+	}
 }
 
 // budget is how many retries the level's first failure allows, and whether a retry policy set it:

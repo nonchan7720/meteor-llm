@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -211,13 +212,20 @@ func (r *Router) pick(ctx context.Context, in pickInput, strategy string) (llm.D
 	if err != nil || !sharing || strategy != LeastBusy {
 		return d, fl, err
 	}
-	// like LiteLLM, only the calls least-busy picked are shared: counted now, and out of flight in
-	// the background when the call ends
-	shared.AddInFlight(ctx, in.group, d.ID, 1)
+	// like LiteLLM, only the calls least-busy picked are shared: counted once sent to the deployment
+	// (log_pre_api_call), and out of flight in the background when the call ends
+	var sent atomic.Bool
+	fl.sending = func() {
+		if !sent.Swap(true) {
+			shared.AddInFlight(ctx, in.group, d.ID, 1)
+		}
+	}
 	end := fl.end
 	fl.end = sync.OnceFunc(func() {
 		end()
-		shared.EndInFlight(in.group, d.ID)
+		if sent.Load() {
+			shared.EndInFlight(in.group, d.ID)
+		}
 	})
 	return d, fl, nil
 }
@@ -285,12 +293,12 @@ func valueOr[T any](p *T, def T) T {
 
 // noDeployments is the 429 of a group none of whose deployments may take the call.
 func (r *Router) noDeployments(group string, cooling map[string]Cooldown) error {
+	// the shortest cooldown as it was set, not what is left of it (LiteLLM's min_cooldown)
 	wait := r.settings.CooldownTime
-	now := r.now()
 	first := true
 	for _, c := range cooling {
-		if rem := c.remaining(now); first || rem < wait {
-			wait, first = rem, false
+		if set := time.Duration(c.CooldownTime * float64(time.Second)); first || set < wait {
+			wait, first = set, false
 		}
 	}
 	all := len(cooling) == len(r.groups[group])
@@ -311,7 +319,7 @@ func (r *Router) noDeployments(group string, cooling map[string]Cooldown) error 
 // NoDeploymentsError is a call no deployment of its group may take now.
 type NoDeploymentsError struct {
 	hook.ProxyError
-	// RetryAfter is when one may, in whole seconds.
+	// RetryAfter is the shortest of its deployments' cooldowns, in whole seconds.
 	RetryAfter int
 }
 

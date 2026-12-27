@@ -80,6 +80,10 @@ type call struct {
 	continued    map[string]any
 	// servedGroup is the group of the fallback that served the call (or continued its stream last).
 	servedGroup string
+	// params are what the fallback of the last attempt overrides of the request.
+	params map[string]any
+	// sent is the attempt last sent to its deployment, nil before any was.
+	sent *sentAttempt
 	// fallbackStarted is set once a fallback's stream starts the client's, which it can before the
 	// router returns it (while a retry or a further fallback could still take over) and so before
 	// servedGroup is set
@@ -191,13 +195,15 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		if err := c.autoRoute(ctx, w); err != nil {
 			return err
 		}
-		if served, err := c.lookUp(ctx, w); served {
-			return err
-		}
 	}
 	call, err := c.routerCall()
 	if err != nil {
 		return err
+	}
+	call.Refused = func(ctx context.Context, err error) {
+		if c.continuation == nil {
+			c.logAttempt(ctx, err)
+		}
 	}
 	cs := c.newClientStream(w)
 	c.stream = cs
@@ -234,6 +240,10 @@ func (c *call) run(ctx context.Context, w Sink) error {
 		c.servedGroup = res.Group
 	}
 	defer res.Done(router.Outcome{})
+	if c.cache.hit {
+		c.routed(w, res)
+		return c.serveHit(ctx, w)
+	}
 	if cs.opened != nil {
 		return cs.run(ctx, res)
 	}
@@ -259,6 +269,14 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	}
 	at, _ := router.AttemptingOf(ctx)
 	c.stream.try(at)
+	c.params = params
+	// a deployment that cannot take the request was not called: its health is not at stake
+	if err := c.useWith(d, params); err != nil {
+		return router.Unsent(err)
+	}
+	if c.lookUp(ctx, at.Result, params) {
+		return c.openHit(ctx, at)
+	}
 	resp, err := c.attempt(ctx, d, params)
 	if err != nil {
 		if _, ok := errors.AsType[*streamStartFailure](err); ok && c.in.CallType != hook.CallTypeCompletion {
@@ -291,15 +309,38 @@ func (c *call) attemptStream(ctx context.Context, d llm.Deployment, params map[s
 	return nil
 }
 
-// attempt sends the call to the deployment the router picked; params are what a fallback hop
-// overrides. A provider's error response is returned as an error, for the router to retry.
-func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]any) (*llm.UpstreamResponse, error) {
-	// a deployment that cannot take the request was not called: its health is not at stake
-	if err := c.useWith(d, params); err != nil {
-		return nil, router.Unsent(err)
+// openHit serves the attempt at with the hit of the cache: the call's answer, or the stream that
+// continues a cut one.
+func (c *call) openHit(ctx context.Context, at router.Attempting) error {
+	if c.in.CallType != hook.CallTypeCompletion {
+		at.Result.FreeSlot()
 	}
+	if c.req.Stream {
+		at.Result.Opened()
+	}
+	// the provider was not asked: the log names the deployment's base alone
+	c.endpoint = ""
+	c.cache.at = at
+	if c.continuation == nil {
+		return nil
+	}
+	// the events are the client's already
+	h := c.stream.open(c.cachedStream(), at)
+	h.ids = nil
+	if err := h.beforeOutput(ctx); err != nil {
+		return err
+	}
+	c.stream.opened = h
+	return nil
+}
+
+// attempt sends the call to the deployment the router picked (see useWith); params are what a fallback
+// hop overrides. A provider's error response is returned as an error, for the router to retry.
+func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]any) (*llm.UpstreamResponse, error) {
 	c.betas = nil
+	at, _ := router.AttemptingOf(ctx)
 	if d.Provider == llm.ProviderLocalJev {
+		c.sending(at)
 		// the call's own checks run while its chat calls answer it (they run none of their own). Their
 		// providers bill them whether the client waits or not, so they are read to the end to count
 		// what they cost; a refusal of the checks cancels them.
@@ -316,6 +357,7 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if err != nil {
 		return nil, router.Unsent(err)
 	}
+	c.sending(at)
 	// the provider answers the call, and bills it, whether the client waits or not: its answer is read
 	// to the end to count what it cost. A LocalJev call's chat call ends with that call instead, which
 	// its moderation hooks cancel when they refuse it.
@@ -342,6 +384,18 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	return resp, nil
 }
 
+// sentAttempt is an attempt sent to its deployment, as LiteLLM logs it.
+type sentAttempt struct {
+	deployment llm.Deployment
+	group      string
+}
+
+// sending notes that the attempt at sends the call to its deployment.
+func (c *call) sending(at router.Attempting) {
+	c.sent = &sentAttempt{c.deployment, c.groupOf(c.deployment.ModelName)}
+	at.Result.Sending()
+}
+
 // routed sends the headers that say how the router served the call.
 func (c *call) routed(w Sink, res router.Result) {
 	h := w.Header()
@@ -357,7 +411,8 @@ func (c *call) routed(w Sink, res router.Result) {
 // deployment's format, or the client's for a stream): the tokens its usage reports, whichever API's
 // names it uses.
 func (c *call) answered(resp map[string]any) router.Outcome {
-	o := router.Outcome{Answered: true, FirstByte: c.completionStart, Counted: c.countedTokens(resp)}
+	o := router.Outcome{Answered: true, FirstByte: c.completionStart, Counted: c.countedTokens(resp),
+		NoLatencyTokens: c.in.CallType == hook.CallTypeResponses}
 	usage, _ := resp["usage"].(map[string]any)
 	if usage == nil {
 		return o
@@ -1215,6 +1270,13 @@ func (c *call) logSuccess(ctx context.Context) {
 // of the request that hop was sent; or its failure (see logFailure).
 func (c *call) log(ctx context.Context, err error) {
 	in := c.payloadInput(err)
+	if len(c.params) > 0 && c.sys == nil && !in.Unpicked {
+		// a fallback's request is logged with what it overrides
+		req := *c.req
+		req.Body = maps.Clone(c.req.Body)
+		maps.Copy(req.Body, c.params)
+		in.Request = &req
+	}
 	in.Response = c.response
 	in.ReportedTotal = c.reportedTotal
 	if err != nil {
@@ -1223,8 +1285,10 @@ func (c *call) log(ctx context.Context, err error) {
 	p := c.payload(in)
 	if c.servedGroup != "" {
 		p.ModelGroup = c.servedGroup
-		// the fallback's call is not the one the auto router routed, as LiteLLM logs it
-		p.Metadata.RoutingDecision = nil
+		if as := c.loggedAs(); !c.cache.hit || as.deployment.ID == c.deployment.ID || c.sent != nil && as.group != c.req.Model {
+			// the fallback's call is not the one the auto router routed, as LiteLLM logs it
+			p.Metadata.RoutingDecision = nil
+		}
 	}
 	c.priced(p, in.Counted, err)
 	c.cacheHitLog(p)
@@ -1367,10 +1431,11 @@ func (c *call) snapshot() *hook.Request {
 }
 
 func (c *call) payloadInput(err error) callback.PayloadInput {
-	if _, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+	if router.Refused(err) {
 		// no deployment was picked: the log names the group alone
 		return callback.PayloadInput{
-			Request: c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
+			Unpicked: true,
+			Request:  c.req, Err: err, StartTime: c.req.StartTime, EndTime: time.Now(),
 			ModelID: c.deployment.ID, RequesterIP: c.in.RequesterIP,
 		}
 	}

@@ -332,6 +332,15 @@ func TestSharedLeastBusy(t *testing.T) {
 		return r
 	}
 	one, two := newShared(leastBusy()), newShared(leastBusy())
+	// a call that is not sent (a hit of the response cache) is no other instance's concern
+	hit, err := one.Run(context.Background(), router.Call{Group: "g"}, func(context.Context, llm.Deployment, map[string]any) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	hit.Done(router.Outcome{Answered: true})
+	if v, ok := st.value("g_request_count:a"); ok {
+		t.Fatalf("a call not sent counted %q", v)
+	}
 	first := served(t, one, router.Call{Group: "g"})
 	if v, _ := st.value("g_request_count:a"); first.Deployment.ID != "a" || v != "1" || st.ttls["g_request_count:a"] != time.Hour {
 		t.Fatalf("picked %s; count %q for %v", first.Deployment.ID, v, st.ttls["g_request_count:a"])

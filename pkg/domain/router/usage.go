@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -113,13 +114,14 @@ type inOrder struct {
 
 func (q *inOrder) add(background func(func()), write func()) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	q.pending = append(q.pending, write)
-	if q.running {
-		return
-	}
+	start := !q.running
 	q.running = true
-	background(q.run)
+	q.mu.Unlock()
+	if start {
+		// run takes the lock: it starts without it, so that background may run it at once
+		background(q.run)
+	}
 }
 
 func (q *inOrder) run() {
@@ -158,8 +160,8 @@ func (r *Router) countFailed(ctx context.Context, q *inOrder, d llm.Deployment) 
 }
 
 // CountAside counts on the router-wide usage a call LiteLLM's router serves and this one does not
-// pick for: a hit of the response cache, or an operation on a stored response. tokens are its
-// answer's (see Outcome.Counted), err its failure.
+// pick for: an operation on a stored response. tokens are its answer's (see Outcome.Counted), err its
+// failure.
 func (r *Router) CountAside(ctx context.Context, d llm.Deployment, stream bool, tokens int, err error) {
 	var q inOrder
 	switch {
@@ -376,7 +378,7 @@ func (u *usage) refresh(ctx context.Context, deployments []llm.Deployment, now t
 
 func overRPM(d llm.Deployment, limit, n float64) error {
 	return &LimitError{
-		StatusCode: http.StatusTooManyRequests, Type: "throttling_error",
+		StatusCode: http.StatusTooManyRequests, Type: "throttling_error", Class: "RateLimitError",
 		Message: fmt.Sprintf("Deployment %s of model group %s is at its rpm limit of %s requests this minute (%s counted).",
 			d.ID, d.ModelName, number(limit), number(n)),
 		RetryAfter: usageRetryAfter,
@@ -419,16 +421,16 @@ func (u *usage) choose(group string, candidates, all []llm.Deployment, inputToke
 	}
 	if float64(inputTokens) > largest {
 		return 0, &LimitError{
-			StatusCode: http.StatusTooManyRequests, Type: "throttling_error",
-			Message: fmt.Sprintf("No deployment of model group %s can take the request: it alone is estimated at %d input tokens, "+
+			StatusCode: http.StatusTooManyRequests, Type: "throttling_error", Class: "RateLimitError",
+			Message: fmt.Sprintf("No deployments available for model %q: the request alone is estimated at %d input tokens, "+
 				"over the largest tpm limit of %s in the group, so retrying cannot help. Send a smaller request or raise the deployment's tpm.",
 				group, inputTokens, number(largest)),
 			hopeless: true,
 		}
 	}
 	return 0, &LimitError{
-		StatusCode: http.StatusTooManyRequests, Type: "throttling_error",
-		Message:    fmt.Sprintf("No deployment of model group %s has room for the request under its rpm and tpm limits this minute.", group),
+		StatusCode: http.StatusTooManyRequests, Type: "throttling_error", Class: "RateLimitError",
+		Message:    fmt.Sprintf("No deployments available for model %q: none has room for the request under its rpm and tpm limits this minute.", group),
 		RetryAfter: usageRetryAfter,
 	}
 }
@@ -462,6 +464,16 @@ type LimitError struct {
 }
 
 func (e *LimitError) Unwrap() error { return &e.ProxyError }
+
+// Refused is whether err is the router's own refusal of a call, which no deployment took: its group
+// has none for it now, or the one picked is at its rpm limit.
+func Refused(err error) bool {
+	if _, ok := errors.AsType[*NoDeploymentsError](err); ok {
+		return true
+	}
+	_, ok := errors.AsType[*LimitError](err)
+	return ok
+}
 
 // RetryAfterHeader is the value of the wait it asks for, in whole seconds; "" for none.
 func (e *LimitError) RetryAfterHeader() string {

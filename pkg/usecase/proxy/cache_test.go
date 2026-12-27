@@ -64,6 +64,12 @@ type cacheEnv struct {
 
 func newCacheEnv(t *testing.T, share float64) *cacheEnv {
 	t.Helper()
+	return newCacheEnvOf(t, share, deployments)
+}
+
+// newCacheEnvOf is newCacheEnv with other deployments.
+func newCacheEnvOf(t *testing.T, share float64, deployments *llm.Deployments) *cacheEnv {
+	t.Helper()
 	rec := &recorder{}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
 	cbs.Add(rec, callback.EventBoth)

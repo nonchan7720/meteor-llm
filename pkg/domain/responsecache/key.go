@@ -58,6 +58,9 @@ type Request struct {
 	// (temperature, max_tokens, extra_body, ...): credentials and the deployment's model do not. A
 	// number keeps the int or float the configuration wrote (YAML's 1 is an int, 1.0 a float).
 	DeploymentParams []byte
+	// Overrides are the parameters the fallback target that serves the request overrides, as a JSON
+	// object (nil for none): each replaces the request's in its place, or comes last.
+	Overrides []byte
 	// Namespace prefixes the key (empty for none). LiteLLM takes the request's cache.namespace, else
 	// its metadata.redis_namespace, else cache_params.namespace: see ResolveNamespace.
 	Namespace string
@@ -71,7 +74,7 @@ type Request struct {
 }
 
 // Key is the key LiteLLM's response cache keeps the response to r under. It fails on a body (or
-// DeploymentParams) that is not a JSON object LiteLLM's proxy reads.
+// DeploymentParams, or Overrides) that is not a JSON object LiteLLM's proxy reads.
 func Key(r Request) (string, error) {
 	if r.ModelGroup == "" {
 		return "", errors.New("responsecache: no model group")
@@ -83,6 +86,12 @@ func Key(r Request) (string, error) {
 	deployment := &object{}
 	if len(r.DeploymentParams) > 0 {
 		if deployment, err = decodeBody(r.DeploymentParams); err != nil {
+			return "", err
+		}
+	}
+	overrides := &object{}
+	if len(r.Overrides) > 0 {
+		if overrides, err = decodeBody(r.Overrides); err != nil {
 			return "", err
 		}
 	}
@@ -109,6 +118,12 @@ func Key(r Request) (string, error) {
 	}
 	if _, ok := kwargs.get("stream"); !ok && chat {
 		kwargs.set("stream", false)
+	}
+	// run_async_fallback updates the arguments of the call that failed, which have the proxy's stream
+	for i, k := range overrides.keys {
+		if k != "model" {
+			kwargs.set(k, overrides.vals[i])
+		}
 	}
 	return keyOf(kwargs, r.Namespace), nil
 }

@@ -139,7 +139,8 @@ func (e *translationError) Error() string {
 
 func (e *translationError) Unwrap() error { return e.err }
 
-// streamIDs rewrites the provider's response id in the events of a Responses stream.
+// streamIDs rewrites the provider's response id in the events of a Responses stream; nil leaves the
+// events as they are.
 type streamIDs struct {
 	c        *call
 	original []byte
@@ -148,7 +149,7 @@ type streamIDs struct {
 
 func (s *streamIDs) rewrite(ev sse.Event) (raw, data []byte) {
 	raw, data = ev.Raw, []byte(ev.Data)
-	if s.c.in.CallType != hook.CallTypeResponses {
+	if s == nil || s.c.in.CallType != hook.CallTypeResponses {
 		return raw, data
 	}
 	if s.original == nil {

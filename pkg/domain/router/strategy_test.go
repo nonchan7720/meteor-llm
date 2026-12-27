@@ -299,3 +299,78 @@ func TestEstimateOutsideTheLock(t *testing.T) {
 		}
 	}
 }
+
+// An answer out of the response cache counts for usage-based routing on the deployment it is logged as,
+// if any, and teaches latency-based routing only where its API's log lets it.
+func TestHit(t *testing.T) {
+	t.Parallel()
+	a, b := dep("g", "a"), dep("g", "b")
+	for _, tc := range []struct {
+		name     string
+		strategy string
+		hit      *router.Hit
+		tokens   int
+		want     string
+	}{
+		{"usage, no hit", router.UsageBasedV2, nil, 100, "b"},
+		{"usage, on no deployment", router.UsageBasedV2, &router.Hit{}, 100, "a"},
+		{"usage, on its own", router.UsageBasedV2, &router.Hit{TokensOf: &a}, 100, "b"},
+		{"usage, on another", router.UsageBasedV2, &router.Hit{TokensOf: &b}, 100, "a"},
+		{"latency, no hit", router.LatencyBased, nil, 1, "b"},
+		{"latency, learned", router.LatencyBased, &router.Hit{Latency: true}, 1, "b"},
+		{"latency, not learned", router.LatencyBased, &router.Hit{}, 1, "a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r, c := newRouter(t, []llm.Deployment{a, b}, strategy(tc.strategy))
+			call := router.Call{Group: "g"}
+			// a takes the first call, slowly; a deployment nothing is known of comes first
+			got := answer(t, r, c, call, 4*time.Second, router.Outcome{OutputTokens: 1, TotalTokens: tc.tokens, Hit: tc.hit})
+			if got != "a" {
+				t.Fatalf("picked %s first, want a", got)
+			}
+			if got := answer(t, r, c, call, time.Second, router.Outcome{}); got != tc.want {
+				t.Errorf("picked %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// A pick that finds no deployment is told as it fails, before the fallback serves the call; a full
+// deployment's is not.
+func TestRefusedPick(t *testing.T) {
+	t.Parallel()
+	none, one := 0.0, 1
+	limited, full := dep("limited", "limited"), dep("full", "full")
+	limited.Routing.TPM, full.Routing.MaxParallelRequests = &none, &one
+	r, _ := newRouter(t, []llm.Deployment{limited, full, dep("g", "a")}, strategy(router.UsageBasedV2))
+	fallbacks, err := router.ParseFallbacks([]any{"g"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := 0
+	for group, want := range map[string]int{"limited": 1, "full": 0} {
+		refused := 0
+		call := router.Call{Group: group, Fallbacks: &fallbacks, NumRetries: &zero, InputTokens: func() int { return 1 }, Refused: func(_ context.Context, err error) {
+			refused++
+			if !router.Refused(err) {
+				t.Errorf("%s refused with %v", group, err)
+			}
+		}}
+		if group == "full" {
+			busy, err := r.Run(context.Background(), router.Call{Group: "full"}, (&script{}).attempt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer busy.Done(router.Outcome{})
+		}
+		res, err := r.Run(context.Background(), call, (&script{}).attempt)
+		if err != nil || res.Deployment.ID != "a" {
+			t.Fatalf("%s served by %s, %v", group, res.Deployment.ID, err)
+		}
+		res.Done(router.Outcome{})
+		if refused != want {
+			t.Errorf("%s: told of %d refused picks, want %d", group, refused, want)
+		}
+	}
+}

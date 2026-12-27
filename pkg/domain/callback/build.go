@@ -40,6 +40,9 @@ type PayloadInput struct {
 	// NoModel says the call names no model the proxy knows: LiteLLM's log of it names no model group
 	// and has no model parameters, as no deployment was asked.
 	NoModel bool
+	// Unpicked says no deployment was picked: LiteLLM's log of the call names the model group alone
+	// and has no model parameters.
+	Unpicked bool
 	// Unreadable says the request's body is no JSON object: LiteLLM logs the call with its default
 	// message and none of the requester's details, which it had not read yet.
 	Unreadable bool
@@ -206,7 +209,8 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	switch {
 	case in.NoModel:
 		p.ModelGroup = ""
-	case refused >= hook.RefusedBeforeParams:
+	case refused >= hook.RefusedBeforeParams, in.Unpicked:
+		// refused before the provider's parameters were prepared
 	case in.Unreadable:
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
 		p.Metadata.RequesterCustomHeaders = nil

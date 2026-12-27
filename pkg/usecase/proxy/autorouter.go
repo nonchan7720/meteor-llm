@@ -397,10 +397,14 @@ func (c *call) bridgeModel(resp map[string]any) string {
 }
 
 // replayModel is the model a replayed stream names: the one the client asked for, which LiteLLM's
-// proxy stamps on a stream, else ("") the one stored.
+// proxy stamps on a stream, or the group of the fallback that served an auto router's call (see
+// asRouter), else ("") the one stored.
 func (c *call) replayModel() string {
-	if c.rawRouted() {
+	switch {
+	case c.rawRouted():
 		return ""
+	case c.routedGroup != "" && c.servedGroup != "":
+		return c.servedGroup
 	}
 	return c.req.Model
 }

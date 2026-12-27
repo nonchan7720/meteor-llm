@@ -148,6 +148,35 @@ func TestKeyExamples(t *testing.T) {
 	}
 }
 
+// TestKeyOfFallback are requests a fallback served through the proxy, and the key LiteLLM logs of the
+// fallback's hit: of the fallback's group, with the parameters it overrides.
+func TestKeyOfFallback(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		callType         hook.CallType
+		body, group, key string
+		overrides        string
+	}{
+		{"responses", hook.CallTypeResponses, `{"model":"router-solo","input":"cached fallback","cache":{"use-cache":true},"num_retries":0}`,
+			"router-backup", "14c32c68208d89ffdf2f6d2bd48ec47a11c06d8b437e350b9b20c9ee1b3e8482", ""},
+		{"chat", hook.CallTypeCompletion, `{"model":"router-solo","messages":[{"role":"user","content":"cached fallback"}],"cache":{"use-cache":true},"num_retries":0}`,
+			"router-backup", "d8e1c0b1727a0de48e7c102c0cba106e40278e63eea8a8c211099b3ce83a8ca2", ""},
+		{"chat, a parameter overridden", hook.CallTypeCompletion, `{"model":"router-cut","messages":[{"role":"user","content":"cached params"}],"temperature":1,` +
+			`"fallbacks":[{"model":"router-backup","temperature":0.5}],"cache":{"use-cache":true},"num_retries":0}`,
+			"router-backup", "09a0d613871709ea2f89e3f7a0477c1279b436b34d07f388f7e24c9c8c379c73", `{"model":"router-backup","temperature":0.5}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Key(Request{CallType: c.callType, Body: []byte(c.body), ModelGroup: c.group, Overrides: []byte(c.overrides)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.key {
+				t.Errorf("key = %s, want %s", got, c.key)
+			}
+		})
+	}
+}
+
 // TestKeyRefuses are bodies LiteLLM's proxy does not read (it answers 400) or meteor-llm does not.
 func TestKeyRefuses(t *testing.T) {
 	for _, body := range []string{
