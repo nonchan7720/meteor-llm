@@ -141,7 +141,7 @@ func (a chatCompletions) bridge() *bridge {
 			return messages
 		},
 		stream: func(req map[string]any, model, _ string) translate.Stream {
-			return &chatRelay{out: newChatOut(req, model), mapError: a.mapError, streamChunk: a.streamChunk}
+			return &chatRelay{out: newChatOut(req, model), streamChunk: a.streamChunk}
 		},
 	}
 }
@@ -286,8 +286,9 @@ func (o *chatOut) done(emit translate.Emit) {
 	emit("", chatDone)
 }
 
-// decodeChunk is a chunk of a Chat Completions stream, false for an event with none ([DONE], an
-// empty event).
+// decodeChunk is a chunk of a Chat Completions stream as the openai SDK reads it, false for an event
+// with none ([DONE], an empty event). It raises data that is no JSON, and an event with an error, whose
+// APIError has no status; LiteLLM maps neither to a failure of the provider's.
 func decodeChunk(data []byte) (map[string]any, bool, error) {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 || bytes.Equal(data, chatDone) {
@@ -297,7 +298,17 @@ func decodeChunk(data []byte) (map[string]any, bool, error) {
 	dec.UseNumber()
 	var chunk map[string]any
 	if err := dec.Decode(&chunk); err != nil || chunk == nil {
-		return nil, false, translate.Internal("the provider sent a stream chunk that is not a JSON object: " + string(data))
+		return nil, false, &hook.ServiceError{
+			Service: "openai SDK", StatusCode: http.StatusInternalServerError, Class: "JSONDecodeError", Unmapped: true,
+			Message: "the provider sent a stream chunk that is not a JSON object: " + string(data),
+		}
+	}
+	if raised := chunk["error"]; jsonvalue.Truthy(raised) {
+		body, _ := jsonvalue.Object(raised)
+		return nil, false, &hook.ServiceError{
+			Service: "openai SDK", StatusCode: http.StatusInternalServerError, Class: "APIError", Unmapped: true,
+			Code: jsonvalue.TextOr(body["code"], ""), Message: cmp.Or(jsonvalue.TextOr(body["message"], ""), "An error occurred during streaming"),
+		}
 	}
 	return chunk, true, nil
 }
@@ -306,7 +317,6 @@ func decodeChunk(data []byte) (map[string]any, bool, error) {
 // [DONE]) as LiteLLM's stream wrapper passes it on; an error in the stream ends it with an error.
 type chatRelay struct {
 	out         chatOut
-	mapError    func(status int, body string) (int, string, string)
 	streamChunk func(map[string]any) map[string]any
 	// answered is the model the chunks name
 	answered string
@@ -323,13 +333,6 @@ func (s *chatRelay) Event(_ string, data []byte, emit translate.Emit) error {
 		return nil
 	}
 	if !ok {
-		return nil
-	}
-	if e, ok := chunk["error"]; ok && e != nil {
-		// the openai SDK raises an APIError of the event's error, which has no status
-		raw, _ := json.Marshal(chunk)
-		status, class, message := s.mapError(http.StatusInternalServerError, string(raw))
-		s.failWith(emit, &hook.HTTPError{StatusCode: status, Class: class, Detail: message})
 		return nil
 	}
 	if m, _ := chunk["model"].(string); m != "" {

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"unicode"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 )
@@ -38,7 +40,16 @@ type responsesStream struct {
 
 	// CustomStreamWrapper.
 	receivedFinish string
-	ended          bool
+	// sentFinish is set once the chunk with the finish reason went on
+	sentFinish bool
+	ended      bool
+	// answered is set once a chunk came
+	answered bool
+	// failure is the exception the provider's error event raised, once one did
+	failure error
+	// fragments holds the data of events that are no JSON by themselves (see decode)
+	fragments  []byte
+	fragmented bool
 
 	// LiteLLMCompletionStreamingIterator.
 	started              bool
@@ -139,10 +150,11 @@ func (s *responsesStream) Event(name string, data []byte, emit translate.Emit) e
 	if s.ended {
 		return nil
 	}
-	chunk, err := decodeStreamChunk(data)
-	if err != nil || chunk == nil {
-		return err
+	chunk := s.decode(data)
+	if chunk == nil {
+		return nil
 	}
+	s.answered = true
 	if name != "" {
 		chunk["type"] = name
 	}
@@ -156,6 +168,7 @@ func (s *responsesStream) Event(name string, data []byte, emit translate.Emit) e
 	s.parser.event = data
 	c, err := s.parser.parse(chunk)
 	if err != nil {
+		s.failure = &hook.HTTPError{StatusCode: http.StatusInternalServerError, Class: "AnthropicError", Detail: err.Error()}
 		s.fail(emit, "server_error", err.Error())
 		return nil
 	}
@@ -163,29 +176,76 @@ func (s *responsesStream) Event(name string, data []byte, emit translate.Emit) e
 	return nil
 }
 
-// Close ends the stream: the text the parser still holds, then the finish LiteLLM's stream wrapper
-// sends at the end of the stream, or response.failed when no finish reason came.
-func (s *responsesStream) Close(emit translate.Emit) error {
+// Failure is the exception an error event of the provider's raised, nil if none did.
+func (s *responsesStream) Failure() error { return s.failure }
+
+// decode is the event of data, nil when it is none yet: from the first data that is not JSON on,
+// LiteLLM joins the data until it starts with a whole JSON value (_handle_accumulated_json_chunk).
+func (s *responsesStream) decode(data []byte) map[string]any {
+	if !s.fragmented {
+		chunk, err := decodeStreamChunk(data)
+		if err == nil {
+			return chunk
+		}
+		s.fragmented = true
+	}
+	s.fragments = append(s.fragments, data...)
+	if last := bytes.TrimRightFunc(data, unicode.IsSpace); !bytes.HasSuffix(last, []byte("}")) && !bytes.HasSuffix(last, []byte("]")) {
+		return nil
+	}
+	for {
+		dec := json.NewDecoder(bytes.NewReader(s.fragments))
+		dec.UseNumber()
+		var v any
+		if dec.Decode(&v) != nil {
+			return nil
+		}
+		s.fragments = s.fragments[dec.InputOffset():]
+		if chunk, ok := v.(map[string]any); ok {
+			return chunk
+		}
+	}
+}
+
+// Fragmented is whether the data of events is joined until it reads (see decode).
+func (s *responsesStream) Fragmented() bool { return s.fragmented }
+
+// Answered is whether a chunk of the provider's stream came, Finished whether its stop reason did.
+func (s *responsesStream) Answered() bool { return s.answered }
+func (s *responsesStream) Finished() bool { return s.receivedFinish != "" }
+
+// Drain emits the text still held when the provider's stream ended (cut_stream_chunk).
+func (s *responsesStream) Drain(emit translate.Emit) error {
 	if s.ended {
 		return nil
 	}
 	if cut := s.parser.cut(); cut != nil {
 		s.feed(cut, emit)
 	}
-	if s.ended {
-		return nil
+	return nil
+}
+
+// Close ends the stream: a stream without a chunk completes empty, as LiteLLM's stream wrapper ends
+// it; one that ended before its stop reason fails.
+func (s *responsesStream) Close(emit translate.Emit) error {
+	if err := s.Drain(emit); err != nil || s.ended {
+		return err
 	}
 	if s.receivedFinish == "" {
-		s.fail(emit, "server_error", streamEndedEarly)
-		return nil
+		if s.answered {
+			s.fail(emit, "server_error", streamEndedEarly)
+			return nil
+		}
+		s.receivedFinish = "stop"
 	}
-	s.process(&chatChunk{finishReason: s.receivedFinish}, emit)
+	s.feed(&chatChunk{}, emit)
 	s.complete(emit)
 	return nil
 }
 
 // feed is CustomStreamWrapper's filter: empty chunks are dropped; the finish reason is kept back
-// and sent on the first empty chunk after it, which ends the stream.
+// and sent with the first empty chunk from it on. The response completes once the provider's stream
+// ended (Close): until then the stream may still fail.
 func (s *responsesStream) feed(c *chatChunk, emit translate.Emit) {
 	if c.finishReason != "" {
 		s.receivedFinish = c.finishReason
@@ -195,10 +255,10 @@ func (s *responsesStream) feed(c *chatChunk, emit translate.Emit) {
 		s.process(c, emit)
 		return
 	}
-	if s.receivedFinish != "" {
+	if s.receivedFinish != "" && !s.sentFinish {
+		s.sentFinish = true
 		c.finishReason = s.receivedFinish
 		s.process(c, emit)
-		s.complete(emit)
 	}
 }
 
@@ -255,14 +315,20 @@ func (s *responsesStream) inProgressResponse() map[string]any {
 	return response
 }
 
+// begin sends the events a response begins with, once.
+func (s *responsesStream) begin(emit translate.Emit) {
+	if s.started {
+		return
+	}
+	s.started = true
+	s.createdAt = now().Unix()
+	s.send(emit, map[string]any{"type": "response.created", "response": s.inProgressResponse()})
+	s.send(emit, map[string]any{"type": "response.in_progress", "response": s.inProgressResponse()})
+}
+
 // process is the iterator's handling of one chunk the stream wrapper let through.
 func (s *responsesStream) process(c *chatChunk, emit translate.Emit) {
-	if !s.started {
-		s.started = true
-		s.createdAt = now().Unix()
-		s.send(emit, map[string]any{"type": "response.created", "response": s.inProgressResponse()})
-		s.send(emit, map[string]any{"type": "response.in_progress", "response": s.inProgressResponse()})
-	}
+	s.begin(emit)
 	if !s.sentOutputItemAdded && opensReasoning(c) {
 		s.reasoningOutputIndex()
 	}

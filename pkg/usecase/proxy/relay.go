@@ -156,6 +156,9 @@ type hop struct {
 	// stream came
 	path       string
 	terminated bool
+	// lineByLine is whether LiteLLM reads the provider's stream line by line, as it does Anthropic's; over
+	// is set once such a stream is read no further
+	lineByLine, over bool
 	// begun is set once reading the stream began
 	begun bool
 	// events counts the events the stream sent
@@ -175,6 +178,8 @@ type hop struct {
 	// chat is the chat messages LiteLLM sends for the stream, when it reaches the provider through
 	// a chat call
 	chat []any
+	// wrapped is what LiteLLM's stream wrapper keeps of the chunks, when h translates a chat stream
+	wrapped *chatReading
 	// reported is set once the attempt that opened the stream logged its failure
 	reported bool
 	// frames are the frames of a Messages API stream as the provider sent them, which the response
@@ -206,6 +211,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 	}
 	// a stream LiteLLM makes the frames of, translated or relayed, comes one by one
 	_, h.apart = resp.Body.(llm.RelayedBody)
+	h.lineByLine = !h.apart && h.path == upstreamPath(hook.CallTypeAnthropicMessages)
 	h.apart = h.apart || c.bridge != nil
 	h.opensRun = true
 	h.tr = c.streamTranslator(h.pass, cs.ending)
@@ -219,6 +225,10 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		h.asked = c.translated
 	case c.bridge != nil && c.bridge.chat != nil:
 		h.chat = c.bridge.chat(c.req.Body, c.deployment.UpstreamModel)
+	}
+	if w, ok := h.tr.stream.(interface{ reading() *chatReading }); ok {
+		h.wrapped = w.reading()
+		h.wrapped.count, h.wrapped.promptTokens = c.countTokens, h.promptTokens
 	}
 	cs.last = h
 	cs.chain = append(cs.chain, h)
@@ -260,7 +270,10 @@ func (h *hop) pass(ev sse.Event) error {
 		h.frames = append(h.frames, string(raw))
 	}
 	if h.failure == nil {
-		h.failure = h.inBandFailure(data)
+		if h.failure = h.inBandFailure(data); h.failure != nil && h.bridged() {
+			// the translation raised it, not the provider's stream
+			h.cs.failing = true
+		}
 	}
 	h.progress.See(h.ct(), data)
 	if h.repeats {
@@ -332,7 +345,7 @@ func eventType(data []byte) string {
 // the client never gets (the proxy's response.failed replaces it, as LiteLLM's does).
 func (h *hop) stops(f error, data []byte) bool {
 	status := statusOf(f)
-	if !h.progress.Output() && h.holding && midstream.Continuable(status) {
+	if !h.progress.Output() && h.holding && h.passing(status) {
 		return !h.raisedAfterFirst()
 	}
 	if h.ct() != hook.CallTypeResponses {
@@ -350,13 +363,20 @@ func (h *hop) stops(f error, data []byte) bool {
 // event, which LiteLLM does not take over: a Bedrock stream's exceptions (and failures reading it),
 // which the proxy relays as error events of the Messages API.
 func (h *hop) raisedAfterFirst() bool {
-	return h.ct() == hook.CallTypeAnthropicMessages && h.deployment.Provider == llm.ProviderBedrock && h.events > 0
+	return !h.bridged() && h.ct() == hook.CallTypeAnthropicMessages && h.deployment.Provider == llm.ProviderBedrock && h.events > 0
 }
 
 // continuable is whether the stream, cut after it sent text, may go on with a fallback.
 func (h *hop) continuable(status int) bool {
 	return h.ct() == hook.CallTypeResponses && h.progress.Output() && h.progress.Text() != "" &&
-		!h.progress.ToolCall() && midstream.Continuable(status)
+		!h.progress.ToolCall() && h.passing(status)
+}
+
+// passing is whether another deployment may serve the stream that failed with status: a timeout of
+// reading a relayed stream, which an event reports, is one as reading another stream is.
+func (h *hop) passing(status int) bool {
+	re, ok := h.dropped()
+	return midstream.Continuable(status) || ok && re.Kind == llm.ReadTimeout
 }
 
 func statusOf(err error) int {
@@ -398,7 +418,11 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 				return
 			}
 		}
-		ev, err := h.reader.Next()
+		var ev sse.Event
+		err := io.EOF
+		if !h.over {
+			ev, err = h.reader.Next()
+		}
 		var skip, done bool
 		if err == nil {
 			if ev, skip, done = h.readEvent(ev); done {
@@ -407,6 +431,9 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		}
 		if err != nil {
 			h.ended = true
+			if errors.Is(err, io.EOF) && h.stopped(h.tr.drain()) {
+				return
+			}
 			if err = h.endOf(err, errors.Is(err, io.EOF)); err == nil {
 				if err = h.tr.close(); errors.Is(err, errCut) {
 					err = nil
@@ -421,7 +448,9 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		if c.completionStart.IsZero() {
 			c.completionStart = time.Now()
 		}
-		if h.started == nil {
+		if f, ok := h.tr.stream.(interface{ Fragmented() bool }); ok && f.Fragmented() {
+			// LiteLLM does not read the event by itself, so not its usage either
+		} else if h.started == nil {
 			h.started = startUsage([]byte(ev.Data))
 		} else if n, ok := deltaOutput([]byte(ev.Data)); ok {
 			h.delivered = n
@@ -564,6 +593,9 @@ func (h *hop) logged(err error) error {
 // what it generated; without that start, LiteLLM's
 // estimate of a stream that generated something; nil else.
 func (h *hop) counted() *callback.CountedUsage {
+	if h.wrapped != nil {
+		return h.wrapped.counted()
+	}
 	c := h.cs.c
 	generated := h.progress.Generated()
 	if h.started != nil {
@@ -591,18 +623,24 @@ func (h *hop) estimate() *callback.CountedUsage {
 	if h.asked == nil && h.chat == nil {
 		return nil
 	}
-	u := &callback.CountedUsage{Completion: c.countTokens(h.progress.Generated())}
+	u := &callback.CountedUsage{Prompt: h.promptTokens(), Completion: c.countTokens(h.progress.Generated())}
 	if h.chat != nil {
 		u.Details = callback.ChatDetails
 	}
-	switch {
-	case c.s.tokens == nil:
-	case h.chat != nil:
-		u.Prompt = c.s.tokens.ChatPrompt(h.chat)
-	default:
-		u.Prompt = c.s.tokens.ResponsesPrompt(h.asked)
-	}
 	return u
+}
+
+// promptTokens is the tokens of the request h's stream answers (see estimate).
+func (h *hop) promptTokens() int {
+	tokens := h.cs.c.s.tokens
+	switch {
+	case tokens == nil:
+		return 0
+	case h.chat != nil:
+		return tokens.ChatPrompt(h.chat)
+	default:
+		return tokens.ResponsesPrompt(h.asked)
+	}
 }
 
 func intOf(v any) int {
@@ -1026,7 +1064,9 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	if failed == nil {
 		c.done(c.answered(c.response))
 		c.storeStream(ctx, h.frames, h.tr.chatCompletion())
-		c.log(ctx, nil)
+		if !h.unlogged() {
+			c.log(ctx, nil)
+		}
 		return nil
 	}
 	cs.res.Done(router.Outcome{Err: failed})

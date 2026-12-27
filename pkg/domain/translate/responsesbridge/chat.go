@@ -204,6 +204,7 @@ func (c *ChatStream) Chunk(chunk map[string]any, emit translate.Emit) {
 	if s.ended {
 		return
 	}
+	s.answered = true
 	if usage, ok := jsonvalue.Object(chunk["usage"]); ok {
 		s.parser.usage = chatUsageOf(usage)
 	}
@@ -216,6 +217,10 @@ func (c *ChatStream) Chunk(chunk map[string]any, emit translate.Emit) {
 		// for it, as LiteLLM's stream wrapper holds the finish back until the stream ends
 		s.receivedFinish = cc.finishReason
 		return
+	}
+	if _, usage := chunk["usage"]; !usage && !cc.carries() && s.receivedFinish == "" {
+		// the assistant's role alone begins the response
+		s.begin(emit)
 	}
 	s.feed(cc, emit)
 }

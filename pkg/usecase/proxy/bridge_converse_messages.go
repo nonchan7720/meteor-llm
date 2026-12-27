@@ -72,37 +72,51 @@ type converseMessagesStream struct {
 	failed bool
 	roles
 	failures
+	chatReading
 }
+
+// Start sends message_start, before the provider's stream is read.
+func (s *converseMessagesStream) Start(emit translate.Emit) error { return s.out.Start(emit) }
 
 func (s *converseMessagesStream) Event(name string, data []byte, emit translate.Emit) error {
 	if s.failed {
 		return nil
 	}
-	payload, err := converseEvent(name, data)
-	if err == nil {
-		payload, err = s.chunks.Chunk(payload)
+	chunk, over, err := s.readConverse(s.chunks, name, data)
+	switch {
+	case over:
+		return s.Close(emit)
+	case err != nil:
+		status, message := s.record(err)
+		return s.Fail(emit, status, message)
 	}
-	if err != nil {
-		s.fail(emit, err)
-		return nil
-	}
-	chunk := payload
-	if !s.relays(chunk) {
+	relayed := s.relays(chunk)
+	s.see(chunk, relayed)
+	if !relayed {
 		return nil
 	}
 	return s.out.Chunk(chunk, emit)
 }
 
-func (s *converseMessagesStream) fail(emit translate.Emit, err error) {
-	status, message := s.record(err)
+// Fail ends the client's stream with the error of status and message.
+func (s *converseMessagesStream) Fail(emit translate.Emit, status int, message string) error {
+	if s.failed {
+		return nil
+	}
 	s.failed = true
 	data, _ := json.Marshal(messagesbridge.AnthropicError(status, message))
 	emit("error", data)
+	return nil
 }
 
 func (s *converseMessagesStream) Close(emit translate.Emit) error {
 	if s.failed {
 		return nil
+	}
+	if chunk := s.closing(); chunk != nil {
+		if err := s.out.Chunk(chunk, emit); err != nil {
+			return err
+		}
 	}
 	return s.out.Close(emit)
 }

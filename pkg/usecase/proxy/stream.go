@@ -74,6 +74,16 @@ func (t *streamTranslation) event(ev sse.Event) error {
 	return t.passErr
 }
 
+// drain sends the text the translation held back, once the provider's stream ended cleanly.
+func (t *streamTranslation) drain() error {
+	if s, ok := t.stream.(translate.Drainer); ok {
+		if err := s.Drain(t.emit); err != nil {
+			return t.failed(err)
+		}
+	}
+	return t.passErr
+}
+
 // close ends the client's stream once the provider's has ended.
 func (t *streamTranslation) close() error {
 	if t.stream == nil {
@@ -125,6 +135,9 @@ func (t *streamTranslation) classify(failure error) error {
 	fr, ok := t.stream.(failureReporter)
 	if !ok {
 		return failure
+	}
+	if se, ok := errors.AsType[*hook.ServiceError](fr.Failure()); ok && svc.Class == "" {
+		svc.StatusCode, svc.Class, svc.Code, svc.Unmapped = se.StatusCode, se.Class, se.Code, se.Unmapped
 	}
 	if he, ok := errors.AsType[*hook.HTTPError](fr.Failure()); ok && svc.Class == "" {
 		// the event's status may stand for several (a Responses failure's code)

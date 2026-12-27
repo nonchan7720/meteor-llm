@@ -68,6 +68,12 @@ func NewStreamWrapper(body map[string]any, requestModel string) *StreamWrapper {
 	}
 }
 
+// Start emits message_start, which LiteLLM's AnthropicStreamWrapper sends before it reads a chunk.
+func (s *StreamWrapper) Start(emit translate.Emit) error {
+	s.start()
+	return s.flush(emit)
+}
+
 // Chunk translates one upstream chunk and emits the events it completes.
 func (s *StreamWrapper) Chunk(chunk map[string]any, emit translate.Emit) error {
 	if s.closed {

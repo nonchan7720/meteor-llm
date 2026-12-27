@@ -69,6 +69,80 @@ var (
 	droppedCreated = streamReply(brokenStream(openAIStream, 2, streamDrop))
 )
 
+// chatEnds are streams LiteLLM reads as chat streams that end in another way than whole: stream is a
+// whole one, whose start, first text and finish are events start, text and finish; replied makes the
+// provider's reply of one.
+type chatEnds struct {
+	stream              string
+	start, text, finish int
+	replied             func(string) reply
+	// empty is how often a stream without an event is tried, begun one that only began
+	empty, begun int
+	// more are the cases of the provider alone
+	more []chatEnd
+}
+
+// chatEnd is one of them: tried is how often the call is made with num_retries 1, each with a log of
+// its own.
+type chatEnd struct {
+	name, stream string
+	tried        int
+}
+
+var (
+	anthropicEnds = chatEnds{
+		stream: anthropicStream, start: 1, text: 4, finish: 7, replied: streamReply, empty: 1, begun: 2,
+		more: []chatEnd{
+			{"error/start", cutStream(anthropicStream, 1, anthropicOverloaded), 2},
+			{"error/text", cutStream(anthropicStream, 4, anthropicOverloaded), 1},
+			{"error/finished", cutStream(anthropicStream, 7, anthropicOverloaded), 1},
+			{"unreadable", brokenStream(anthropicStream, 4, "data: {no"), 1},
+		},
+	}
+	converseEnds = chatEnds{
+		stream: converseStream, start: 1, text: 2, finish: 5, empty: 2, begun: 1,
+		replied: func(s string) reply { return reply{Status: 200, ContentType: converseStreamType, Body: s} },
+	}
+	azureChatEnds = chatEnds{
+		stream: azureChatStream, start: 2, text: 3, finish: 5, replied: streamReply, empty: 1, begun: 2,
+		more: []chatEnd{
+			{"error/start", cutStream(azureChatStream, 2, `data: {"error":{"message":"boom","code":"server_error"}}`+"\n\n"), 2},
+			{"error/text", cutStream(azureChatStream, 3, `data: {"error":{"message":"boom"}}`+"\n\n"), 1},
+			{"unreadable", brokenStream(azureChatStream, 3, "data: {no"), 1},
+			{"done/text", cutStream(azureChatStream, 3, "data: [DONE]\n\n"), 1},
+		},
+	}
+)
+
+const anthropicOverloaded = "event: error\n" + `data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}` + "\n\n"
+
+// chatEndCases are calls with the request req (num_retries 1) of a provider whose streams end as e's.
+func chatEndCases(prefix string, req clientRequest, e chatEnds) []compatCase {
+	ends := append([]chatEnd{
+		{"empty", "", e.empty},
+		{"early/start", cutStream(e.stream, e.start, ""), e.begun},
+		{"early/text", cutStream(e.stream, e.text, ""), 1},
+		{"early/finished", cutStream(e.stream, e.finish, ""), 1},
+		{"dropped/nothing", streamDrop, 2},
+		{"dropped/start", brokenStream(e.stream, e.start, streamDrop), 2},
+		{"dropped/text", brokenStream(e.stream, e.text, streamDrop), 1},
+		{"dropped/finished", brokenStream(e.stream, e.finish, streamDrop), 1},
+	}, e.more...)
+	var cases []compatCase
+	for _, end := range ends {
+		c := compatCase{name: prefix + end.name, req: req, logs: end.tried}
+		if req.Path == "/v1/responses" && end.tried == 1 && (end.name == "empty" || end.name == "early/start") {
+			// a chat stream without a chunk has no response to log
+			c.logs = 0
+		}
+		for range end.tried {
+			c.replies = append(c.replies, e.replied(end.stream))
+		}
+		cases = append(cases, c)
+	}
+	return cases
+}
+
 // TestStreamEnd compares how a Responses call ends whose provider's stream ends early (see
 // responsesEndCases; TestCrossFormat has them for a Messages call).
 func TestStreamEnd(t *testing.T) {

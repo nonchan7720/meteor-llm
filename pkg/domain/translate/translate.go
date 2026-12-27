@@ -43,6 +43,12 @@ type Starter interface {
 	Start(emit Emit) error
 }
 
+// Drainer is a Stream that holds text back: Drain emits it once the provider's stream ended cleanly,
+// whether that ends the answer or not.
+type Drainer interface {
+	Drain(emit Emit) error
+}
+
 // IncompleteStreamMessage is LiteLLM's INCOMPLETE_STREAM_ERROR_MESSAGE, the error a stream that ends without
 // its terminal event ends with.
 const IncompleteStreamMessage = "Provider stream ended before emitting a message_stop event; the response is " +

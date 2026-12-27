@@ -1383,7 +1383,8 @@ func (c *call) logStream(ctx context.Context, h *hop, err error) {
 		// the attempt logged the stream's failure as it failed
 		return
 	}
-	if _, dropped := h.dropped(); dropped || h.failed != nil || c.in.CallType == hook.CallTypeResponses && h.cut != nil {
+	_, wrapped := h.tr.stream.(chatWrapped)
+	if _, dropped := h.dropped(); dropped || wrapped && err != nil || h.failed != nil || c.in.CallType == hook.CallTypeResponses && h.cut != nil {
 		in, p := c.streamFailure(h, err)
 		c.logFailure(ctx, in, p, failedStream, h.readsResponses())
 		return
@@ -1411,6 +1412,12 @@ func (c *call) streamFailure(h *hop, err error) (callback.PayloadInput, *callbac
 	p.ModelGroup = c.groupOf(h.deployment.ModelName)
 	c.streamFailed = true
 	p.CostBreakdown = c.countedBreakdown(in.Counted)
+	if _, ok := h.tr.stream.(chatWrapped); ok {
+		// what was read of a chat stream is billed (_record_partial_usage_for_failure)
+		if priced, ok := c.priceCounted(in.Counted); ok {
+			p.ResponseCost, p.HiddenParams.ResponseCost = priced.Cost, priced.Cost
+		}
+	}
 	return in, p
 }
 

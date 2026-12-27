@@ -117,13 +117,24 @@ LiteLLM と同じく、ストリームが始まってから失敗した呼び出
 
 続けず、上流の `error` イベントをそのまま流します。
 
+### 上流のストリームの終わり方
+
+上流のストリームが「最後まで届いた」とみなす条件は、LiteLLM と同じく上流の API で決まります（クライアントが呼んだ API は関係ありません）。
+
+- Responses API: 終わりのイベント（`response.completed`・`response.incomplete`・`response.failed`）が来たら完了です。その後の切断は成功のままで、来る前に閉じたり切れたりしたら失敗です。`data: [DONE]` より後は読まず、JSON のオブジェクトでないデータは飛ばします。usage のない応答には見積もりを入れます。
+- Chat Completions として読むもの（Responses API から変換した Claude、Bedrock Converse、Messages API から変換した Azure）: 終わりの理由（`finish_reason`）が来たら完了です。来る前に閉じたら `RemoteProtocolError`、切れたら `ReadError` の失敗です。中身が 1 つも来ないまま閉じたら空の応答として成功し、Responses API ではログを残しません。
+  - Azure は OpenAI の SDK で読むので、終わりの理由の後（`[DONE]` の前）の切断も失敗です。クラスは `APIConnectionError`、止まったときは `APITimeoutError` です。
+  - Claude は、終わりの理由の次の行でストリームを終えます。それより後のイベントは読みません。
+  - 上流が usage を送らなければ見積もります（ツール呼び出しは JSON にして、推論は別に数えます）。
+- これらの例外は LiteLLM がプロバイダーのエラーに直さないので、ログの `error_code` と `llm_provider` は空です。
+
 ## ログ
 
 ルーターを通った呼び出しも、LiteLLM と同じ件数と形で記録します。
 
-- Responses API: 呼び出しの最初の失敗だけを、失敗した時点で記録します。リトライかフォールバックで応答できたときはその成功も記録します（`model_group` は応答したグループ）。すべて失敗したときは最初の失敗の 1 件だけです。
+- Responses API: 呼び出しの最初の失敗だけを、失敗した時点で記録します。Chat Completions として読むストリームの失敗だけは、試行ごとに記録します。リトライかフォールバックで応答できたときはその成功も記録します（`model_group` は応答したグループ）。すべて失敗したときは最初の失敗の 1 件だけです。
 - Messages API: ストリームが始まる前の失敗（エラー応答など）は最初の 1 件だけ、ストリームの失敗は試行ごとに記録します。
-- ストリームの失敗のクラス: Responses API のストリームが上流のエラーで切れたときは `MidStreamFallbackError`（`error_code` は上流のエラーのステータス）、Messages API で本文の前に切れたときは `InternalServerError`（500）です。接続が切れたときは `ReadError`、止まったときは `ReadTimeout` で、`error_code` と `llm_provider` は空です。相互変換の経路で変換先が返したエラーは、そのエラーのクラスです。
+- ストリームの失敗のクラス: Responses API のストリームが上流のエラーで切れたときは `MidStreamFallbackError`（`error_code` は上流のエラーのステータス）、Messages API で本文の前に切れたときは `InternalServerError`（500）です。接続が切れたときは `ReadError`、止まったときは `ReadTimeout` で、`error_code` と `llm_provider` は空です（終わりの理由の前に閉じたときなどは[上流のストリームの終わり方](#上流のストリームの終わり方)）。相互変換の経路で変換先が返したエラーは、そのエラーのクラスです。
 - ストリームの失敗の usage: 上流のストリームの開始が報告した入力トークン数と、それまでに生成したテキストとツール引数のトークン数です。開始が入力を報告しない Responses API のストリームでは、LiteLLM と同じくリクエストから見積もります（何も生成していなければ usage はありません）。
 - 続けたストリームは、最初に切れた分だけを失敗として記録します。続きを書いたフォールバック先の成功は、そのとき送ったリクエストのパラメータ（減らした `max_output_tokens` など）で記録します。
 - 失敗の記録は `stream` を付けず、`model_parameters` にルーターの項目（`fallbacks`・`num_retries` など）を載せません。429 とコンテキスト長超過の `error_code` はステータスです。デプロイメントを選べなかった呼び出し（すべてクールダウン中など）は `RouterRateLimitError` で、`custom_llm_provider` と `api_base` は空です。
