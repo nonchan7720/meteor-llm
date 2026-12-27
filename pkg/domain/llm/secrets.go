@@ -78,7 +78,7 @@ func headerSecrets(name, v string) []string {
 	switch {
 	case strings.EqualFold(name, "cookie"):
 		out := []string{v}
-		for _, pair := range strings.Split(v, ";") {
+		for pair := range strings.SplitSeq(v, ";") {
 			_, value, _ := strings.Cut(pair, "=")
 			out = append(out, strings.TrimSpace(value), strings.Trim(strings.TrimSpace(value), `"`))
 		}
