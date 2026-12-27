@@ -3,6 +3,7 @@ package keyadmin_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,28 @@ func TestGenerate(t *testing.T) {
 	}
 }
 
+// TestGenerateStoredKey: a key that is stored already is answered as it was asked for, with the times
+// of the stored one, which does not change (LiteLLM's upsert updates nothing).
+func TestGenerateStoredKey(t *testing.T) {
+	t.Parallel()
+	const secret = "sk-my-own-key-123"
+	then := stored.Add(-time.Hour)
+	before := apikey.Key{Token: apikey.Hash(secret), KeyName: "sk-...-123", KeyAlias: "ci", UserID: "alice", TeamID: "t",
+		Metadata: map[string]any{"env": "prod"}, CreatedAt: then, UpdatedAt: then, CreatedBy: "default_user_id"}
+	s, repo := newService(before)
+	got, err := s.Generate(t.Context(), keyadmin.GenerateInput{Secret: secret, KeyAlias: "ci2", UserID: "bob", Duration: new("1d"), Blocked: new(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := got.Key; got.Secret != secret || k.Token != before.Token || k.KeyAlias != "ci2" || k.UserID != "bob" || k.TeamID != "" ||
+		k.ExpiresAt == nil || k.Blocked == nil || !*k.Blocked || !k.CreatedAt.Equal(then) || !k.UpdatedAt.Equal(then) {
+		t.Errorf("answered %+v", got)
+	}
+	if after, err := repo.Get(t.Context(), before.Token); err != nil || !reflect.DeepEqual(after, before) {
+		t.Errorf("stored %+v %v, want it unchanged", after, err)
+	}
+}
+
 func TestGenerateErrors(t *testing.T) {
 	t.Parallel()
 	s, _ := newService(apikey.Key{Token: apikey.Hash("sk-my-own-key-123"), KeyAlias: "ci"})
@@ -118,9 +141,6 @@ func TestGenerateErrors(t *testing.T) {
 			message: "Invalid user_id: at most 255 characters"}},
 		{keyadmin.GenerateInput{TeamID: strings.Repeat("t", 256)}, proxyError{status: 400, typ: "bad_request_error", param: "team_id",
 			message: "Invalid team_id: at most 255 characters"}},
-		// LiteLLM would overwrite the key: here it is refused
-		{keyadmin.GenerateInput{Secret: "sk-my-own-key-123"}, proxyError{status: 400, typ: "bad_request_error", param: "key",
-			message: "This key already exists. Choose another key, or leave key out to have one made."}},
 	} {
 		_, err := s.Generate(t.Context(), tt.in)
 		tt.want.isProxyError = true

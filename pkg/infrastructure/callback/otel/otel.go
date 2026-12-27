@@ -5,7 +5,9 @@
 // OTEL_EXPORTER (console, otlp_http / http/protobuf / http/json, otlp_grpc / grpc), the endpoint
 // from OTEL_EXPORTER_OTLP_ENDPOINT or OTEL_ENDPOINT, headers ("k=v,k2=v2") from
 // OTEL_EXPORTER_OTLP_HEADERS or OTEL_HEADERS, and the resource from OTEL_SERVICE_NAME,
-// OTEL_ENVIRONMENT_NAME, OTEL_MODEL_ID and OTEL_RESOURCE_ATTRIBUTES. callback_settings.otel takes
+// OTEL_ENVIRONMENT_NAME, OTEL_MODEL_ID and OTEL_RESOURCE_ATTRIBUTES. A variable set to an empty text
+// is used as it is, as LiteLLM's os.getenv does: an empty OTEL_EXPORTER_OTLP_ENDPOINT hides
+// OTEL_ENDPOINT, and an empty OTEL_SERVICE_NAME leaves the name to the SDK. callback_settings.otel takes
 // message_logging (default true): false leaves the prompts and the responses out of the spans.
 //
 // A traceparent header on the request puts the span in the caller's trace, and each guardrail run
@@ -24,6 +26,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +43,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
 )
 
 // Name is the callback name.
@@ -98,13 +102,14 @@ func newLogger(s callback.Settings, processor sdktrace.TracerProviderOption, log
 }
 
 // newResource is service.name, deployment.environment and model_id, overridden by
-// OTEL_RESOURCE_ATTRIBUTES.
+// OTEL_RESOURCE_ATTRIBUTES. Without a name the service is the SDK's unknown_service:<executable>,
+// and without a model id the service is.
 func newResource() (*resource.Resource, error) {
-	service := cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "litellm")
+	service := batch.Env("OTEL_SERVICE_NAME", "litellm")
 	base := resource.NewSchemaless(
-		attribute.String("service.name", service),
-		attribute.String("deployment.environment", cmp.Or(os.Getenv("OTEL_ENVIRONMENT_NAME"), "production")),
-		attribute.String("model_id", cmp.Or(os.Getenv("OTEL_MODEL_ID"), service)),
+		attribute.String("service.name", cmp.Or(service, "unknown_service:"+filepath.Base(os.Args[0]))),
+		attribute.String("deployment.environment", batch.Env("OTEL_ENVIRONMENT_NAME", "production")),
+		attribute.String("model_id", cmp.Or(batch.Env("OTEL_MODEL_ID", service), service)),
 	)
 	env, err := resource.New(context.Background(), resource.WithFromEnv())
 	if err != nil {
@@ -113,37 +118,63 @@ func newResource() (*resource.Resource, error) {
 	return resource.Merge(base, env)
 }
 
-// exporterName is the exporter to use: the one named, or console, except that an endpoint with
-// console sends OTLP/HTTP (LiteLLM's OpenTelemetryConfig infers otlp_http).
+// exporterName is the exporter to use: the one named, except that an endpoint with console sends
+// OTLP/HTTP (LiteLLM's OpenTelemetryConfig infers otlp_http).
 func exporterName(exporter, endpoint string) string {
-	exporter = cmp.Or(exporter, "console")
 	if exporter == "console" && endpoint != "" {
 		return "otlp_http"
 	}
 	return exporter
 }
 
+// The collectors the OTLP exporters send to without an endpoint: opentelemetry-python's defaults,
+// which do not use TLS as Go's do.
+const (
+	defaultHTTPEndpoint = "http://localhost:4318/v1/traces"
+	defaultGRPCEndpoint = "http://localhost:4317"
+)
+
+// exporterFromEnv is the exporter the environment names; any name but the OTLP ones, an empty one
+// among them, prints the spans.
 func exporterFromEnv(ctx context.Context) (sdktrace.SpanExporter, error) {
-	endpoint := cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), os.Getenv("OTEL_ENDPOINT"))
-	exporter := exporterName(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"), os.Getenv("OTEL_EXPORTER")), endpoint)
-	headers := Headers(cmp.Or(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"), os.Getenv("OTEL_HEADERS")))
+	endpoint := batch.Env("OTEL_EXPORTER_OTLP_ENDPOINT", os.Getenv("OTEL_ENDPOINT"))
+	exporter := exporterName(batch.Env("OTEL_EXPORTER_OTLP_PROTOCOL", batch.Env("OTEL_EXPORTER", "console")), endpoint)
+	headers := Headers(batch.Env("OTEL_EXPORTER_OTLP_HEADERS", os.Getenv("OTEL_HEADERS")))
 	switch exporter {
 	case "otlp_http", "http/protobuf", "http/json":
 		opts := []otlptracehttp.Option{otlptracehttp.WithHeaders(headers)}
-		if endpoint != "" {
+		switch {
+		case endpoint != "":
 			opts = append(opts, otlptracehttp.WithEndpointURL(TracesEndpoint(endpoint)))
+		case os.Getenv(tracesEndpointEnv) == "":
+			opts = append(opts, otlptracehttp.WithEndpointURL(defaultHTTPEndpoint))
 		}
 		return otlptracehttp.New(ctx, opts...)
 	case "otlp_grpc", "grpc":
 		opts := []otlptracegrpc.Option{otlptracegrpc.WithHeaders(headers)}
-		if endpoint != "" {
+		switch {
+		case endpoint != "":
 			opts = append(opts, otlptracegrpc.WithEndpointURL(endpoint))
+		case os.Getenv(tracesEndpointEnv) == "":
+			// opentelemetry-python's gRPC exporter takes an empty OTEL_EXPORTER_OTLP_ENDPOINT as the
+			// collector's address: every export fails
+			opts = append(opts, grpcEndpoint(batch.Env("OTEL_EXPORTER_OTLP_ENDPOINT", defaultGRPCEndpoint)))
 		}
 		return otlptracegrpc.New(ctx, opts...)
 	default:
 		return stdouttrace.New()
 	}
 }
+
+func grpcEndpoint(endpoint string) otlptracegrpc.Option {
+	if endpoint == "" {
+		return otlptracegrpc.WithEndpoint("")
+	}
+	return otlptracegrpc.WithEndpointURL(endpoint)
+}
+
+// tracesEndpointEnv is the endpoint the OpenTelemetry SDKs read themselves when they are given none.
+const tracesEndpointEnv = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
 
 // TracesEndpoint points an OTLP/HTTP endpoint at /v1/traces (LiteLLM's _normalize_otel_endpoint).
 func TracesEndpoint(endpoint string) string {

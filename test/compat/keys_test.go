@@ -258,6 +258,29 @@ func TestKeys(t *testing.T) {
 			refused(generate(`{"key_alias":"m2","max_budget":1}`)),
 			refused(generate(`{"key_alias":"m3","key_type":"management"}`)),
 		}},
+		// making a stored key again answers as if it were made and leaves what is stored as it is
+		// (insert_data's upsert updates nothing)
+		{name: "generate/existing-key", steps: []keyStep{
+			generate(fmt.Sprintf(`{"key":%q,"key_alias":"alice","user_id":"u-alice","metadata":{"env":"prod"},"duration":"30d"}`, keyAlice)),
+			generate(fmt.Sprintf(`{"key":%q,"key_alias":"bob"}`, keyBob)),
+			// its own alias is taken all the same
+			generate(fmt.Sprintf(`{"key":%q,"key_alias":"alice"}`, keyAlice)),
+			generate(fmt.Sprintf(`{"key":%q,"key_alias":"alice2","user_id":"u-2","metadata":{"env":"dev"},"duration":"1d","blocked":true}`, keyAlice)),
+			step(http.MethodGet, "/key/info?key="+keyAlice, ""),
+			step(http.MethodGet, "/key/list?return_full_object=true&sort_by=updated_at&sort_order=asc", ""),
+			step(http.MethodGet, "/key/list?return_full_object=true&sort_by=created_at&sort_order=asc", ""),
+			step(http.MethodGet, "/key/list?key_alias=alice2", ""),
+			as("Authorization", "Bearer "+keyAlice, "/v1/models"),
+			generate(fmt.Sprintf(`{"key":%q}`, keyAlice)),
+			generate(fmt.Sprintf(`{"key":%q,"duration":"soon"}`, keyAlice)),
+			step(http.MethodGet, "/key/info?key="+keyAlice, ""),
+			// a virtual key may not, not even its own
+			{name: "generate its own key as the key", req: clientRequest{Path: "/key/generate", Body: fmt.Sprintf(`{"key":%q,"blocked":true}`, keyAlice), NoAuth: true,
+				Header: map[string]string{"Authorization": "Bearer " + keyAlice}}},
+			{name: "generate another's key as the key", req: clientRequest{Path: "/key/generate", Body: fmt.Sprintf(`{"key":%q,"blocked":true}`, keyBob), NoAuth: true,
+				Header: map[string]string{"Authorization": "Bearer " + keyAlice}}},
+			step(http.MethodGet, "/key/info?key="+keyBob, ""),
+		}},
 		{name: "generate/duration", steps: []keyStep{
 			generate(`{"key_alias":"d1","duration":"30d"}`),
 			generate(`{"key_alias":"d2","duration":"45"}`),

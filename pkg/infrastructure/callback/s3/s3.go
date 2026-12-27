@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +82,8 @@ type S3Logger struct {
 	concurrency int
 	logger      *slog.Logger
 	batch       *batch.Batcher[element]
+	// regionErr is why no object can be uploaded: the region is empty.
+	regionErr error
 }
 
 // New builds the callback and its S3 client from the settings.
@@ -89,8 +92,9 @@ func New(s callback.Settings, logger *slog.Logger) (*S3Logger, error) {
 	if err != nil {
 		return nil, err
 	}
+	region, regionErr := regionName(cfg.RegionName)
 	awsCfg, err := awsconfig.FromCredentials(context.Background(), awsconfig.Credentials{
-		Region:          cfg.RegionName,
+		Region:          region,
 		AccessKeyID:     cfg.AccessKeyID,
 		SecretAccessKey: cfg.SecretAccessKey,
 		SessionToken:    cfg.SessionToken,
@@ -108,7 +112,27 @@ func New(s callback.Settings, logger *slog.Logger) (*S3Logger, error) {
 			o.UsePathStyle = !cfg.UseVirtualHostedStyle.Bool()
 		}
 	})
-	return newLogger(cfg, client, logger), nil
+	l := newLogger(cfg, client, logger)
+	l.regionErr = regionErr
+	return l, nil
+}
+
+// regionName is the bucket's region: the setting's, else AWS_REGION, else AWS_REGION_NAME (this
+// callback's order, _region_from_environment), else empty for the AWS configuration's. A variable set
+// to an empty text is a region no upload can be signed for: the error of every upload.
+func regionName(setting string) (string, error) {
+	if setting != "" {
+		return setting, nil
+	}
+	for _, name := range []string{"AWS_REGION", "AWS_REGION_NAME"} {
+		if v, ok := os.LookupEnv(name); ok {
+			if v == "" {
+				return "", fmt.Errorf("invalid AWS region: %s is set to an empty text", name)
+			}
+			return v, nil
+		}
+	}
+	return "", nil
 }
 
 // NewWithS3 builds the callback with an S3 client.
@@ -270,6 +294,9 @@ func (l *S3Logger) upload(ctx context.Context, items []element) []element {
 }
 
 func (l *S3Logger) put(ctx context.Context, e element) error {
+	if l.regionErr != nil {
+		return l.regionErr
+	}
 	in := &awss3.PutObjectInput{
 		Bucket:             aws.String(l.cfg.BucketName),
 		Key:                aws.String(e.key),

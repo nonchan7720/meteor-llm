@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -190,6 +191,13 @@ func TestBatchSizeFlush(t *testing.T) {
 
 func TestConfigErrors(t *testing.T) {
 	t.Setenv("GENERIC_LOGGER_ENDPOINT", "")
+	// one set to an empty text is an endpoint for LiteLLM: the proxy starts
+	if l, err := genericapi.New(callback.Settings{}, slog.Default()); err != nil {
+		t.Error(err)
+	} else {
+		_ = l.Close(t.Context())
+	}
+	_ = os.Unsetenv("GENERIC_LOGGER_ENDPOINT")
 	for name, s := range map[string]callback.Settings{
 		"no endpoint": {},
 		"bad format":  {"endpoint": "http://x", "log_format": "xml"},
