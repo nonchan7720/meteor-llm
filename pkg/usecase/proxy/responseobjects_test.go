@@ -238,6 +238,77 @@ func TestNamedContainersAreNotClaimed(t *testing.T) {
 	}
 }
 
+// What a background response has is its maker's, whoever reads it first.
+func TestReadsRecordForTheMaker(t *testing.T) {
+	t.Parallel()
+	response := strings.Replace(interpreted, `"object":"response"`, `"object":"response","background":true`, 1)
+	teamKey := hook.UserAPIKeyAuth{APIKeyHash: "team", TeamID: "red"}
+	mateKey := hook.UserAPIKeyAuth{APIKeyHash: "mate", UserID: "mate", TeamID: "red"}
+	named := []string{`{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_1"}]}`, referencing("msg_1")}
+	for _, c := range []struct{ maker, reader hook.UserAPIKeyAuth }{{aliceKey, adminKey}, {teamKey, mateKey}, {teamKey, adminKey}, {aliceKey, aliceKey}} {
+		for _, ct := range []hook.CallType{hook.CallTypeGetResponses, hook.CallTypeCancelResponses} {
+			e, _ := newItemsEnv(t)
+			e.gw.reply = reply(200, "application/json", `{"id":"resp_up","object":"response","model":"gpt-4o","status":"queued","background":true,"output":[]}`)
+			w, err := e.as(c.maker, `{"model":"gpt","input":"x","background":true,"tools":[{"type":"code_interpreter","container":{"type":"auto"}}]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, _ := decode(t, w.Body.Bytes())["id"].(string)
+			e.gw.reply = reply(200, "application/json", response)
+			if _, err := e.op(c.reader, ct, id); err != nil {
+				t.Fatal(err)
+			}
+			e.gw.reply = reply(200, "application/json", storedReply)
+			for _, body := range named {
+				if _, err := e.as(c.maker, body); err != nil {
+					t.Errorf("read by %s: its maker %s: %s: %v", c.reader.APIKeyHash, c.maker.APIKeyHash, body, err)
+				}
+				if _, err := e.as(bobKey, body); !isForbidden(err) {
+					t.Errorf("read by %s: another: %s: %v", c.reader.APIKeyHash, body, err)
+				}
+			}
+		}
+	}
+	// nobody knows whose this one is: its maker may go on as before
+	store := &itemStore{}
+	e := newOwnedEnv(t, nil, proxy.WithResponseIDSecurity(responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: store, AllowUnmanaged: true})))
+	e.gw.reply = reply(200, "application/json", response)
+	for _, who := range []hook.UserAPIKeyAuth{bobKey, adminKey} {
+		if _, err := e.op(who, hook.CallTypeGetResponses, routedID); err != nil || len(store.items) != 0 {
+			t.Errorf("%s: %v, recorded %+v", who.APIKeyHash, err, store.items)
+		}
+	}
+}
+
+// The container of an earlier call that is not the caller's has one stand-in, whichever provider it goes to.
+func TestStandInOnAzure(t *testing.T) {
+	t.Parallel()
+	security := responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}})
+	var sent []string
+	for _, model := range []string{"gpt-az", "gpt"} {
+		e := newEnvOf(t, azureDeployments)
+		e.svc = proxy.New(azureDeployments, e.gw, nil, e.cbs, proxy.WithResponseIDSecurity(security))
+		e.gw.reply = reply(200, "application/json", storedReply)
+		if _, err := (&ownedEnv{e}).as(bobKey, `{"model":"`+model+`","input":[{"type":"code_interpreter_call","id":"ci_1","code":"1","container_id":"cntr_1","outputs":null}]}`); err != nil {
+			t.Fatal(err)
+		}
+		_, body := e.gw.last(t)
+		sent = append(sent, fmt.Sprint(body["input"]))
+	}
+	if sent[0] != sent[1] || strings.Contains(sent[0], "cntr_1 ") {
+		t.Errorf("sent %s to Azure, %s to OpenAI", sent[0], sent[1])
+	}
+	// the client that writes a stand-in names a container no one made
+	_, id, _ := strings.Cut(sent[0], "container_id:")
+	id, _, _ = strings.Cut(id, " ")
+	e := newEnvOf(t, azureDeployments)
+	e.svc = proxy.New(azureDeployments, e.gw, nil, e.cbs, proxy.WithResponseIDSecurity(security))
+	body := `{"model":"gpt-az","input":[{"type":"code_interpreter_call","id":"ci_1","code":"1","container_id":"cntr_1","outputs":null}],"tools":[{"type":"code_interpreter","container":"` + id + `"}]}`
+	if _, err := (&ownedEnv{e}).as(bobKey, body); !isForbidden(err) {
+		t.Errorf("a stand-in %q to run in: %v", id, err)
+	}
+}
+
 // What is sent is checked as the provider gets it: Azure's gets the fields of a tool's function in the tool.
 func TestObjectsAzureIsSent(t *testing.T) {
 	t.Parallel()

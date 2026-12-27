@@ -27,6 +27,8 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 	s := c.s.responseIDs
 	extra, _ := fields["extra_body"].(map[string]any)
 	named := responseid.Objects(fields)
+	// the check of what is sent finds what the first one wrote
+	named.Containers = slices.DeleteFunc(named.Containers, func(n responseid.Container) bool { return n.Past && c.standIns[n.ID] })
 	if responses {
 		named.Items = append(responseid.InputItems(fields["input"]), responseid.InputItems(extra["input"])...)
 	}
@@ -36,6 +38,12 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 	}
 	if err != nil {
 		return nil, unchecked(ctx, err)
+	}
+	for id := range v.Hidden {
+		if c.standIns == nil {
+			c.standIns = map[string]bool{}
+		}
+		c.standIns[s.StandIn(id)] = true
 	}
 	if len(v.Others)+len(v.Hidden) > 0 {
 		without := func(input any) any { return s.WithoutContainers(s.WithoutIDs(input, v.Others), v.Hidden) }
@@ -256,7 +264,9 @@ func (c *call) giveEvent(ctx context.Context, data []byte) {
 	}
 }
 
-// recordItems records what was seen. The answer goes out whether that fails or not: it cannot be named then.
+// recordItems records what was seen for the caller, or for whom the response it reads was made: another who may read it,
+// a team-mate or the admin, does not own what it has. What is in a response whose maker is not known is not recorded. The
+// answer goes out whether that fails or not: it cannot be named then.
 func (c *call) recordItems(ctx context.Context) {
 	ids, containers, files := c.items.Take()
 	if len(ids)+len(containers)+len(files) == 0 {
@@ -265,7 +275,14 @@ func (c *call) recordItems(ctx context.Context) {
 	// the client may leave before the answer ends, and ask for it again
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), itemsTimeout)
 	defer cancel()
-	claims, err := c.s.responseIDs.Claims(ctx, containers, c.req.Auth)
+	whose := c.req.Auth
+	if c.reads() {
+		if c.addressed.Maker == (responseid.Maker{}) {
+			return
+		}
+		whose = c.addressed.Maker.Auth()
+	}
+	claims, err := c.s.responseIDs.Claims(ctx, containers, whose)
 	if err != nil {
 		slog.ErrorContext(ctx, "looking up the containers of an answer: they cannot be named", "containers", len(containers), "err", err)
 		claims = containers
@@ -275,7 +292,7 @@ func (c *call) recordItems(ctx context.Context) {
 			ids = append(ids, id)
 		}
 	}
-	if err := c.s.responseIDs.RecordItems(ctx, ids, files, c.req.Auth); err != nil {
+	if err := c.s.responseIDs.RecordItems(ctx, ids, files, whose); err != nil {
 		slog.ErrorContext(ctx, "recording what an answer gave its caller: it cannot be named", "items", len(ids), "files", len(files), "err", err)
 	}
 }
