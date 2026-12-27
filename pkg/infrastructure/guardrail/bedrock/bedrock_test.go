@@ -396,3 +396,25 @@ func TestUnreached(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 }
+
+// An answer that is no verdict fails the call, whatever its status: nothing was checked.
+func TestAnswerWithoutVerdict(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{
+		`{"Output":{"__type":"com.amazon.coral.service#ThrottlingException"},"Version":"1.0"}`,
+		`{"__type":"InternalServerException","message":"no"}`,
+		`{"Output":{"__type":"x#AccessDeniedException"},"action":"NONE"}`,
+		`{}`,
+	} {
+		for _, inputType := range []guardrail.InputType{guardrail.InputRequest, guardrail.InputResponse} {
+			srv, _ := fakeBedrock(t, 200, body)
+			_, req, err := apply(t, newGuardrail(t, srv.URL, nil), []string{"hi"}, inputType)
+			if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != 500 {
+				t.Errorf("%s of %s: err = %v", body, inputType, err)
+			}
+			if got := req.GuardrailInformation[0].GuardrailStatus; got != hook.GuardrailFailedToRespond {
+				t.Errorf("%s of %s: logged %s", body, inputType, got)
+			}
+		}
+	}
+}
