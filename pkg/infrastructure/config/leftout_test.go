@@ -139,6 +139,9 @@ func TestLeftOutLog(t *testing.T) {
 			t.Errorf("%s: unserved = %v", name, !want)
 		}
 	}
+	if u, ok := all.Listed("True"); !ok || u.Provider != llm.ProviderOpenAI || u.UpstreamModel != "x" {
+		t.Errorf("%+v", u)
+	}
 	d, _ := all.Find("d")
 	if h := d.BadExtraHeaders; h == nil || *h != (llm.BadExtraHeaders{Header: "x-a", Type: "int"}) || !maps.Equal(d.ExtraHeaders, map[string]string{"x-b": "b"}) {
 		t.Errorf("%+v %v", h, d.ExtraHeaders)

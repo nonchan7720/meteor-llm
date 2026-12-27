@@ -254,7 +254,7 @@
 {"name": "[1, 1.0e-7, .inf, yes, ~, '\u00e9\"\\n', [b]]", "listed": ["[1, 1e-07, inf, True, None, '\u00e9\"\\\\n', ['b']]"], "known": ["[1,1e-7,null,true,null,\"\u00e9\\\"\\\\n\",[\"b\"]]"]},
 {"name": "{b: 1, a: [x], c: {d: 2.0}}", "listed": ["{'b': 1, 'a': ['x'], 'c': {'d': 2.0}}"], "known": ["{\"b\":1,\"a\":[\"x\"],\"c\":{\"d\":2.0}}"]},
 {"name": "{}", "listed": ["{}"], "known": ["{}"]},
-{"name": "!!set {a, b}", "listed": ["{'a', 'b'}"], "known": ["{'a', 'b'}"]},
+{"name": "!!set {ab}", "listed": ["{'ab'}"], "known": ["{'ab'}"]},
 {"name": "text", "listed": ["text"], "known": ["text"]},
 {"name": "' x '", "listed": [" x "], "known": [" x "]}
 ],

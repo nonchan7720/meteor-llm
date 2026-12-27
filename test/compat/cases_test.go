@@ -477,6 +477,8 @@ func TestProxyEdges(t *testing.T) {
 		{name: "models", req: clientRequest{Method: http.MethodGet, Path: "/v1/models"}},
 		{name: "unknown-model/responses", req: clientRequest{Path: "/v1/responses", Body: `{"model":"nope","input":"hi"}`}, logs: 1},
 		{name: "unknown-model/messages", req: clientRequest{Path: "/v1/messages", Body: `{"model":"nope","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`}, logs: 1},
+		// one the models list names and the router does not
+		{name: "unknown-model/listed", req: clientRequest{Path: "/v1/responses", Body: `{"model":"True","input":"hi"}`}, logs: 1},
 		{name: "invalid-json", req: clientRequest{Path: "/v1/responses", Body: `{"model":`}, logs: 1},
 		{
 			name:    "messages/upstream-429",

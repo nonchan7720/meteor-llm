@@ -847,6 +847,22 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
     model_info:
       base_model: 4.10
   # one the models list names and no call reaches
+  - model_name: router-left-out-two
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      base_model: 4.10
+  # one the models list names and no call reaches
+  - model_name: router-left-out-three
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      base_model: 4.10
+  # one the models list names and no call reaches
   - model_name: true
     litellm_params:
       model: openai/gpt-upstream
@@ -872,6 +888,101 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_base: {{.Upstream}}
       api_key: sk-upstream-anthropic
       extra_headers: {x-team: yes}
+  - model_name: router-header-claude-date
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: {x-team: 2024-10-21}
+  - model_name: router-header-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: {x-team: 5}
+  - model_name: router-header-name
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: {5: a}
+  - model_name: router-header-list
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      extra_headers: [x-team]
+  - model_name: router-base-model-openai
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      base_model: 5
+  - model_name: router-base-model-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      base_model: 5
+  - model_name: router-header-name-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: {5: a}
+  - model_name: router-header-name-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: {5: a}
+  - model_name: router-base-model-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      base_model: 5
+  - model_name: router-base-model-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      base_model: 5
+  - model_name: router-header-name-converse
+    litellm_params:
+      model: bedrock/converse/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: {5: a}
+  - model_name: router-header-invoke
+    litellm_params:
+      model: bedrock/invoke/anthropic.claude-3-haiku-20240307-v1:0
+      aws_bedrock_runtime_endpoint: {{.Upstream}}
+      aws_region_name: us-east-1
+      aws_access_key_id: AKIDCOMPAT
+      aws_secret_access_key: compat-secret
+      extra_headers: {x-team: 5}
+  - model_name: router-header-list-claude
+    litellm_params:
+      model: anthropic/claude-upstream
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+      extra_headers: [x-team]
+  - model_name: router-header-list-azure
+    litellm_params:
+      model: azure/gpt-azure-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+      extra_headers: [x-team]
   # its key is the one the environment_variables set
   - model_name: router-environment
     litellm_params:

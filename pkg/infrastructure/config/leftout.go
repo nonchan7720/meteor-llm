@@ -86,7 +86,11 @@ func leaveOut(root *yaml.Node) (kept []entry, out []llm.Unserved) {
 		}
 		if group != listed {
 			slog.Warn("no call reaches a deployment: its model_name is not a string", "model_list", i, "model_name", listed)
-			out = append(out, llm.Unserved{Group: group, Listed: listed, Before: len(kept)})
+			provider, model := "", ""
+			if n := field(field(m, "litellm_params"), "model"); n != nil {
+				provider, model, _ = strings.Cut(n.Value, "/")
+			}
+			out = append(out, llm.Unserved{Group: group, Listed: listed, Provider: llm.Provider(provider), UpstreamModel: model, Before: len(kept)})
 			continue
 		}
 		if info := field(m, "model_info"); info != nil && info.Tag != "!!map" {
