@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -35,7 +36,8 @@ type ScannedTexts struct {
 	guardrail string
 }
 
-// NewScannedTexts remembers in store for ttl the texts the named guardrail let through.
+// NewScannedTexts remembers in store for ttl the texts that the guardrail let through, which it names with its
+// Fingerprint.
 func NewScannedTexts(store TextStore, ttl time.Duration, guardrail string) *ScannedTexts {
 	return &ScannedTexts{store: store, ttl: ttl, guardrail: guardrail}
 }
@@ -87,6 +89,22 @@ func (s *ScannedTexts) session(req *hook.Request, event EventHook) string {
 	}
 	// the client chooses the id: with that of another key's it must not learn what was sent there
 	return req.Auth.APIKeyHash + ":" + session
+}
+
+// credential names a parameter that says who asks, not what is checked.
+var credential = regexp.MustCompile("(?i)key|secret|token|password|credential")
+
+// Fingerprint tells the guardrail b with params from one that is set otherwise, but for its credentials. What one let
+// through is not known to pass the other, though they have the same name.
+func (b Base) Fingerprint(params Params) (string, error) {
+	b.Scanned = nil
+	kept := maps.Clone(params)
+	maps.DeleteFunc(kept, func(name string, _ any) bool { return credential.MatchString(name) })
+	set, err := json.Marshal([]any{b, kept})
+	if err != nil {
+		return "", err
+	}
+	return hash(string(set)), nil
 }
 
 func (s *ScannedTexts) key(session string) string {

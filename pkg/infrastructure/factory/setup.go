@@ -67,12 +67,16 @@ func Guardrails(cfg *config.Config, reg *GuardrailRegistry, scanned guardrail.Te
 		if err != nil {
 			return nil, fmt.Errorf("guardrail %s: %w", e.GuardrailName, err)
 		}
-		base := e.Base(cfg.LiteLLMSettings)
+		base, params := e.Base(cfg.LiteLLMSettings), guardrail.Params(e.LiteLLMParams.Params)
 		// what is masked cannot be written back to a text that is left out, so one that masks checks them all
 		if bool(e.LiteLLMParams.OnlyNewMessages) && !base.MaskRequestContent && !base.MaskResponseContent {
-			base.Scanned = guardrail.NewScannedTexts(scanned, ttl, base.Name)
+			settings, err := base.Fingerprint(params)
+			if err != nil {
+				return nil, fmt.Errorf("guardrail %s: %w", e.GuardrailName, err)
+			}
+			base.Scanned = guardrail.NewScannedTexts(scanned, ttl, base.Name+":"+settings)
 		}
-		g, err := newGuardrail(base, guardrail.Params(e.LiteLLMParams.Params))
+		g, err := newGuardrail(base, params)
 		if err != nil {
 			return nil, fmt.Errorf("guardrail %s: %w", e.GuardrailName, err)
 		}

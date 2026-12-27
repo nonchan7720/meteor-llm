@@ -142,7 +142,8 @@ Bedrock（`guardrail: bedrock`）は AWS SDK v2 を使い、`guardrailIdentifier
 - **セッション**: `x-litellm-trace-id` などのヘッダ、`metadata.user_id`（Claude Code の形式）、`litellm_session_id`、`baggage` ヘッダの `session.id`、`metadata.session_id` の順に探します。`logging_only` は `litellm_session_id` を使いません。
 - **すべて検査するとき**: セッションがわからないとき、保存先が応答しないとき、`mask_request_content` か `mask_response_content` が true のとき。新しい文章に伏せ字にするものがあったときも、リクエスト全体を検査し直します。
 - ブロックした文章と伏せ字にした文章は覚えないので、毎回検査します。
-- **検査しないもの**: 前に通った文章は、ガードレールの設定を変えたあとも、期限が切れるまで検査しません。新しい文章は前の文章と一緒に渡さないため、2 つを合わせて初めて問題になる内容は見つかりません。
+- **設定を変えたとき**: ガードレールの設定（識別子、版、検査する範囲など、認証情報のほか）を変えると、前に通った文章も検査し直します。
+- **検査しないもの**: Bedrock の側で中身だけを変えたとき（`DRAFT` 版のポリシーをその場で直したときなど）は、前に通った文章を期限が切れるまで検査しません。新しい文章は前の文章と一緒に渡さないため、2 つを合わせて初めて問題になる内容は見つかりません。
 - 画像、ファイル、応答は毎回検査します。
 
 LiteLLM がツールの結果として扱わない文章は、`skip_tool_message_in_guardrail` でも検査します。例は、ツールの結果のブロックに `content` と並んで書かれた `text` です。
