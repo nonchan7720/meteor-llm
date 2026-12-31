@@ -735,6 +735,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	if blocked := cs.guard(ctx); blocked != nil {
 		return c.blockOr(ctx, cs.w, blocked)
 	}
+	cs.start(h)
 	cs.writeGuarded()
 	c.logStream(ctx, h, err)
 	return nil
@@ -750,18 +751,29 @@ func failureOf(err error) (int, string) {
 
 // failStarted ends the answer of a call no attempt served, once a stream was its answer, with the
 // failure err: one whose response started (a keepalive went out), and one of the Responses API, whose
-// last stream's events so far come first. LiteLLM's proxy answers either with a stream.
-func (cs *clientStream) failStarted(ctx context.Context, err error) {
+// last stream's events so far come first. LiteLLM's proxy answers either with a stream, which tells
+// the client the error a failure hook gives in place of err. The post_call guardrails check what the
+// client gets first, as they do in end: failStarted returns their verdict when they block it.
+func (cs *clientStream) failStarted(ctx context.Context, err error) error {
 	c := cs.c
-	status, message := failureOf(err)
 	h := cs.last
 	if c.in.CallType == hook.CallTypeResponses {
 		_ = h.flush()
 	}
 	cs.failing = true
+	status, message := failureOf(c.failureHooks(ctx, err))
 	_ = cs.send(h, cs.ending.failure(status, message, ""))
-	_ = c.failureHooks(ctx, err)
+	c.response = h.assembler.Response()
+	blocked := cs.guard(ctx)
+	// the call has no answer to log
+	c.response = nil
+	if blocked != nil {
+		return c.blockOr(ctx, cs.w, blocked)
+	}
+	cs.start(h)
+	cs.writeGuarded()
 	c.log(ctx, err)
+	return nil
 }
 
 // guard runs the post_call guardrails on the response the client gets: the text of the streams a

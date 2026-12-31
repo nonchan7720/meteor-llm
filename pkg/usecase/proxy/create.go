@@ -231,9 +231,8 @@ func (c *call) run(ctx context.Context, w Sink) error {
 				return err
 			}
 		}
-		if cs.started || cs.last != nil && c.in.CallType == hook.CallTypeResponses {
-			cs.failStarted(ctx, err)
-			return nil
+		if cs.started || len(cs.guarded) > 0 || cs.last != nil && c.in.CallType == hook.CallTypeResponses {
+			return cs.failStarted(ctx, err)
 		}
 		if _, ok := errors.AsType[*streamStartFailure](err); ok || cs.last != nil && c.in.CallType == hook.CallTypeAnthropicMessages {
 			cs.attempted(cs.fallbacks)
@@ -1160,9 +1159,10 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		w.Header().Del("x-litellm-call-id")
 	}
 	switch {
-	case isStreamFailure(err) || c.in.CallType == hook.CallTypeAnthropicMessages && c.stream != nil && c.stream.last != nil:
+	case isStreamFailure(err) || c.in.CallType == hook.CallTypeAnthropicMessages && c.stream != nil && c.stream.last != nil && !c.served:
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
-		// logging object, which the stream's start gave a breakdown of zeros
+		// logging object, which the stream's start gave a breakdown of zeros. A stream that served the
+		// call did not fail: a post_call guardrail refused it, as it refuses any other answer
 		c.streamFailed = true
 		setHeaders(w.Header(), cost.StreamHeaders())
 	case c.reachedHandler(err):
