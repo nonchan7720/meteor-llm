@@ -95,6 +95,8 @@ type call struct {
 	// failure before its stream was, ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
 	failureLogged, attemptLogged, ended, served bool
+	// checked is set once the during_call checks let the call through
+	checked bool
 	// unreadable is set when the body is no JSON object, unknownModel when it names no model of the
 	// proxy's: the call is refused before a deployment is asked
 	unreadable, unknownModel bool
@@ -740,10 +742,11 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 }
 
 // moderated answers the call with answer while the during_call guardrails and moderation hooks
-// run; a rejection cancels it.
+// run; a rejection cancels it. They check the call, not each attempt: LiteLLM runs them once, beside
+// the router's call, and what a retry or a fallback sends is not checked again.
 func (c *call) moderated(ctx context.Context, answer func(context.Context) (*llm.UpstreamResponse, error)) (*llm.UpstreamResponse, error) {
 	moderations := c.moderations()
-	if len(moderations) == 0 {
+	if c.checked || len(moderations) == 0 {
 		return answer(ctx)
 	}
 	// The call is canceled when a check rejects it; else when its response is closed, so a stream is
@@ -764,12 +767,18 @@ func (c *call) moderated(ctx context.Context, answer func(context.Context) (*llm
 			return nil, router.Final(err)
 		}
 	}
+	c.checked = true
 	r := <-done
 	if r.err != nil {
 		cancel()
 		return nil, r.err
 	}
-	r.resp.Body = &cancelOnClose{ReadCloser: r.resp.Body, cancel: cancel}
+	body := &cancelOnClose{ReadCloser: r.resp.Body, cancel: cancel}
+	if relayed, ok := r.resp.Body.(llm.RelayedBody); ok {
+		r.resp.Body = &cancelRelayedOnClose{cancelOnClose: body, relayed: relayed}
+	} else {
+		r.resp.Body = body
+	}
 	return r.resp, nil
 }
 
@@ -785,14 +794,16 @@ func (b *cancelOnClose) Close() error {
 	return err
 }
 
-// Failure is the failure of the provider's stream that the body reports when it is a relayed
-// stream's (llm.RelayedBody), nil else.
-func (b *cancelOnClose) Failure() error {
-	if r, ok := b.ReadCloser.(llm.RelayedBody); ok {
-		return r.Failure()
-	}
-	return nil
+// cancelRelayedOnClose is a relayed stream's body (llm.RelayedBody) that cancels its call once
+// closed. Only such a body has a Failure: the proxy reads any other stream as the transport
+// delivers it (see clientStream.open).
+type cancelRelayedOnClose struct {
+	*cancelOnClose
+	relayed llm.RelayedBody
 }
+
+// Failure is the failure of the provider's stream that the body reports.
+func (b *cancelRelayedOnClose) Failure() error { return b.relayed.Failure() }
 
 // moderations are the during_call checks.
 func (c *call) moderations() []func(context.Context) error {
