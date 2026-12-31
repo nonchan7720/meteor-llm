@@ -12,6 +12,8 @@ import (
 // Tx is a transactional client that is created by calling Client.Tx().
 type Tx struct {
 	config
+	// BlockedText is the client for interacting with the BlockedText builders.
+	BlockedText *BlockedTextClient
 	// CostBatch is the client for interacting with the CostBatch builders.
 	CostBatch *CostBatchClient
 	// CostLimit is the client for interacting with the CostLimit builders.
@@ -151,6 +153,7 @@ func (tx *Tx) Client() *Client {
 }
 
 func (tx *Tx) init() {
+	tx.BlockedText = NewBlockedTextClient(tx.config)
 	tx.CostBatch = NewCostBatchClient(tx.config)
 	tx.CostLimit = NewCostLimitClient(tx.config)
 	tx.CostSpend = NewCostSpendClient(tx.config)
@@ -164,7 +167,7 @@ func (tx *Tx) init() {
 // of them in order to commit or rollback the transaction.
 //
 // If a closed transaction is embedded in one of the generated entities, and the entity
-// applies a query, for example: CostBatch.QueryXXX(), the query will be executed
+// applies a query, for example: BlockedText.QueryXXX(), the query will be executed
 // through the driver which created this transaction.
 //
 // Note that txDriver is not goroutine safe.

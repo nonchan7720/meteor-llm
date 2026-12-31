@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
@@ -76,10 +77,11 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			costbatch.Table:  costbatch.ValidColumn,
-			costlimit.Table:  costlimit.ValidColumn,
-			costspend.Table:  costspend.ValidColumn,
-			virtualkey.Table: virtualkey.ValidColumn,
+			blockedtext.Table: blockedtext.ValidColumn,
+			costbatch.Table:   costbatch.ValidColumn,
+			costlimit.Table:   costlimit.ValidColumn,
+			costspend.Table:   costspend.ValidColumn,
+			virtualkey.Table:  virtualkey.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)
