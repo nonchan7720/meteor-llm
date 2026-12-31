@@ -87,7 +87,7 @@ func TestVectorStores(t *testing.T) {
 			{"anyone", false, anyone, ""},
 			{"open none", true, none, want.openNone}, {"open empty", true, empty, want.openNone}, {"open ok", true, ok, want.openOK}, {"open admin", true, admin, ""},
 		} {
-			err := responseid.VectorStores{Open: c.open}.Authorize(fields, c.auth, false, nil)
+			err := responseid.VectorStores{Open: c.open}.Authorize(fields, c.auth, false, false, nil)
 			if got := refusal(err); got != c.want || (err != nil) != (c.want != "") {
 				t.Errorf("%s: %s: %v, want %q", c.name, body, err, c.want)
 			}
@@ -96,7 +96,7 @@ func TestVectorStores(t *testing.T) {
 	// a parameter its provider does not take is left out where the keys are open, with what no list of strings hides
 	mixed := map[string]any{"vector_store_ids": []any{"vs_ok", 1}}
 	for open, want := range map[bool]string{true: "", false: malformed} {
-		if err := (responseid.VectorStores{Open: open}).Authorize(mixed, ok, true, nil); refusal(err) != want {
+		if err := (responseid.VectorStores{Open: open}).Authorize(mixed, ok, true, false, nil); refusal(err) != want {
 			t.Errorf("open %v, dropping parameters: %v", open, err)
 		}
 	}
@@ -127,7 +127,7 @@ func TestVectorStoresBesideOwnData(t *testing.T) {
 		for _, b := range besideOwnData() {
 			for _, store := range []string{`"vector_store_ids":["vs_bad"]`, `"vector_store_id":"vs_bad"`} {
 				body := fmt.Sprintf(place, b+store)
-				if err := (responseid.VectorStores{}).Authorize(fields(t, body), key, false, nil); !strings.Contains(refusal(err), "Tried to access vs_bad") {
+				if err := (responseid.VectorStores{}).Authorize(fields(t, body), key, false, false, nil); !strings.Contains(refusal(err), "Tried to access vs_bad") {
 					t.Errorf("%s: %v", body, err)
 				}
 			}

@@ -17,8 +17,9 @@ type VectorStores struct {
 
 // Authorize refuses the fields of a request, or of a fallback of it, that name a store the caller's key does not list,
 // wherever they do. drops is whether the call is sent without the parameters its provider does not take. The stores in
-// given are not asked for.
-func (p VectorStores) Authorize(fields map[string]any, auth hook.UserAPIKeyAuth, drops bool, given map[string]bool) error {
+// given are not asked for. data is for a request whose other fields are data of the client's: only those LiteLLM reads
+// are looked at.
+func (p VectorStores) Authorize(fields map[string]any, auth hook.UserAPIKeyAuth, drops, data bool, given map[string]bool) error {
 	switch {
 	case !auth.VirtualKey && auth.UserRole != hook.RoleProxyAdmin:
 		// there are no keys
@@ -29,7 +30,9 @@ func (p VectorStores) Authorize(fields map[string]any, auth hook.UserAPIKeyAuth,
 	n := storeIDs{lax: p.Open, given: given}
 	n.malformed = !n.read(fields[storesField]) && (!p.Open || !drops)
 	n.readKnown(fields)
-	n.walk(fields, request)
+	if !data {
+		n.walk(fields, request)
+	}
 	switch {
 	case n.malformed:
 		return malformedStores()
