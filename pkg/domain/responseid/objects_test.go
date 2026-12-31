@@ -61,8 +61,8 @@ func TestObjects(t *testing.T) {
 			`{"type":"text","text":"a","citations":[{"file_id":"x"}]},{"type":"bash_code_execution_tool_result","content":{"content":[{"type":"bash_code_execution_output","file_id":"x"}]}}]}]}`: "",
 		`{"input":[{"role":"assistant","content":[{"type":"output_text","annotations":[{"type":"container_file_citation","container_id":"x","file_id":"x"}]}]},` +
 			`{"type":"file_search_call","results":[{"file_id":"x"}]},{"type":"tool_search_call","arguments":{"container":"x"}}]}`: "",
-		`{"metadata":{"container_id":"x","file_id":"x"},"tools":[{"type":"function","parameters":{"default":{"container_id":"x"}}},{"type":"mcp","headers":{"container":"x"}}]}`: "",
-		`{"fallbacks":[{"model":"m","container":"x"}],"container":null,"tools":[{"container":""},{"file_id":7,"file_ids":"x","container_id":["x"]}]}`:                            "",
+		`{"client_metadata":{"container_id":"x"},"response_format":{"type":"json_object","response_schema":{"properties":{"file_id":"x"}}},"metadata":{"container_id":"x","file_id":"x"},"tools":[{"type":"function","parameters":{"default":{"container_id":"x"}}},{"type":"mcp","headers":{"container":"x"}}]}`: "",
+		`{"fallbacks":[{"model":"m","container":"x"}],"container":null,"tools":[{"container":""},{"file_id":7,"file_ids":"x","container_id":["x"]}]}`:                                                                                                                                                             "",
 	} {
 		n := responseid.Objects(fields(t, body))
 		var got []string
@@ -88,7 +88,8 @@ func besideOwnData() []string {
 	}
 	for _, name := range []string{"metadata", "litellm_metadata", "guardrails", "headers", "extra_headers", "extra_query", "parameters", "input_schema",
 		"output_schema", "schema", "json_schema", "input_examples", "arguments", "annotations", "citations", "results", "outputs", "fallbacks",
-		"context_window_fallbacks", "content_policy_fallbacks", "variables", "prompt", "input", "content"} {
+		"context_window_fallbacks", "content_policy_fallbacks", "variables", "prompt", "input", "content",
+		"response_schema", "client_metadata"} {
 		beside = append(beside, `"`+name+`":{"x":"y"},`)
 	}
 	return beside

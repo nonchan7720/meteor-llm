@@ -120,6 +120,8 @@ type Attempting struct {
 	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
 	// LiteLLM holds back a stream's events until its output only then.
 	Recoverable bool
+	// Tags are those of the fallback targets whose parameters the attempt is sent with.
+	Tags []any
 }
 
 type attemptingKey struct{}
@@ -179,6 +181,8 @@ type level struct {
 	group  string
 	order  *int
 	params map[string]any
+	// tags are those of the targets the parameters are of
+	tags   []any
 	depth  int
 	pinned string
 }
@@ -336,7 +340,7 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 		return Result{}, nil, false
 	}
 	w.tried[Target{Group: lv.group}.id()] = true
-	params := lv.params
+	params, tags := lv.params, lv.tags
 	hop := lv.depth
 	for _, s := range steps {
 		group := s.Group
@@ -363,9 +367,12 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 			}
 			maps.Copy(merged, s.Params)
 			params = merged
+			if s.Tag != nil {
+				tags = append(slices.Clip(tags), s.Tag)
+			}
 		}
 		hop++
-		res, err := r.withFallbacks(ctx, w, level{group: group, order: s.order, params: params, depth: hop})
+		res, err := r.withFallbacks(ctx, w, level{group: group, order: s.order, params: params, tags: tags, depth: hop})
 		if err == nil {
 			res.Fallbacks = hop
 			return res, nil, true
@@ -460,7 +467,7 @@ func (r *Router) try(ctx context.Context, w *walk, lv level, in pickInput, res R
 	}
 	start := r.now()
 	res.Deployment = d
-	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res)}
+	at := Attempting{Result: res, Recoverable: r.recoverable(w, lv, d, res), Tags: lv.tags}
 	if err := w.attempt(context.WithValue(ctx, attemptingKey{}, at), d, lv.params); err != nil {
 		f := FailureOf(err)
 		r.failed(ctx, d, f, err.Error(), w.call.CooldownTime)

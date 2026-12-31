@@ -1,7 +1,6 @@
 package responseid
 
 import (
-	"encoding/hex"
 	"maps"
 	"slices"
 	"strings"
@@ -13,6 +12,17 @@ type Named struct {
 	Containers []Container
 	// Files are those the provider is to read, or to put into a container.
 	Files []string
+}
+
+// Without is n without the ids.
+func (n Named) Without(ids map[string]bool) Named {
+	if len(ids) == 0 {
+		return n
+	}
+	n.Items = slices.DeleteFunc(slices.Clone(n.Items), func(i InputItem) bool { return ids[i.ID] })
+	n.Containers = slices.DeleteFunc(slices.Clone(n.Containers), func(c Container) bool { return ids[c.ID] })
+	n.Files = slices.DeleteFunc(slices.Clone(n.Files), func(id string) bool { return ids[id] })
+	return n
 }
 
 func (n Named) empty() bool { return len(n.Items)+len(n.Containers)+len(n.Files) == 0 }
@@ -58,8 +68,8 @@ const (
 // ownData are the fields of a request that hold data of a model's or a client's, schemas, or what an earlier answer
 // cites or resulted in.
 var ownData = map[string]bool{
-	"metadata": true, "litellm_metadata": true, "guardrails": true, "headers": true, "extra_headers": true, "extra_query": true,
-	"parameters": true, "input_schema": true, "output_schema": true, "schema": true, "json_schema": true, "input_examples": true,
+	"metadata": true, "litellm_metadata": true, "client_metadata": true, "guardrails": true, "headers": true, "extra_headers": true, "extra_query": true,
+	"parameters": true, "input_schema": true, "output_schema": true, "schema": true, "json_schema": true, "response_schema": true, "input_examples": true,
 	"arguments": true, "annotations": true, "citations": true, "results": true, "outputs": true,
 }
 
@@ -176,8 +186,7 @@ func (n *Named) container(id string, past bool) {
 
 // StandIn is the id of the proxy's for the container.
 func (s *Security) StandIn(container string) string {
-	sum := keyed(s.sealer.itemKeys[0][:], "container"+container)
-	return "cntr_" + hex.EncodeToString(sum[:])
+	return "cntr_" + s.standIn("container"+container)
 }
 
 // WithoutContainers is the input of a Responses request with an id of the proxy's for each of the containers its
