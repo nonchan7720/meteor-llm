@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -204,6 +205,19 @@ func (e *statusError) Error() string {
 	return fmt.Sprintf("status %d: %s", e.code, e.body)
 }
 
+// HTTPStatusCode is the response's.
+func (e *statusError) HTTPStatusCode() int { return e.code }
+
+// hostOf is the scheme and the host of endpoint: what else there is of it, a user, a path or a query, can be a
+// credential.
+func hostOf(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
 // post sends body, retrying max_retries times on a transport error or a 5xx with exponential
 // backoff from retry_delay.
 func (l *GenericAPILogger) post(ctx context.Context, body []byte) error {
@@ -217,7 +231,7 @@ func (l *GenericAPILogger) post(ctx context.Context, body []byte) error {
 		if attempt >= l.maxRetries || !retryable {
 			return err
 		}
-		l.logger.Warn("retrying", "endpoint", l.endpoint, "error", err, "attempt", attempt+1, "attempts", l.maxRetries+1)
+		l.logger.Warn("retrying", "endpoint", hostOf(l.endpoint), "error", err, "attempt", attempt+1, "attempts", l.maxRetries+1)
 		if l.retryDelay > 0 {
 			select {
 			case <-ctx.Done():

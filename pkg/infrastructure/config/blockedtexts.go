@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // saltKeyVariable is the environment variable with the key LiteLLM encrypts what it stores with.
@@ -32,21 +34,47 @@ func saltKey() (salt string, blank bool) {
 	return salt, false
 }
 
-// BlockedTextsKey is the secret that the texts guardrails refuse are encrypted with in the database: that of
-// LITELLM_SALT_KEY, else the first master key; and a warning when the variable is set to nothing.
-func (c *Config) BlockedTextsKey() (secret, warning string) {
+// SealingKey is the secret that the texts of calls are encrypted with where they are kept or written: those that
+// guardrails refuse in the database, and those of the process's own output. It is that of LITELLM_SALT_KEY, else
+// the first master key, and empty with neither; warning says when the variable is set to nothing.
+func (c *Config) SealingKey() (secret, warning string) {
 	salt, blank := saltKey()
 	if salt != "" {
 		return salt, ""
 	}
 	if blank {
-		warning = saltKeyVariable + " is empty, so it is not used: the texts guardrails block are encrypted with the master key"
+		warning = saltKeyVariable + " is empty, so it is not used: the texts of the log and those guardrails block are encrypted with the master key"
 	}
 	if keys := c.MasterKeys(); len(keys) > 0 {
 		secret = keys[0]
 	}
 	return secret, warning
 }
+
+// UnsealingKeys are the secrets that SealingKey is or was, as far as the config and the environment say.
+func (c *Config) UnsealingKeys() []string {
+	salt, _ := saltKey()
+	return append([]string{salt}, c.MasterKeys()...)
+}
+
+// KnowsModel reports whether name is a model of the config, a group's name or a deployment's, or of the cost map,
+// with or without its provider: a name that nobody but them chose.
+func (c *Config) KnowsModel(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, m := range c.ModelList {
+		_, model, _ := strings.Cut(m.LiteLLMParams.Model, "/")
+		if name == m.ModelName || name == m.LiteLLMParams.Model || name == model {
+			return true
+		}
+	}
+	provider, model, _ := strings.Cut(name, "/")
+	return c.CostMap().Row(name) != nil || slices.Contains(providers, llm.Provider(provider)) && c.CostMap().Row(model) != nil
+}
+
+// providers are what a model's name may start with: any other word before the / is one that somebody chose.
+var providers = []llm.Provider{llm.ProviderOpenAI, llm.ProviderAnthropic, llm.ProviderBedrock, llm.ProviderAzure, llm.ProviderTypeSafe}
 
 // How long the blocked texts are kept, and how often the older ones are deleted, when the config does not say.
 const (
