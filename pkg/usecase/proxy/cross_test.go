@@ -209,6 +209,23 @@ func TestResponsesStreamOnAnthropicDeployment(t *testing.T) {
 	}
 }
 
+// A guardrail reads an input that is one item instead of a list of them, as the translation does.
+func TestCrossFormatGuardsObjectInput(t *testing.T) {
+	t.Parallel()
+	g := &guard{base: guardrail.Base{Name: "b", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+		if strings.Contains(strings.Join(in.Texts, " "), "secret") {
+			return guardrail.Inputs{}, &hook.HTTPError{StatusCode: 400, Detail: "blocked"}
+		}
+		return in, nil
+	}}
+	e := newEnv(t, g)
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	_, err := e.create(t, hook.CallTypeResponses, `{"model":"claude","stream":true,"input":{"role":"user","content":"secret"}}`)
+	if _, ok := errors.AsType[*hook.HTTPError](err); !ok || len(e.gw.reqs) != 0 {
+		t.Errorf("err = %v, %d requests sent", err, len(e.gw.reqs))
+	}
+}
+
 // Guardrails check a translated stream in the client's format.
 func TestCrossFormatStreamPostCallBlock(t *testing.T) {
 	t.Parallel()

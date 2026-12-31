@@ -69,17 +69,12 @@ func costMap() (string, error) {
 	if b, err := os.ReadFile(path); err == nil && sha256Hex(b) == sum {
 		return path, nil
 	}
-	resp, err := http.Get("https://raw.githubusercontent.com/BerriAI/litellm/" + ref + "/model_prices_and_context_window.json")
+	b, err := download("https://raw.githubusercontent.com/BerriAI/litellm/"+ref+"/model_prices_and_context_window.json", time.Second)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("the cost map of LiteLLM %s: %w", ref, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode != http.StatusOK || sha256Hex(b) != sum {
-		return "", fmt.Errorf("the cost map of LiteLLM %s: status %d, not the one pinned (%s)", ref, resp.StatusCode, sum)
+	if sha256Hex(b) != sum {
+		return "", fmt.Errorf("the cost map of LiteLLM %s is not the one pinned (%s)", ref, sum)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
@@ -88,6 +83,32 @@ func costMap() (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// download gets url. What its server may do better the next time (no answer, a 429 or a 5xx) is tried again: five
+// times in all, after wait at first and twice as long each time.
+func download(url string, wait time.Duration) ([]byte, error) {
+	client := http.Client{Timeout: 30 * time.Second}
+	get := func() (b []byte, again bool, err error) {
+		resp, err := client.Get(url)
+		if err != nil {
+			return nil, true, err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusOK {
+			return nil, resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500, fmt.Errorf("status %d", resp.StatusCode)
+		}
+		b, err = io.ReadAll(resp.Body)
+		return b, true, err
+	}
+	for left := 4; ; left-- {
+		b, again, err := get()
+		if err == nil || !again || left == 0 {
+			return b, err
+		}
+		time.Sleep(wait)
+		wait *= 2
+	}
 }
 
 func sha256Hex(b []byte) string {
@@ -117,6 +138,12 @@ type proxy struct {
 	// cache turns on the response cache (local, default_off: a request asks for it with
 	// cache.use-cache).
 	cache bool
+	// settings are lines of the config's general_settings, besides those of every proxy.
+	settings string
+	// config is the config the proxy runs, configTemplate when nil.
+	config *template.Template
+	// env are more variables the proxy runs with, each a template of the config's data.
+	env []string
 }
 
 var (
@@ -131,6 +158,10 @@ var (
 	litellmRedis *proxy
 	meteorRedis  *proxy
 	redisAddr    string
+	// litellmModels and meteorModels list models whose info their servers (the upstream) give:
+	// modelInfoTemplate's.
+	litellmModels *proxy
+	meteorModels  *proxy
 )
 
 // A pair of proxies runs one test at a time, as its upstreams are scripted case by case; the pairs
@@ -210,7 +241,12 @@ func run(m *testing.M) (int, error) {
 	litellmDB.cache, meteorDB.cache = true, true
 	litellmRedis = newProxy("litellm-redis", "METEOR_COMPAT_LITELLM_REDIS_URL")
 	meteorRedis = newProxy("meteor-llm-redis", "")
-	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis}, litellms...), meteors...) {
+	litellmModels = newProxy("litellm-models", "METEOR_COMPAT_LITELLM_MODELS_URL")
+	meteorModels = newProxy("meteor-llm-models", "")
+	for _, p := range []*proxy{litellmModels, meteorModels} {
+		p.config, p.env = modelInfoTemplate, modelInfoEnv
+	}
+	for _, p := range append(append([]*proxy{litellmDB, meteorDB, litellmRedis, meteorRedis, litellmModels, meteorModels}, litellms...), meteors...) {
 		defer p.close()
 	}
 	redisAddr = os.Getenv("METEOR_COMPAT_REDIS_ADDR")
@@ -228,7 +264,7 @@ func run(m *testing.M) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	for _, p := range append(meteors, meteorDB, meteorRedis) {
+	for _, p := range append(meteors, meteorDB, meteorRedis, meteorModels) {
 		stop, err := startMeteor(dir, bin, p)
 		if err != nil {
 			return 0, err
@@ -245,7 +281,7 @@ func run(m *testing.M) (int, error) {
 	}
 	// LiteLLM takes a while to start: both start at once
 	var wg sync.WaitGroup
-	starting := append(litellms, litellmDB, litellmRedis)
+	starting := append(litellms, litellmDB, litellmRedis, litellmModels)
 	errs := make([]error, len(starting))
 	for i, p := range starting {
 		wg.Go(func() {
@@ -263,6 +299,12 @@ func run(m *testing.M) (int, error) {
 		return 0, err
 	}
 	code := m.Run()
+	// the last cases' payloads may still come, as the others' did meanwhile
+	time.Sleep(3 * time.Second)
+	if wrong := miscounted(append(pairs, pair{litellmDB, meteorDB}, pair{litellmRedis, meteorRedis})); len(wrong) > 0 {
+		fmt.Fprintf(os.Stderr, "compat: calls that logged once their case ended, on one proxy alone:\n  %s\n", strings.Join(wrong, "\n  "))
+		code = 1
+	}
 	// with every case run, a known difference nothing differed on is stale
 	if code == 0 && flag.Lookup("test.run").Value.String() == "" {
 		if stale := staleKnown(); len(stale) > 0 {
@@ -653,6 +695,25 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-anthropic
     model_info:
       id: router-cool-claude-b
+  - model_name: router-pin
+    litellm_params:
+      model: openai/gpt-pin-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-pin-a
+  - model_name: router-pin
+    litellm_params:
+      model: openai/gpt-pin-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-pin-b
+  - model_name: router-previous
+    litellm_params:
+      model: openai/gpt-previous
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
   - model_name: router-weight
     litellm_params:
       model: openai/gpt-light
@@ -834,6 +895,62 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       id: router-shared-fails
       allowed_fails: 1
       cooldown_time: 30
+  # listed on /v1/models only: a group's context window is the widest of its deployments'
+  - model_name: listing-wide
+    litellm_params:
+      model: openai/gpt-4o
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: listing-wide
+    litellm_params:
+      model: openai/gpt-4.1
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # model_info's context window and mode replace the model's
+  - model_name: listing-configured
+    litellm_params:
+      model: openai/gpt-listing-cfg
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_input_tokens: 4096
+      max_output_tokens: "1_024"
+      mode: embedding
+  - model_name: listing-configured-known
+    litellm_params:
+      model: openai/gpt-4.1-mini
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      max_input_tokens: 1000
+      mode: responses
+  # a model only a fallback generalization rule knows
+  - model_name: listing-family
+    litellm_params:
+      model: anthropic/claude-newfamily-5
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
+  # a deployment of a base_model
+  - model_name: listing-base
+    litellm_params:
+      model: azure/gpt-listing-dep
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-azure
+      api_version: 2025-04-01-preview
+    model_info:
+      base_model: azure/gpt-4o
+  # groups named after a model: the name describes an unknown model, and the rule a generalized
+  # one registers lists before the name
+  - model_name: gpt-4.1-nano
+    litellm_params:
+      model: openai/gpt-listing-alias
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  - model_name: claude-opus-4-1
+    litellm_params:
+      model: anthropic/claude-newfamily-6
+      api_base: {{.Upstream}}
+      api_key: sk-upstream-anthropic
 litellm_settings:
   callbacks: ["generic_api"]
 {{- if .Cache}}
@@ -854,12 +971,17 @@ router_settings:
 {{- end}}
 general_settings:
   master_key: {{.MasterKey}}
-`))
+{{.Settings}}`))
+
+// configData is what the config of p, and its env, are written of.
+func configData(p *proxy) map[string]any {
+	return map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache, "Settings": p.settings}
+}
 
 func writeConfig(dir string, p *proxy) (string, error) {
 	path := filepath.Join(dir, p.name+".yaml")
 	var buf bytes.Buffer
-	data := map[string]any{"Upstream": p.upstream.srv.URL, "MasterKey": masterKey, "Cache": p.cache}
+	data := configData(p)
 	if p.redis != "" {
 		host, port, err := net.SplitHostPort(p.redis)
 		if err != nil {
@@ -867,7 +989,11 @@ func writeConfig(dir string, p *proxy) (string, error) {
 		}
 		data["Redis"] = map[string]string{"Host": host, "Port": port}
 	}
-	if err := configTemplate.Execute(&buf, data); err != nil {
+	config := configTemplate
+	if p.config != nil {
+		config = p.config
+	}
+	if err := config.Execute(&buf, data); err != nil {
 		return "", err
 	}
 	return path, os.WriteFile(path, buf.Bytes(), 0o644)
@@ -883,6 +1009,13 @@ func env(p *proxy) []string {
 	}
 	if p.databaseURL != "" {
 		e = append(e, "DATABASE_URL="+p.databaseURL)
+	}
+	for _, v := range p.env {
+		var buf bytes.Buffer
+		if err := template.Must(template.New("env").Parse(v)).Execute(&buf, configData(p)); err != nil {
+			panic(err)
+		}
+		e = append(e, buf.String())
 	}
 	return e
 }
@@ -1072,8 +1205,11 @@ type reply struct {
 	Body        string
 	// Delay is how long the upstream waits before it answers.
 	Delay time.Duration
-	// Model, when set, answers only a request for this upstream model.
+	// Model, when set, answers only a request for this upstream model (or, in a request without
+	// one, of this name: what an Ollama server is asked about).
 	Model string
+	// Path, when set, answers only a request for this path.
+	Path string
 }
 
 // received is a request the upstream got.
@@ -1083,6 +1219,9 @@ type received struct {
 	Query  string
 	Header http.Header
 	Body   []byte
+	// Host and Target are the request's Host and its target as sent (its path and query escaped as
+	// the client escaped them).
+	Host, Target string
 }
 
 // upstream is a provider that answers with scripted replies, in order, and records the requests.
@@ -1128,14 +1267,21 @@ func (u *upstream) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.mu.Lock()
-	u.got = append(u.got, received{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: body})
+	u.got = append(u.got, received{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Header: r.Header.Clone(), Body: body,
+		Host: r.Host, Target: r.RequestURI})
 	// the first reply scripted for the request's model, or for any
 	var asked struct {
 		Model string `json:"model"`
+		Name  string `json:"name"`
 	}
 	_ = json.Unmarshal(body, &asked)
+	if asked.Model == "" {
+		asked.Model = asked.Name
+	}
 	var rep reply
-	i := slices.IndexFunc(u.replies, func(r reply) bool { return r.Model == "" || r.Model == asked.Model })
+	i := slices.IndexFunc(u.replies, func(rp reply) bool {
+		return (rp.Model == "" || rp.Model == asked.Model) && (rp.Path == "" || rp.Path == r.URL.Path)
+	})
 	ok := i >= 0
 	if ok {
 		rep, u.replies = u.replies[i], slices.Delete(slices.Clone(u.replies), i, i+1)
@@ -1325,10 +1471,25 @@ type logReceiver struct {
 	// of the cases before it
 	since          time.Time
 	calls, earlier map[string]bool
+	// LiteLLM logs a deletion as null, which names no call: the nulls are of the deletions in their
+	// order. deletions are the ids of those answered, nulls how many payloads were null.
+	deletions []string
+	nulls     int
+	// rows is how many payloads each call (by its id) ever logged; compared are the calls of the cases
+	// whose logs were compared, by case (see miscounted)
+	rows     map[string]int
+	compared map[string]comparedLogs
+}
+
+// comparedLogs are the calls of a case that waited for all they log, and how many of their payloads the
+// case does not compare, as this proxy alone logs them.
+type comparedLogs struct {
+	calls []string
+	drain int
 }
 
 func newLogReceiver() *logReceiver {
-	l := &logReceiver{calls: map[string]bool{}, earlier: map[string]bool{}}
+	l := &logReceiver{calls: map[string]bool{}, earlier: map[string]bool{}, rows: map[string]int{}, compared: map[string]comparedLogs{}}
 	l.srv = httptest.NewServer(http.HandlerFunc(l.serve))
 	return l
 }
@@ -1343,7 +1504,16 @@ func (l *logReceiver) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	l.mu.Lock()
-	l.payloads = append(l.payloads, batch...)
+	for _, p := range batch {
+		if p == nil {
+			l.nulls++
+			continue
+		}
+		l.payloads = append(l.payloads, p)
+		if id, _ := p["litellm_call_id"].(string); id != "" {
+			l.rows[id]++
+		}
+	}
 	l.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
 }
@@ -1367,6 +1537,66 @@ func (l *logReceiver) called(id string) {
 	l.calls[id] = true
 }
 
+// deleted notes the id of an answered deletion of a response.
+func (l *logReceiver) deleted(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.deletions = append(l.deletions, id)
+}
+
+// nullsOf is how many null payloads the call logged; l.mu is held.
+func (l *logReceiver) nullsOf(id string) int {
+	if i := slices.Index(l.deletions, id); i >= 0 && i < l.nulls {
+		return 1
+	}
+	return 0
+}
+
+// done ends a case of the test, whose logs were compared but for drain of them.
+func (l *logReceiver) done(test string, drain int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	name := test
+	for n := 2; ; n++ {
+		if _, taken := l.compared[name]; !taken {
+			break
+		}
+		name = fmt.Sprintf("%s (case %d)", test, n)
+	}
+	l.compared[name] = comparedLogs{slices.Collect(maps.Keys(l.calls)), drain}
+}
+
+// logged is how many payloads the calls of each compared case logged by now, without those it drains.
+func (l *logReceiver) logged() map[string]int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := map[string]int{}
+	for name, c := range l.compared {
+		n := -c.drain
+		for _, id := range c.calls {
+			n += l.rows[id] + l.nullsOf(id)
+		}
+		out[name] = n
+	}
+	return out
+}
+
+// miscounted are the compared cases whose calls logged more on one proxy of a pair than on the other.
+// A payload that comes once its case ended, late or a second time, is no later case's (see own): it
+// shows here alone.
+func miscounted(pairs []pair) []string {
+	var out []string
+	for _, p := range pairs {
+		want, got := p.litellm.logs.logged(), p.meteor.logs.logged()
+		for _, name := range slices.Sorted(maps.Keys(want)) {
+			if n, ok := got[name]; ok && n != want[name] {
+				out = append(out, fmt.Sprintf("%s: %s logged %d payloads, %s %d", name, p.litellm.name, want[name], p.meteor.name, n))
+			}
+		}
+	}
+	return out
+}
+
 // own returns the payloads of the case's calls so far. One of a call no answer named (an auto
 // router's call to its classifier, one whose client left, one an SDK made) is the case's when that
 // call started within it.
@@ -1380,6 +1610,9 @@ func (l *logReceiver) own() []map[string]any {
 		if l.calls[id] || !l.earlier[id] && started >= float64(l.since.UnixNano())/1e9 {
 			own = append(own, p)
 		}
+	}
+	for id := range l.calls {
+		own = append(own, make([]map[string]any, l.nullsOf(id))...)
 	}
 	return own
 }
@@ -1456,7 +1689,133 @@ func (p *proxy) do(ctx context.Context, req clientRequest) (clientResponse, erro
 		return clientResponse{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	p.logs.called(resp.Header.Get("x-litellm-call-id"))
+	id := resp.Header.Get("x-litellm-call-id")
+	p.logs.called(id)
+	if method == http.MethodDelete && resp.StatusCode == http.StatusOK {
+		p.logs.deleted(id)
+	}
 	b, err := io.ReadAll(resp.Body)
 	return clientResponse{Status: resp.StatusCode, Header: resp.Header, Body: b}, err
 }
+
+// modelInfoEnv points litellmModels' and meteorModels' Ollama and Lemonade servers at their
+// upstream (a base with an API path and a slash after it, which get_model_info cuts off), with keys.
+var modelInfoEnv = []string{
+	"OLLAMA_API_BASE={{.Upstream}}/ollama/api/chat/",
+	"OLLAMA_API_KEY=sk-ollama-compat",
+	"LEMONADE_API_BASE={{.Upstream}}/lemonade/api/v1/chat/completions",
+	"LEMONADE_API_KEY=sk-lemonade-compat",
+}
+
+// modelInfoTemplate is the config of litellmModels and meteorModels: groups named after models of
+// ollama and lemonade, whose info get_model_info asks their servers for, and deployments of them
+// as base models. Few enough that every answer stays in get_model_info's cache, and their own: no
+// call shares it.
+var modelInfoTemplate = template.Must(template.New("models").Parse(`model_list:
+  # the cost map has it: no server is asked
+  - model_name: "ollama/llama3"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # the first model_info entry named with context_length is the window
+  - model_name: "ollama/mi-ctx"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # an int wider than 64 bits is listed as it is
+  - model_name: "ollama_chat/mi-big"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a str is read by Python's int: other scripts' digits, underscores, spaces
+  - model_name: "ollama/mi-str"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a float is cut to an int
+  - model_name: "ollama/mi-float"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # model_info that is not an object: the cost map, which has not got it
+  - model_name: "ollama/mi-null"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # the server's error: chat with no window, kept for a minute
+  - model_name: "ollama/mi-down"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a gzip body
+  - model_name: "ollama/mi-gzip"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a redirect that keeps the method and body
+  - model_name: "ollama/mi-307"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a redirect to a GET
+  - model_name: "ollama/mi-303"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # lemonade asks its server even of a model the cost map has
+  - model_name: "lemonade/Gemma-3-4b-it-GGUF"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # the model is quoted into the path
+  - model_name: "lemonade/lm a/b"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # provider_specific_entry's window, output limit as a str
+  - model_name: "lemonade/lm-entry"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # JSON that is not an object: the cost map, which has not got it
+  - model_name: "lemonade/lm-list"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # a body that is not JSON: chat with no window
+  - model_name: "lemonade/lm-notjson"
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+  # base models: model_info's, then litellm_params'
+  - model_name: mi-base
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      base_model: ollama/mi-base
+  - model_name: lm-base
+    litellm_params:
+      model: openai/gpt-upstream
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      base_model: lemonade/lm-base
+general_settings:
+  master_key: {{.MasterKey}}
+`))

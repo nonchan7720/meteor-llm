@@ -14,7 +14,9 @@ import (
 )
 
 // codexConfig points the Codex CLI at meteor-llm. freellmpool's Responses API takes function tools
-// only, so Codex's web search and sub-agents (non-function tools) are off.
+// only, so Codex's web search and sub-agents (non-function tools) are off. Its plugins are off too:
+// Codex clones their catalog into CODEX_HOME in the background, and may still write there when the test
+// removes the directory.
 const codexConfig = `model = %q
 model_provider = "meteor"
 approval_policy = "never"
@@ -23,6 +25,9 @@ web_search = "disabled"
 
 [agents]
 enabled = false
+
+[features]
+plugins = false
 
 [model_providers.meteor]
 name = "meteor-llm"
