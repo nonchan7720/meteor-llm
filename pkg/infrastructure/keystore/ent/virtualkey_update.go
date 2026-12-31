@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/predicate"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
@@ -99,6 +100,42 @@ func (_u *VirtualKeyUpdate) SetMetadata(v map[string]interface{}) *VirtualKeyUpd
 // ClearMetadata clears the value of the "metadata" field.
 func (_u *VirtualKeyUpdate) ClearMetadata() *VirtualKeyUpdate {
 	_u.mutation.ClearMetadata()
+	return _u
+}
+
+// SetVectorStores sets the "vector_stores" field.
+func (_u *VirtualKeyUpdate) SetVectorStores(v []string) *VirtualKeyUpdate {
+	_u.mutation.SetVectorStores(v)
+	return _u
+}
+
+// AppendVectorStores appends value to the "vector_stores" field.
+func (_u *VirtualKeyUpdate) AppendVectorStores(v []string) *VirtualKeyUpdate {
+	_u.mutation.AppendVectorStores(v)
+	return _u
+}
+
+// ClearVectorStores clears the value of the "vector_stores" field.
+func (_u *VirtualKeyUpdate) ClearVectorStores() *VirtualKeyUpdate {
+	_u.mutation.ClearVectorStores()
+	return _u
+}
+
+// SetFiles sets the "files" field.
+func (_u *VirtualKeyUpdate) SetFiles(v []string) *VirtualKeyUpdate {
+	_u.mutation.SetFiles(v)
+	return _u
+}
+
+// AppendFiles appends value to the "files" field.
+func (_u *VirtualKeyUpdate) AppendFiles(v []string) *VirtualKeyUpdate {
+	_u.mutation.AppendFiles(v)
+	return _u
+}
+
+// ClearFiles clears the value of the "files" field.
+func (_u *VirtualKeyUpdate) ClearFiles() *VirtualKeyUpdate {
+	_u.mutation.ClearFiles()
 	return _u
 }
 
@@ -285,6 +322,28 @@ func (_u *VirtualKeyUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	if _u.mutation.MetadataCleared() {
 		_spec.ClearField(virtualkey.FieldMetadata, field.TypeJSON)
 	}
+	if value, ok := _u.mutation.VectorStores(); ok {
+		_spec.SetField(virtualkey.FieldVectorStores, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedVectorStores(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, virtualkey.FieldVectorStores, value)
+		})
+	}
+	if _u.mutation.VectorStoresCleared() {
+		_spec.ClearField(virtualkey.FieldVectorStores, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Files(); ok {
+		_spec.SetField(virtualkey.FieldFiles, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedFiles(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, virtualkey.FieldFiles, value)
+		})
+	}
+	if _u.mutation.FilesCleared() {
+		_spec.ClearField(virtualkey.FieldFiles, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.ExpiresAt(); ok {
 		_spec.SetField(virtualkey.FieldExpiresAt, field.TypeTime, value)
 	}
@@ -397,6 +456,42 @@ func (_u *VirtualKeyUpdateOne) SetMetadata(v map[string]interface{}) *VirtualKey
 // ClearMetadata clears the value of the "metadata" field.
 func (_u *VirtualKeyUpdateOne) ClearMetadata() *VirtualKeyUpdateOne {
 	_u.mutation.ClearMetadata()
+	return _u
+}
+
+// SetVectorStores sets the "vector_stores" field.
+func (_u *VirtualKeyUpdateOne) SetVectorStores(v []string) *VirtualKeyUpdateOne {
+	_u.mutation.SetVectorStores(v)
+	return _u
+}
+
+// AppendVectorStores appends value to the "vector_stores" field.
+func (_u *VirtualKeyUpdateOne) AppendVectorStores(v []string) *VirtualKeyUpdateOne {
+	_u.mutation.AppendVectorStores(v)
+	return _u
+}
+
+// ClearVectorStores clears the value of the "vector_stores" field.
+func (_u *VirtualKeyUpdateOne) ClearVectorStores() *VirtualKeyUpdateOne {
+	_u.mutation.ClearVectorStores()
+	return _u
+}
+
+// SetFiles sets the "files" field.
+func (_u *VirtualKeyUpdateOne) SetFiles(v []string) *VirtualKeyUpdateOne {
+	_u.mutation.SetFiles(v)
+	return _u
+}
+
+// AppendFiles appends value to the "files" field.
+func (_u *VirtualKeyUpdateOne) AppendFiles(v []string) *VirtualKeyUpdateOne {
+	_u.mutation.AppendFiles(v)
+	return _u
+}
+
+// ClearFiles clears the value of the "files" field.
+func (_u *VirtualKeyUpdateOne) ClearFiles() *VirtualKeyUpdateOne {
+	_u.mutation.ClearFiles()
 	return _u
 }
 
@@ -612,6 +707,28 @@ func (_u *VirtualKeyUpdateOne) sqlSave(ctx context.Context) (_node *VirtualKey, 
 	}
 	if _u.mutation.MetadataCleared() {
 		_spec.ClearField(virtualkey.FieldMetadata, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.VectorStores(); ok {
+		_spec.SetField(virtualkey.FieldVectorStores, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedVectorStores(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, virtualkey.FieldVectorStores, value)
+		})
+	}
+	if _u.mutation.VectorStoresCleared() {
+		_spec.ClearField(virtualkey.FieldVectorStores, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Files(); ok {
+		_spec.SetField(virtualkey.FieldFiles, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedFiles(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, virtualkey.FieldFiles, value)
+		})
+	}
+	if _u.mutation.FilesCleared() {
+		_spec.ClearField(virtualkey.FieldFiles, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.ExpiresAt(); ok {
 		_spec.SetField(virtualkey.FieldExpiresAt, field.TypeTime, value)

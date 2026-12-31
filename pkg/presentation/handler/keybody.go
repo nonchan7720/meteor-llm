@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/keyadmin"
 )
@@ -68,6 +70,7 @@ const (
 	kindDict
 	kindBool
 	kindStrings
+	kindPermission
 )
 
 // keyField is a field of a key route's request model.
@@ -81,12 +84,24 @@ type keyField struct {
 // model, budget or rate limits to apply it to.
 var (
 	generateFields = []keyField{{name: "key"}, {name: "key_alias"}, {name: "duration"}, {name: "user_id"}, {name: "team_id"},
-		{name: "metadata", kind: kindDict}, {name: "blocked", kind: kindBool}, {name: "key_type"}}
+		{name: "metadata", kind: kindDict}, {name: "blocked", kind: kindBool}, {name: "key_type"},
+		{name: permissionField, kind: kindPermission}}
 	updateFields = []keyField{{name: "key"}, {name: "key_alias"}, {name: "duration"}, {name: "user_id"}, {name: "team_id"},
-		{name: "metadata", kind: kindDict}, {name: "blocked", kind: kindBool}}
+		{name: "metadata", kind: kindDict}, {name: "blocked", kind: kindBool}, {name: permissionField, kind: kindPermission}}
 	deleteFields = []keyField{{name: "keys", kind: kindStrings}, {name: "key_aliases", kind: kindStrings}}
 	blockFields  = []keyField{{name: "key", required: true}}
 )
+
+// The fields of the object permission that are read: any other list of it that is set is refused, since a key here
+// has nothing to apply it to.
+const (
+	permissionField   = "object_permission"
+	vectorStoresField = "vector_stores"
+	// filesField is meteor-llm's own
+	filesField = "files"
+)
+
+var permissionFields = []keyField{{name: vectorStoresField, kind: kindStrings}, {name: filesField, kind: kindStrings}}
 
 // keyBody is the JSON object of a key route's request, its fields of the types the route reads.
 type keyBody struct {
@@ -122,7 +137,7 @@ func readKeyBody(w http.ResponseWriter, r *http.Request, fields []keyField) (key
 	if err := b.validate(fields); err != nil {
 		return keyBody{}, err
 	}
-	return b, b.refuseUnsupported(fields)
+	return b, cmp.Or(b.refuseUnsupported(fields, ""), keyBody{m: b.object(permissionField)}.refuseUnsupported(permissionFields, permissionField+"."))
 }
 
 // decodeErrorPosition is where Python's json module reports a decode error: the index of the
@@ -143,11 +158,18 @@ func decodeErrorPosition(raw []byte, err error) int {
 // validate checks the fields' types as pydantic does, and makes booleans of the values it reads as one.
 func (b keyBody) validate(fields []keyField) error {
 	e := &validationError{}
+	b.check(e, fields, "body")
+	return e.orNil()
+}
+
+// check adds what is wrong with the fields, which stand at the place in the request.
+func (b keyBody) check(e *validationError, fields []keyField, place ...any) {
+	at := func(more ...any) []any { return slices.Concat(place, more) }
 	for _, f := range fields {
 		v, set := b.m[f.name]
 		if !set {
 			if f.required {
-				e.add("Field required", "missing", "body", f.name)
+				e.add("Field required", "missing", at(f.name)...)
 			}
 			continue
 		}
@@ -157,32 +179,38 @@ func (b keyBody) validate(fields []keyField) error {
 		switch f.kind {
 		case kindString:
 			if _, ok := v.(string); !ok {
-				e.add("Input should be a valid string", "string_type", "body", f.name)
+				e.add("Input should be a valid string", "string_type", at(f.name)...)
 			}
 		case kindDict:
 			if _, ok := v.(map[string]any); !ok {
-				e.add("Input should be a valid dictionary", "dict_type", "body", f.name)
+				e.add("Input should be a valid dictionary", "dict_type", at(f.name)...)
 			}
 		case kindBool:
 			if parsed, msg, typ := laxBool(v); msg != "" {
-				e.add(msg, typ, "body", f.name)
+				e.add(msg, typ, at(f.name)...)
 			} else {
 				b.m[f.name] = parsed
 			}
 		case kindStrings:
 			items, ok := v.([]any)
 			if !ok {
-				e.add("Input should be a valid list", "list_type", "body", f.name)
+				e.add("Input should be a valid list", "list_type", at(f.name)...)
 				continue
 			}
 			for i, item := range items {
 				if _, ok := item.(string); !ok {
-					e.add("Input should be a valid string", "string_type", "body", f.name, i)
+					e.add("Input should be a valid string", "string_type", at(f.name, i)...)
 				}
 			}
+		case kindPermission:
+			lists, ok := v.(map[string]any)
+			if !ok {
+				e.add("Input should be a valid dictionary or object to extract fields from", "model_attributes_type", at(f.name)...)
+				continue
+			}
+			keyBody{m: lists}.check(e, permissionFields, at(f.name)...)
 		}
 	}
-	return e.orNil()
 }
 
 // laxBool is v as pydantic's lax mode reads a boolean, or its error.
@@ -213,11 +241,11 @@ func laxBool(v any) (b bool, msg, typ string) {
 
 // refuseUnsupported refuses the fields LiteLLM has that keys here do not, unless set to what leaving
 // them out means.
-func (b keyBody) refuseUnsupported(fields []keyField) error {
+func (b keyBody) refuseUnsupported(fields []keyField, prefix string) error {
 	var unsupported []string
 	for k, v := range b.m {
 		if !slices.ContainsFunc(fields, func(f keyField) bool { return f.name == k }) && !unset(k, v) {
-			unsupported = append(unsupported, k)
+			unsupported = append(unsupported, prefix+k)
 		}
 	}
 	if len(unsupported) > 0 {
@@ -290,6 +318,18 @@ func (b keyBody) strings(name string) []string {
 		out = append(out, item.(string))
 	}
 	return out
+}
+
+// permission is the object permission: a list left out, or null, is nil, or empty with whole.
+func (b keyBody) permission(whole bool) (p apikey.ObjectPermission) {
+	lists := keyBody{m: b.object(permissionField)}
+	if lists.m[vectorStoresField] != nil || whole && lists.m != nil {
+		p.VectorStores = lists.strings(vectorStoresField)
+	}
+	if lists.m[filesField] != nil {
+		p.Files = lists.strings(filesField)
+	}
+	return p
 }
 
 // listQuery is what /key/list's query asks for.

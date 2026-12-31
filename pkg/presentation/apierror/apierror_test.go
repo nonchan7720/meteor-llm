@@ -123,6 +123,15 @@ func TestAnthropicEnvelope(t *testing.T) {
 	}
 }
 
+// A refusal of what a key was not granted says so to a Messages client, whose error type is the status's.
+func TestAnthropicAccessDenied(t *testing.T) {
+	w := httptest.NewRecorder()
+	apierror.WriteAnthropic(w, &hook.ProxyError{StatusCode: 401, Message: "no", Type: "key_vector_store_access_denied"})
+	if want := `{"error":{"litellm_error_type":"key_vector_store_access_denied","message":"no","type":"authentication_error"},"type":"error"}` + "\n"; w.Body.String() != want {
+		t.Errorf("got %s", w.Body.String())
+	}
+}
+
 func TestProviderErrorPassesThrough(t *testing.T) {
 	err := &hook.ServiceError{Service: "openai", StatusCode: 429, Message: "slow", Body: []byte(`{"error":{"message":"slow"}}`),
 		Header: map[string][]string{"Retry-After": {"3"}}}

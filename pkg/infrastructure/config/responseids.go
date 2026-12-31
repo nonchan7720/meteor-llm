@@ -11,6 +11,12 @@ import (
 // with (LiteLLM's), the master key when it is unset.
 const EnvSaltKey = "LITELLM_SALT_KEY"
 
+// VectorStores returns which vector stores the callers may name.
+func (c *Config) VectorStores() responseid.VectorStores {
+	deny := c.GeneralSettings.VectorStoreDenyByDefault
+	return responseid.VectorStores{Open: deny != nil && !bool(*deny)}
+}
+
 // ResponseIDs returns how the ids of the stored responses are protected, and a warning when
 // EnvSaltKey is set to nothing: LiteLLM encrypts with the empty string then, which anyone can, and
 // this proxy with the master key.
@@ -22,6 +28,7 @@ func (c *Config) ResponseIDs() (s responseid.Settings, warning string) {
 		AESGCM:         strings.EqualFold(algorithm, "aes-256-gcm"),
 		Disabled:       bool(g.DisableResponseIDSecurity),
 		AllowUnmanaged: bool(g.AllowUnmanagedResponseIDs),
+		DenyFiles:      bool(g.FileDenyByDefault),
 	}
 	if salt, ok := os.LookupEnv(EnvSaltKey); salt != "" {
 		s.SigningKeys = []string{salt}

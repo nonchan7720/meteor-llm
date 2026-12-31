@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -75,7 +76,8 @@ func TestAuthenticateVirtualKey(t *testing.T) {
 	expired := time.Date(2026, 12, 16, 13, 44, 34, 619000000, time.UTC)
 	future := now.Add(time.Hour)
 	keys := apikeytest.New(
-		apikey.Key{Token: apikey.Hash("sk-ok"), KeyAlias: "ci", UserID: "alice", TeamID: "platform", ExpiresAt: &future},
+		apikey.Key{Token: apikey.Hash("sk-ok"), KeyAlias: "ci", UserID: "alice", TeamID: "platform", ExpiresAt: &future,
+			ObjectPermission: apikey.ObjectPermission{VectorStores: []string{"vs_a"}, Files: []string{"file-a"}}},
 		apikey.Key{Token: apikey.Hash("sk-old"), ExpiresAt: &expired},
 		apikey.Key{Token: apikey.Hash("sk-blocked"), Blocked: new(true)},
 		apikey.Key{Token: apikey.Hash("sk-unblocked"), Blocked: new(false)},
@@ -84,7 +86,8 @@ func TestAuthenticateVirtualKey(t *testing.T) {
 	a.Now = func() time.Time { return now }
 
 	got, err := a.Authenticate(t.Context(), key("sk-ok"))
-	if err != nil || got.APIKeyHash != apikey.Hash("sk-ok") || got.KeyAlias != "ci" || got.UserID != "alice" || got.TeamID != "platform" || got.UserRole != "" {
+	if err != nil || got.APIKeyHash != apikey.Hash("sk-ok") || got.KeyAlias != "ci" || got.UserID != "alice" || got.TeamID != "platform" || got.UserRole != "" ||
+		!slices.Equal(got.VectorStores, []string{"vs_a"}) || !slices.Equal(got.Files, []string{"file-a"}) {
 		t.Errorf("sk-ok: %+v %v", got, err)
 	}
 	for _, c := range []auth.Credential{key("sk-master"), key("sk-unblocked")} {
