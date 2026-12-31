@@ -455,8 +455,8 @@ func (d *document) decode(cfg *Config) error {
 	number(d.root)
 	err := d.root.Decode(cfg)
 	// a node an alias repeats has the line it was given first
-	for i := len(nodes) - 1; i >= 0; i-- {
-		nodes[i].Line = lines[i]
+	for i, n := range slices.Backward(nodes) {
+		n.Line = lines[i]
 	}
 	if err == nil {
 		return nil

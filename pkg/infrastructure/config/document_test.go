@@ -505,12 +505,13 @@ func written(path, value string) string {
 		if m[name] = next; list {
 			m[name] = []any{next}
 		}
-		switch m = next; {
-		case p == "model_list[]":
+		m = next
+		switch p {
+		case "model_list[]":
 			m["model_name"], m["litellm_params"] = "a", map[string]any{"model": "openai/x"}
-		case p == "guardrails[]":
+		case "guardrails[]":
 			m["guardrail_name"], m["litellm_params"] = "g", map[string]any{"guardrail": "bedrock", "mode": "pre_call"}
-		case p == "litellm_params":
+		case "litellm_params":
 			m["model"], m["guardrail"], m["mode"] = "openai/x", "bedrock", "pre_call"
 			switch {
 			case strings.Contains(path, "localjev"):
@@ -518,12 +519,12 @@ func written(path, value string) string {
 			case strings.Contains(path, "complexity"):
 				m["model"] = "auto_router/complexity_router"
 			}
-		case p == "cache_params":
+		case "cache_params":
 			m["type"], m["host"] = "redis", "127.0.0.1"
 			root["litellm_settings"].(map[string]any)["cache"] = true
-		case p == "router_settings":
+		case "router_settings":
 			m["redis_host"], m["redis_port"] = "127.0.0.1", 6379
-		case p == "opensource_classifier_config":
+		case "opensource_classifier_config":
 			m["model"] = "x"
 		}
 	}
