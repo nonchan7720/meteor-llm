@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
@@ -129,59 +130,98 @@ func (n *notes) add(o notes) {
 	}
 }
 
-// clientHop is the tag of a fallback target of the client's: what its parameters are, and the notes of them, which
-// are the call's once it is sent with them.
-type clientHop struct {
-	params map[string]any
-	notes  notes
-}
+// clientHop is the tag of a fallback target of the client's: the notes of its parameters, which are the call's while
+// it is sent with one of them.
+type clientHop struct{ notes notes }
 
-// clientHops are the client's fallbacks whose parameters the attempt running with ctx is sent with.
-func clientHops(ctx context.Context) (hops []*clientHop) {
+// startNotes has the notes be those of the request itself and of the client's fallbacks the attempt running with ctx is
+// sent with the parameters of: what an earlier attempt named, or saw of an answer the client did not get, is none of
+// its. What an attempt that goes on from an answer cut short adds is added to all of the answer's.
+func (c *call) startNotes(ctx context.Context) {
+	if c.continuation == nil {
+		if c.ownNotes == nil {
+			own := c.notes
+			c.ownNotes = &own
+		}
+		c.notes, c.items = *c.ownNotes, responseid.Output{}
+	}
 	at, _ := router.AttemptingOf(ctx)
 	for _, t := range at.Tags {
 		if h, ok := t.(*clientHop); ok {
-			hops = append(hops, h)
+			c.add(h.notes)
 		}
 	}
-	return hops
 }
 
-// operatorNames are the texts in params, those a fallback overrides, that are the operator's, as none of the client's
-// fallbacks has them: an id the operator has a call name is no caller's to be asked for, nor to be recorded as one's.
-func (c *call) operatorNames(ctx context.Context, params map[string]any) map[string]bool {
-	texts := map[string]bool{}
-	eachText(params, func(text string) { texts[text] = true })
-	for _, h := range clientHops(ctx) {
-		eachText(h.params, func(text string) { delete(texts, text) })
+// fieldsOf tells the fields of body, what the attempt running with ctx is sent, that are the operator's, those an auto
+// router's tier or a fallback of the config's set, from the client's. params are those a fallback overrides.
+func (c *call) fieldsOf(ctx context.Context, body, params map[string]any) (operators, clients map[string]any) {
+	operators, clients = map[string]any{}, map[string]any{}
+	at, _ := router.AttemptingOf(ctx)
+	for k, v := range body {
+		_, set := c.tierFields[k]
+		if _, overrides := params[k]; overrides {
+			_, client := at.Tags[k].(*clientHop)
+			set = !client
+		}
+		if set {
+			operators[k] = v
+		} else {
+			clients[k] = v
+		}
 	}
-	named := responseid.Objects(params)
-	for _, n := range named.Containers {
-		if texts[n.ID] {
+	return operators, clients
+}
+
+// noteOperators notes what a call names that is the operator's: it is no caller's to be recorded as one's. operators and
+// clients are the fields of the call (see fieldsOf), sent what is made of them, and given the texts of the operator's.
+func (c *call) noteOperators(operators, clients, sent map[string]any, given map[string]bool) {
+	if len(given) == 0 {
+		return
+	}
+	own := responseid.Objects(clients)
+	for _, n := range responseid.Objects(sent).Containers {
+		if given[n.ID] && !slices.ContainsFunc(own.Containers, func(o responseid.Container) bool { return o.ID == n.ID }) {
 			c.add(notes{unproven: map[string]bool{n.ID: true}, namesUnproven: true})
 		}
 	}
-	for _, id := range named.Files {
-		if texts[id] {
+	for _, id := range responseid.Objects(sent).Files {
+		if given[id] && !slices.Contains(own.Files, id) {
 			c.add(notes{unproven: map[string]bool{id: true}})
 		}
 	}
-	return texts
-}
-
-func eachText(v any, f func(string)) {
-	switch v := v.(type) {
-	case string:
-		f(v)
-	case []any:
-		for _, e := range v {
-			eachText(e, f)
-		}
-	case map[string]any:
-		for _, e := range v {
-			eachText(e, f)
+	// the call may run in the container of what it goes on from
+	extra, _ := operators["extra_body"].(map[string]any)
+	for _, fields := range []map[string]any{operators, extra} {
+		if !isEmpty(fields["previous_response_id"]) || !isEmpty(fields["conversation"]) ||
+			slices.ContainsFunc(responseid.InputItems(fields["input"]), func(i responseid.InputItem) bool { return i.Reference }) {
+			c.add(notes{unprovenHistory: true})
 		}
 	}
+}
+
+func isEmpty(v any) bool { return v == nil || v == "" }
+
+// textsOf are the texts in the fields.
+func textsOf(fields map[string]any) map[string]bool {
+	texts := map[string]bool{}
+	var see func(v any)
+	see = func(v any) {
+		switch v := v.(type) {
+		case string:
+			texts[v] = true
+		case []any:
+			for _, e := range v {
+				see(e)
+			}
+		case map[string]any:
+			for _, e := range v {
+				see(e)
+			}
+		}
+	}
+	see(fields)
+	return texts
 }
 
 // authorizeHop is authorize for the parameters a fallback of the client's overrides.
@@ -189,7 +229,7 @@ func (c *call) authorizeHop(ctx context.Context, t *router.Target) error {
 	own := c.notes
 	c.notes = notes{}
 	err := c.authorizeParams(ctx, t.Params)
-	t.Tag = &clientHop{params: t.Params, notes: c.notes}
+	t.Tag = &clientHop{c.notes}
 	c.notes = own
 	return err
 }
