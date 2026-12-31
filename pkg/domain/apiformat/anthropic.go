@@ -3,7 +3,8 @@ package apiformat
 // The Anthropic Messages API (POST /v1/messages).
 
 // anthropicRequestSlots: `system` (a string or text blocks), then each message's string content, its
-// text blocks and the content of its tool results.
+// blocks with a text and the content of its tool results. The texts of documents are no slots: a
+// guardrail gets them with the attachments (see RequestAttachments).
 func anthropicRequestSlots(body map[string]any) ([]Slot, []string) {
 	var slots []Slot
 	var images []string
@@ -29,11 +30,7 @@ func anthropicRequestSlots(body map[string]any) ([]Slot, []string) {
 				continue
 			}
 			switch block["type"] {
-			case "text":
-				if s, ok := fieldSlot(block, "text"); ok {
-					slots = append(slots, s)
-				}
-			case "tool_result":
+			case "tool_result", "mcp_tool_result":
 				if s, ok := fieldSlot(block, "content"); ok {
 					if s.Text != "" {
 						slots = append(slots, s)
@@ -43,23 +40,27 @@ func anthropicRequestSlots(body map[string]any) ([]Slot, []string) {
 					slots = append(slots, textBlockSlots(inner)...)
 					images = append(images, blockImages(inner)...)
 				}
+				continue
 			case "image":
 				if url := imageURL(block); url != "" {
 					images = append(images, url)
 				}
-			case "document":
-				slots = append(slots, documentSlots(block)...)
+			}
+			// any other block with a text is read, as LiteLLM reads it
+			if s, ok := fieldSlot(block, "text"); ok {
+				slots = append(slots, s)
 			}
 		}
 	}
 	return slots, images
 }
 
+// textBlockSlots are the texts of blocks, of any type.
 func textBlockSlots(blocks []any) []Slot {
 	var slots []Slot
 	for _, b := range blocks {
 		block, ok := asMap(b)
-		if !ok || block["type"] != "text" {
+		if !ok {
 			continue
 		}
 		if s, ok := fieldSlot(block, "text"); ok {
@@ -80,70 +81,6 @@ func blockImages(blocks []any) []string {
 		}
 	}
 	return images
-}
-
-// documentSlots are the texts of a document block whose source is text: plain text, or text blocks.
-func documentSlots(block map[string]any) []Slot {
-	src, ok := asMap(block["source"])
-	if !ok {
-		return nil
-	}
-	switch src["type"] {
-	case "text":
-		if s, ok := fieldSlot(src, "data"); ok && s.Text != "" {
-			return []Slot{s}
-		}
-	case "content":
-		return textBlockSlots(asList(src["content"]))
-	}
-	return nil
-}
-
-// anthropicAttachments names the blocks that are neither text nor an image given inline or by URL:
-// documents that are not text, images given by file id, and container uploads.
-func anthropicAttachments(body map[string]any) []string {
-	var out []string
-	label := func(block map[string]any) {
-		switch block["type"] {
-		case "image":
-			src, _ := asMap(block["source"])
-			switch t, _ := src["type"].(string); t {
-			case "base64", "url":
-			case "":
-				out = append(out, "image")
-			default:
-				out = append(out, "image ("+t+")")
-			}
-		case "document":
-			src, _ := asMap(block["source"])
-			if t := src["type"]; t != "text" && t != "content" {
-				out = append(out, "document")
-			}
-		case "container_upload":
-			out = append(out, "container_upload")
-		}
-	}
-	for _, m := range asList(body["messages"]) {
-		msg, ok := asMap(m)
-		if !ok {
-			continue
-		}
-		for _, b := range asList(msg["content"]) {
-			block, ok := asMap(b)
-			if !ok {
-				continue
-			}
-			label(block)
-			if block["type"] == "tool_result" {
-				for _, inner := range asList(block["content"]) {
-					if ib, ok := asMap(inner); ok {
-						label(ib)
-					}
-				}
-			}
-		}
-	}
-	return out
 }
 
 // imageURL is the image of an image block as a URL (a data URL for base64 data).

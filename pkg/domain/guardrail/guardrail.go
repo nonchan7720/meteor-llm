@@ -58,6 +58,18 @@ func (m Mode) String() string {
 	return strings.Join(parts, ",")
 }
 
+// value is the mode as the config gives it: the event, or the list of them.
+func (m Mode) value() any {
+	if len(m) == 1 {
+		return string(m[0])
+	}
+	out := make([]any, len(m))
+	for i, h := range m {
+		out[i] = string(h)
+	}
+	return out
+}
+
 // InputType says whether ApplyGuardrail checks the request or the response.
 type InputType string
 
@@ -74,11 +86,23 @@ type Inputs struct {
 	Texts []string `json:"texts,omitempty"`
 	// Images are image URLs or data URLs found in the request.
 	Images []string `json:"images,omitempty"`
-	// Attachments name the request's content that is neither text nor an image (a file, audio, a
-	// document that is not text, an image given by file id): a guardrail cannot check it.
-	Attachments []string `json:"attachments,omitempty"`
+	// Attachments are the request's images, the texts of its documents, and the content that is
+	// neither (a file, audio, a document that is not text, an image given by file id), which a
+	// guardrail cannot check. What a guardrail changes of them is not written back.
+	Attachments []Attachment `json:"attachments,omitempty"`
 	// Model is the model the client asked for.
 	Model string `json:"model,omitempty"`
+}
+
+// Attachment is one attachment of a request: an image, the text of a document, or else content that
+// cannot be checked.
+type Attachment struct {
+	// Label says what it is, such as "input_file".
+	Label string `json:"label"`
+	// Image is an image given inline, as a data URL.
+	Image string `json:"image,omitempty"`
+	// Text is the text of a document.
+	Text string `json:"text,omitempty"`
 }
 
 // Guardrail is a guardrail (LiteLLM's CustomGuardrail with apply_guardrail).
