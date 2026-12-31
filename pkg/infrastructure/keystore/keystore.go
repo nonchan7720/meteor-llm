@@ -67,11 +67,20 @@ func migrate(ctx context.Context, open func() (*Store, error)) (*Store, error) {
 		if err == nil || errors.As(err, new(unreachableError)) || try == migrations || time.Since(start) > migrationTime {
 			return s, err
 		}
-		select {
-		case <-ctx.Done():
+		if !pause(ctx, try) {
 			return nil, err
-		case <-time.After(rand.N(time.Duration(min(try, 5)) * 20 * time.Millisecond)):
 		}
+	}
+}
+
+// pause waits before what failed try times is tried again, a random time so that those who failed together do not meet
+// again. It is false when ctx ended.
+func pause(ctx context.Context, try int) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(rand.N(time.Duration(min(try, 5)) * 20 * time.Millisecond)):
+		return true
 	}
 }
 
