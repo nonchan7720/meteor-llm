@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"text/template"
 	"time"
@@ -1157,13 +1158,46 @@ func startRedis() (string, func(), error) {
 	return fmt.Sprintf("127.0.0.1:%d", port), stop, nil
 }
 
+// lastPort is the port freePort gave last.
+var lastPort atomic.Int32
+
+// freePort is a port for a server that is started later. It gives none twice, as the server of another case may
+// take long to listen at its own, and none that the system hands out by itself (from 32768 up on Linux).
 func freePort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
+	const first, ports = 20000, 12000
+	lastPort.CompareAndSwap(0, int32(first+os.Getpid()%ports))
+	for range ports {
+		port := first + int(lastPort.Add(1)-first)%ports
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			continue
+		}
+		return port, l.Close()
 	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port, nil
+	return 0, errors.New("no free port")
+}
+
+func TestFreePort(t *testing.T) {
+	t.Parallel()
+	const n = 200
+	given := make(chan int, n)
+	for range n {
+		go func() {
+			port, err := freePort()
+			if err != nil {
+				t.Error(err)
+			}
+			given <- port
+		}()
+	}
+	seen := map[int]bool{}
+	for range n {
+		port := <-given
+		if port < 20000 || port >= 32000 || seen[port] {
+			t.Errorf("port %d", port)
+		}
+		seen[port] = true
+	}
 }
 
 func waitReady(base string, timeout time.Duration) error {
