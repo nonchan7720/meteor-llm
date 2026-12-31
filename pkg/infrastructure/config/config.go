@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +28,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/pyyaml"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 
 	"go.yaml.in/yaml/v3"
 
@@ -48,6 +50,13 @@ const EnvDatabaseURL = "DATABASE_URL"
 // EnvRequestTimeout is the timeout, in seconds, of a deployment without one, as LiteLLM's.
 const EnvRequestTimeout = "REQUEST_TIMEOUT"
 
+// EnvModelCreatedAt is the created time /v1/models lists every model with, as LiteLLM's
+// DEFAULT_MODEL_CREATED_AT_TIME.
+const EnvModelCreatedAt = "DEFAULT_MODEL_CREATED_AT_TIME"
+
+// defaultModelCreatedAt is LiteLLM's DEFAULT_MODEL_CREATED_AT_TIME default (litellm/constants.py).
+const defaultModelCreatedAt = 1677610602
+
 // EnvDropParams is litellm_settings.drop_params when the configuration does not set it, as LiteLLM's.
 const EnvDropParams = "LITELLM_DROP_PARAMS"
 
@@ -57,6 +66,8 @@ const envPrefix = "os.environ/"
 type Config struct {
 	// costMap is the model cost map of general_settings.cost_map, read by Parse; nil for the bundled
 	costMap *cost.Map
+	// requestTimeout is litellm_settings.request_timeout as written, nil when it is not
+	requestTimeoutNode *yaml.Node
 	// permitUnsafeMasterKey is the setting that starts the server without a safe master key.
 	permitUnsafeMasterKey bool
 
@@ -151,11 +162,11 @@ type ModelParams struct {
 // LocalJevParams are how a LocalJev deployment asks its model group, LocalJev's settings by its
 // environment variables' names: unset for LocalJev's defaults.
 type LocalJevParams struct {
-	MalformedRetries   *int           `yaml:"malformed_retries"`
-	MaxOutputTokens    *int           `yaml:"max_output_tokens"`
-	Temperature        *float64       `yaml:"temperature"`
-	QuestionsPerCall   *int           `yaml:"questions_per_call"`
-	OutcomesPerCall    *int           `yaml:"outcomes_per_call"`
+	MalformedRetries   *Whole         `yaml:"malformed_retries"`
+	MaxOutputTokens    *Whole         `yaml:"max_output_tokens"`
+	Temperature        *Number        `yaml:"temperature"`
+	QuestionsPerCall   *Whole         `yaml:"questions_per_call"`
+	OutcomesPerCall    *Whole         `yaml:"outcomes_per_call"`
 	Seed               bool           `yaml:"seed"`
 	ChatTemplateKwargs map[string]any `yaml:"chat_template_kwargs"`
 }
@@ -170,7 +181,7 @@ func (m ModelEntry) localJev(p llm.Provider) (llm.LocalJev, error) {
 	if p != llm.ProviderLocalJev {
 		return llm.LocalJev{}, errors.New("localjev is a setting of localjev/ deployments only")
 	}
-	for name, v := range map[string]*int{"malformed_retries": lj.MalformedRetries, "max_output_tokens": lj.MaxOutputTokens,
+	for name, v := range map[string]*Whole{"malformed_retries": lj.MalformedRetries, "max_output_tokens": lj.MaxOutputTokens,
 		"questions_per_call": lj.QuestionsPerCall, "outcomes_per_call": lj.OutcomesPerCall} {
 		if v != nil && (*v < 0 || *v == 0 && name != "malformed_retries") {
 			return llm.LocalJev{}, fmt.Errorf("localjev.%s is out of range", name)
@@ -180,8 +191,8 @@ func (m ModelEntry) localJev(p llm.Provider) (llm.LocalJev, error) {
 		return llm.LocalJev{}, errors.New("localjev.temperature is not between 0 and 2")
 	}
 	out := llm.LocalJev{
-		MalformedRetries: lj.MalformedRetries, MaxTokens: lj.MaxOutputTokens, Temperature: lj.Temperature,
-		QuestionsPerCall: lj.QuestionsPerCall, OutcomesPerCall: lj.OutcomesPerCall, Seed: lj.Seed,
+		MalformedRetries: (*int)(lj.MalformedRetries), MaxTokens: (*int)(lj.MaxOutputTokens), Temperature: (*float64)(lj.Temperature),
+		QuestionsPerCall: (*int)(lj.QuestionsPerCall), OutcomesPerCall: (*int)(lj.OutcomesPerCall), Seed: lj.Seed,
 	}
 	if lj.ChatTemplateKwargs != nil {
 		b, err := json.Marshal(lj.ChatTemplateKwargs)
@@ -243,11 +254,11 @@ type LiteLLMSettings struct {
 	// credential of their own from DefaultAzureCredential.
 	EnableAzureADTokenRefresh Flag `yaml:"enable_azure_ad_token_refresh"`
 	// The router settings LiteLLM also reads from litellm_settings; router_settings wins.
-	NumRetries       *int     `yaml:"num_retries"`
-	MaxFallbacks     *int     `yaml:"max_fallbacks"`
-	AllowedFails     *int     `yaml:"allowed_fails"`
-	Fallbacks        []any    `yaml:"fallbacks"`
-	DefaultFallbacks []string `yaml:"default_fallbacks"`
+	NumRetries       yaml.Node `yaml:"num_retries"`
+	MaxFallbacks     yaml.Node `yaml:"max_fallbacks"`
+	AllowedFails     yaml.Node `yaml:"allowed_fails"`
+	Fallbacks        []any     `yaml:"fallbacks"`
+	DefaultFallbacks []string  `yaml:"default_fallbacks"`
 
 	ContextWindowFallbacks []any `yaml:"context_window_fallbacks"`
 	ContentPolicyFallbacks []any `yaml:"content_policy_fallbacks"`
@@ -284,6 +295,12 @@ type GeneralSettings struct {
 	// charges nothing, 1 the price the call would have cost. The provider is not paid for a hit
 	// either way. meteor-llm's own setting.
 	CacheHitCostRatio Number `yaml:"cache_hit_cost_ratio"`
+	// DisableResponseIDSecurity lets every caller address every stored response, and
+	// AllowUnmanagedResponseIDs address one by an id this proxy did not encrypt; EncryptionAlgorithm is
+	// what the ids are encrypted with (see ResponseIDs).
+	DisableResponseIDSecurity Flag `yaml:"disable_responses_id_security"`
+	AllowUnmanagedResponseIDs Flag `yaml:"allow_unmanaged_response_ids"`
+	EncryptionAlgorithm       any  `yaml:"encryption_algorithm"`
 	// PermitUnsafeMasterKey starts the server without a safe master key (see CheckMasterKey, which
 	// reads it as it is written).
 	PermitUnsafeMasterKey any            `yaml:"dangerously_permit_weak_or_unset_master_key"`
@@ -445,12 +462,22 @@ func (n *Number) UnmarshalYAML(node *yaml.Node) error {
 		}
 		return nil
 	}
-	v, err := decodeScalar(node, "a number", func(s string) (float64, bool) {
-		f, err := strconv.ParseFloat(s, 64)
-		return f, err == nil
-	})
+	v, err := decodeScalar(node, "a number", cost.PythonFloat)
 	*n = Number(v)
 	return err
+}
+
+// Whole is a whole number, written as a number or as a string that holds one.
+type Whole int
+
+// UnmarshalYAML reads a whole number, or a string holding one.
+func (w *Whole) UnmarshalYAML(node *yaml.Node) error {
+	var f Number
+	if node.Tag != "!!bool" && f.UnmarshalYAML(node) == nil && float64(f) == math.Trunc(float64(f)) && math.Abs(float64(f)) <= 1<<53 {
+		*w = Whole(f)
+		return nil
+	}
+	return nodeError{node, "is not a whole number"}
 }
 
 // Flag is true or false, written as a boolean or as a string that holds one (as os.environ/NAME
@@ -550,7 +577,7 @@ func parse(b []byte, path string) (*Config, error) {
 	if err := doc.resolveEnv(doc.root); err != nil {
 		return nil, err
 	}
-	cfg := &Config{}
+	cfg := &Config{requestTimeoutNode: field(field(doc.root, "litellm_settings"), "request_timeout")}
 	if err := doc.decode(cfg); err != nil {
 		return nil, err
 	}
@@ -813,6 +840,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			out[len(out)-1].AssistantPrefill = &v
 		}
 		out[len(out)-1].ModelInfo = m.modelInfo()
+		out[len(out)-1].ConfiguredModelInfo = m.ModelInfo
 		out[len(out)-1].MaxInputTokens, out[len(out)-1].MaxOutputTokens = m.tokenLimits()
 		if p == llm.ProviderAutoRouter {
 			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {
@@ -869,6 +897,18 @@ func env(name string) string { return strings.TrimSpace(os.Getenv(name)) }
 // (COMPLETION_HTTP_FALLBACK_SECONDS).
 const defaultRequestTimeout = 600 * time.Second
 
+// ModelCreatedAt is the created time of every model /v1/models lists: the
+// DEFAULT_MODEL_CREATED_AT_TIME environment variable as Python's int reads it, else LiteLLM's
+// default, which an unset, blank or unparsable value leaves (its get_env_int).
+func ModelCreatedAt() int64 {
+	if v := os.Getenv(EnvModelCreatedAt); strings.TrimSpace(v) != "" {
+		if n, ok := cost.ParseInt(v); ok {
+			return int64(n)
+		}
+	}
+	return defaultModelCreatedAt
+}
+
 // requestTimeout is the timeout of a deployment without one: litellm_settings.request_timeout, else
 // the REQUEST_TIMEOUT environment variable, else LiteLLM's default.
 func (c *Config) requestTimeout() (time.Duration, error) {
@@ -906,7 +946,14 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 }
 
 func seconds[N ~float64](s N) time.Duration {
-	return time.Duration(float64(s) * float64(time.Second))
+	switch d := float64(s) * float64(time.Second); {
+	case d >= math.MaxInt64:
+		return math.MaxInt64
+	case d <= math.MinInt64:
+		return math.MinInt64
+	default:
+		return time.Duration(d)
+	}
 }
 
 // modelInfo are the model_info flags a System One call reads; one that is not a boolean (a
@@ -999,6 +1046,7 @@ func (c *Config) UnsupportedKeys() []string {
 	add("litellm_settings.", c.LiteLLMSettings.Unsupported)
 	add("general_settings.", c.GeneralSettings.Unsupported)
 	add("router_settings.", c.RouterSettings.Unsupported)
+	out = append(out, c.RouterSettings.unsupportedChecks()...)
 	for _, m := range c.ModelList {
 		params := maps.Clone(m.LiteLLMParams.Unsupported)
 		// a price is read (see ModelEntry.prices)
@@ -1007,4 +1055,83 @@ func (c *Config) UnsupportedKeys() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// The environment variables get_model_info reads to ask a provider's server for a model's info.
+const (
+	EnvOllamaAPIBase     = "OLLAMA_API_BASE"
+	EnvOllamaAPIKey      = "OLLAMA_API_KEY"
+	EnvLemonadeAPIBase   = "LEMONADE_API_BASE"
+	EnvLemonadeAPIKey    = "LEMONADE_API_KEY"
+	EnvMaxLRUCacheSize   = "DEFAULT_MAX_LRU_CACHE_SIZE"
+	defaultModelInfoTime = 6000.0
+)
+
+// ModelInfoServers are what get_model_info asks the ollama and lemonade servers for a model's info
+// with (see cost.ServerSettings), and the timeout of LiteLLM's module_level_client it asks them
+// with: litellm_settings.request_timeout when it is a number (httpx's default when it is written
+// otherwise, a string or null), else the REQUEST_TIMEOUT environment variable as get_env_float reads
+// it, else DEFAULT_REQUEST_TIMEOUT_SECONDS.
+func (c *Config) ModelInfoServers() (cost.ServerSettings, upstream.ModelInfoTimeout) {
+	settings := cost.ServerSettings{
+		OllamaAPIBase:     secretStr(EnvOllamaAPIBase),
+		OllamaAPIBaseTrue: strings.ToLower(cost.PythonStrip(os.Getenv(EnvOllamaAPIBase))) == "true",
+		OllamaAPIKey:      cmp.Or(os.Getenv(EnvOllamaAPIKey), secretStr(EnvOllamaAPIKey)),
+		LemonadeAPIBase:   secretStr(EnvLemonadeAPIBase),
+		LemonadeAPIKey:    secretStr(EnvLemonadeAPIKey),
+		CacheSize:         envInt(EnvMaxLRUCacheSize, cost.DefaultCacheSize),
+	}
+	timeout := upstream.ModelInfoTimeoutOf(defaultModelInfoTime)
+	if f, ok := envFloat(EnvRequestTimeout); ok {
+		timeout = upstream.ModelInfoTimeoutOf(f)
+	}
+	if n := c.requestTimeoutNode; n != nil {
+		switch n.ShortTag() {
+		case "!!int", "!!float":
+			timeout = upstream.ModelInfoTimeoutOf(float64(c.LiteLLMSettings.RequestTimeout))
+		default:
+			// litellm.request_timeout is not an int or a float: HTTPHandler's default
+			timeout = upstream.DefaultModelInfoTimeout
+		}
+	}
+	return settings, timeout
+}
+
+// secretStr is get_secret_str(name): the variable's value, "" when it is unset or a boolean ("true"
+// or "false" in any case, which get_secret reads as a bool).
+func secretStr(name string) string {
+	v := os.Getenv(name)
+	if l := strings.ToLower(cost.PythonStrip(v)); l == "true" || l == "false" {
+		return ""
+	}
+	return v
+}
+
+// envInt is get_env_int(name, def): the variable as Python's int reads it, def when it is unset,
+// blank or unparsable.
+func envInt(name string, def int) int {
+	v := cost.PythonStrip(os.Getenv(name))
+	if v == "" {
+		return def
+	}
+	n, ok := cost.PythonInt(v)
+	switch {
+	case !ok:
+		return def
+	case n.IsInt64() && n.Int64() <= math.MaxInt && n.Int64() >= math.MinInt:
+		return int(n.Int64())
+	case n.Sign() > 0:
+		return math.MaxInt
+	}
+	return math.MinInt
+}
+
+// envFloat is get_env_float_or_none(name): the variable as Python's float reads it, false when it is
+// unset, blank or unparsable.
+func envFloat(name string) (float64, bool) {
+	v := cost.PythonStrip(os.Getenv(name))
+	if v == "" {
+		return 0, false
+	}
+	return cost.PythonFloat(v)
 }

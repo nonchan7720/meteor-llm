@@ -148,7 +148,7 @@ func startMinistack() error {
 		return fmt.Errorf("start MiniStack with Docker (or set METEOR_LIVE_MINISTACK_URL): %w", err)
 	}
 	id := strings.TrimSpace(string(out))
-	addStop(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
+	addStop(func() { _ = exec.Command("docker", "rm", "-fv", id).Run() })
 	port, err := exec.Command("docker", "port", id, "4566/tcp").Output()
 	if err != nil {
 		return fmt.Errorf("docker port: %w", err)

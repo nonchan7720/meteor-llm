@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,7 +135,7 @@ router_settings:
 		t.Errorf("unsupported %v", keys)
 	}
 	for _, p := range []string{"0", "1.5", "-1"} {
-		_, err := load(t, "model_list: []\nrouter_settings: {routing_strategy_args: {ttft_percentile: "+p+"}}\n").Router()
+		_, err := load(t, "model_list: []\nrouter_settings: {routing_strategy: latency-based-routing, routing_strategy_args: {ttft_percentile: "+p+"}}\n").Router()
 		if err == nil || !strings.Contains(err.Error(), "ttft_percentile") {
 			t.Errorf("ttft_percentile %s: %v", p, err)
 		}
@@ -144,7 +145,7 @@ router_settings:
 func TestRouterSettingsErrors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ yaml, want string }{
-		{"router_settings: {retry_policy: {Bogus: 1}}", "not a retry policy field"},
+		{"router_settings: {retry_policy: {Bogus: 1}}", "not a field"},
 		{"router_settings: {fallbacks: [{g: x}]}", "expected a list"},
 		{"router_settings: {fallbacks: [{g: [x], h: [y]}]}", "must map one model group"},
 		{"router_settings: {allowed_fails_policy: {Bogus: 1}}", "not a field"},
@@ -199,5 +200,35 @@ router_settings:
 		if (got == nil) != (want == nil) || got != nil && *got != *want {
 			t.Errorf("%s: %v, want %v", deps[i].UpstreamModel, got, want)
 		}
+	}
+}
+
+// responses_api_deployment_check is read from optional_pre_call_checks, and a group's from
+// model_group_affinity_config; the checks the proxy does not run are warned about.
+func TestRouterResponsesAffinity(t *testing.T) {
+	cfg, err := config.Parse([]byte("router_settings:\n" +
+		"  optional_pre_call_checks: [responses_api_deployment_check, prompt_caching]\n" +
+		"  model_group_affinity_config: {g: [deployment_affinity], h: [responses_api_deployment_check]}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := cfg.Router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.ResponsesAffinity || s.GroupResponsesAffinity["g"] || !s.GroupResponsesAffinity["h"] {
+		t.Errorf("affinity %v %v", s.ResponsesAffinity, s.GroupResponsesAffinity)
+	}
+	want := []string{"router_settings.model_group_affinity_config.g.deployment_affinity",
+		"router_settings.optional_pre_call_checks.prompt_caching"}
+	if keys := cfg.UnsupportedKeys(); !slices.Equal(keys, want) {
+		t.Errorf("unsupported %v", keys)
+	}
+	cfg, err = config.Parse([]byte("router_settings: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := cfg.Router(); s.ResponsesAffinity || s.GroupResponsesAffinity != nil {
+		t.Errorf("affinity without the check %v %v", s.ResponsesAffinity, s.GroupResponsesAffinity)
 	}
 }
