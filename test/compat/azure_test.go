@@ -143,6 +143,12 @@ func TestAzure(t *testing.T) {
 			logs:    1,
 		},
 		{
+			name:    "messages/max-tokens-null",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":null,"messages":[{"role":"user","content":"hi"}]}`},
+			replies: []reply{jsonReply(azureChatText)},
+			logs:    1,
+		},
+		{
 			// the Messages API reaches Azure through its Chat Completions, as LiteLLM sends it
 			name:    "messages/text",
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-azure","max_tokens":256,"system":"Be brief","messages":[{"role":"user","content":"Say hello"}]}`},

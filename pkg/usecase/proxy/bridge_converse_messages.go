@@ -57,6 +57,10 @@ func converseMessagesCall(body map[string]any, upstream string, opts translate.R
 	if err != nil {
 		return nil, nil, err
 	}
+	if chat["max_tokens"] == nil {
+		// the request's is null, which LiteLLM's completion leaves out
+		delete(chat, "max_tokens")
+	}
 	optional, err := converseOptional(converseModel(upstream), chat, opts)
 	if err != nil {
 		return nil, nil, err

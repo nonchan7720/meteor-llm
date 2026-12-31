@@ -3,9 +3,11 @@ package proxy_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
@@ -111,4 +113,58 @@ func chatText(t *testing.T, body string) string {
 		}
 	}
 	return text.String()
+}
+
+// LiteLLM's anthropic_messages has no default for max_tokens: a null is one, and is not sent on.
+func TestMessagesWithNullMaxTokens(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.gw.reply = reply(200, "application/json", converseHello)
+	if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"bedrock-nova","max_tokens":null,`+chatHi+`}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := e.gw.last(t); strings.Contains(fmt.Sprint(body), "maxTokens") {
+		t.Errorf("sent %v", body)
+	}
+	if _, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"bedrock-nova",`+chatHi+`}`); err == nil {
+		t.Error("served without max_tokens")
+	}
+}
+
+// The answer repeats the request as a during_call guardrail masked it, to the client and in the log, though the
+// provider was sent the request before.
+func TestAnswerRepeatsTheMaskedRequest(t *testing.T) {
+	t.Parallel()
+	const (
+		message = `{"id":"msg_1","type":"message","role":"assistant","model":"claude-x","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
+		stream  = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-x\",\"content\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n" +
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\n" +
+			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n" +
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	)
+	for name, tt := range map[string]struct{ fields, ctype, reply string }{
+		"whole":  {"", "application/json", message},
+		"stream": {`"stream":true,`, "text/event-stream", stream},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{guardrail.DuringCall}}, apply: upper}
+			e := newEnv(t, g)
+			e.gw.reply = reply(200, tt.ctype, tt.reply)
+			w, err := e.create(t, hook.CallTypeResponses, `{"model":"claude",`+tt.fields+`"instructions":"my secret","input":"hi"}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := w.Body.String(); strings.Contains(got, "my secret") || !strings.Contains(got, "MY SECRET") {
+				t.Errorf("answered %s", got)
+			}
+			e.flush(t)
+			logged, _ := json.Marshal(e.rec.successes[0].Response)
+			if strings.Contains(string(logged), "my secret") || !strings.Contains(string(logged), "MY SECRET") {
+				t.Errorf("logged %s", logged)
+			}
+		})
+	}
 }
