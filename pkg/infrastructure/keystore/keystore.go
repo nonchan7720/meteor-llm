@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/url"
 	"slices"
@@ -19,7 +20,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib" // the pgx driver of database/sql
-	_ "modernc.org/sqlite"             // the sqlite driver of database/sql
+	"modernc.org/sqlite"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent"
@@ -45,24 +46,79 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	return migrate(ctx, func() (*Store, error) { return open(ctx, t) })
+}
+
+// migrations is how often a migration is tried, at most, and migrationTime when it is not tried again (SQLite waits
+// 5 s for a lock).
+const (
+	migrations    = 20
+	migrationTime = 15 * time.Second
+)
+
+// migrate opens the database, which creates the tables and columns it lacks. Processes that start together on one
+// each find the same ones missing, and all but the first to make one fail: they look again at what is missing then, with
+// a new connection (a failed migration leaves SQLite's without the foreign keys the next one needs). A lock would need a
+// connection that keeps its session, which PgBouncer does not give.
+func migrate(ctx context.Context, open func() (*Store, error)) (*Store, error) {
+	start := time.Now()
+	for try := 1; ; try++ {
+		s, err := open()
+		if err == nil || errors.As(err, new(unreachableError)) || try == migrations || time.Since(start) > migrationTime {
+			return s, err
+		}
+		if !pause(ctx, try) {
+			return nil, err
+		}
+	}
+}
+
+// pause waits before what failed try times is tried again, a random time so that those who failed together do not meet
+// again. It is false when ctx ended.
+func pause(ctx context.Context, try int) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(rand.N(time.Duration(min(try, 5)) * 20 * time.Millisecond)):
+		return true
+	}
+}
+
+// unreachableError is a database that cannot be connected to, which another try does not change.
+type unreachableError struct{ error }
+
+func (e unreachableError) Unwrap() error { return e.error }
+
+func open(ctx context.Context, t target) (_ *Store, err error) {
 	db, err := sql.Open(t.driver, t.dsn)
 	if err != nil {
-		return nil, fmt.Errorf("open the database: %w", err)
+		return nil, unreachableError{fmt.Errorf("open the database: %w", err)}
 	}
+	defer func() {
+		if err != nil {
+			_ = db.Close()
+		}
+	}()
 	if t.maxOpen > 0 {
 		db.SetMaxOpenConns(t.maxOpen)
+	}
+	if err := db.PingContext(ctx); err != nil {
+		err = fmt.Errorf("connect to the database: %w", err)
+		if _, isSQLite := errors.AsType[*sqlite.Error](err); isSQLite {
+			// busy: another process switches the new file to WAL
+			return nil, err
+		}
+		return nil, unreachableError{err}
 	}
 	if t.schema != "" {
 		// Prisma creates the schema it is given; search_path names it for the tables
 		if _, err := db.ExecContext(ctx, "CREATE SCHEMA IF NOT EXISTS "+quoteIdent(t.schema)); err != nil {
-			_ = db.Close()
 			return nil, fmt.Errorf("create the schema %q: %w", t.schema, err)
 		}
 	}
 	drv := entsql.OpenDB(dialects[t.driver], db)
 	client := ent.NewClient(ent.Driver(drv))
 	if err := client.Schema.Create(ctx); err != nil {
-		_ = client.Close()
 		return nil, fmt.Errorf("migrate the database: %w", err)
 	}
 	return &Store{client: client, driver: drv}, nil
@@ -131,8 +187,8 @@ func sqliteTarget(dsn string) target {
 // pgx would send them to the server, which refuses them.
 func postgresTarget(databaseURL string) (target, error) {
 	u, err := url.Parse(databaseURL)
-	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" {
-		return target{}, errors.New("database_url: a PostgreSQL URL needs a host and a database (postgresql://user:pass@host:5432/db)")
+	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" || misread(databaseURL, u) {
+		return target{}, errors.New("database_url: a PostgreSQL URL needs a host and a database (postgresql://user:pass@host:5432/db); " + encoded(u))
 	}
 	t := target{driver: "pgx"}
 	if u.RawQuery == "" {
@@ -171,6 +227,26 @@ func postgresTarget(databaseURL string) (target, error) {
 	return t, nil
 }
 
+// encoded is what the URL u, nil when it cannot be read, lacks.
+func encoded(u *url.URL) string {
+	if u != nil && strings.Contains(u.RawQuery, "@") {
+		return "its query has an @, which is written %40 there, or a ? before it is a part of the password, which is written %3F"
+	}
+	return "a /, @, ? or # of the password or the database's name is percent-encoded (%2F, %40, %3F, %23)"
+}
+
+// misread is whether u, the URL s, may hold a part of the password in its path, whose end is the @ of the user info: that
+// of postgres://user:12/3@host/db is /3@host/db, and the errors of a connection name the database. A # or a ? after the /
+// ends the path before the @.
+func misread(s string, u *url.URL) bool {
+	name, _, _ := strings.Cut(u.RawQuery, "=")
+	if strings.Contains(u.EscapedPath(), "@") || strings.Contains(s, "#") || strings.Contains(name, "@") {
+		return true
+	}
+	q := u.Query()
+	return u.User == nil && strings.Contains(u.RawQuery, "@") && !q.Has("user") && !q.Has("password")
+}
+
 func quoteIdent(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
@@ -186,8 +262,8 @@ func withQuery(dsn string, params ...string) string {
 // mysqlDSN turns mysql://user:pass@host:port/db?params into the driver's user:pass@tcp(host:port)/db?params.
 func mysqlDSN(databaseURL string) (string, error) {
 	u, err := url.Parse(databaseURL)
-	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" {
-		return "", errors.New("database_url: a MySQL URL needs a host and a database (mysql://user:pass@host:3306/db)")
+	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" || misread(databaseURL, u) {
+		return "", errors.New("database_url: a MySQL URL needs a host and a database (mysql://user:pass@host:3306/db); " + encoded(u))
 	}
 	host := u.Host
 	if u.Port() == "" {
