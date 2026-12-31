@@ -220,6 +220,7 @@ func (h *hop) pass(ev sse.Event) error {
 	}
 	ev = sse.Event{Name: ev.Name, Data: string(data), Raw: raw}
 	defer func() { h.events++ }()
+	h.cs.c.giveEvent(context.Background(), data)
 	if f := h.inBandFailure(data); f != nil && !h.ending && h.stops(f, data) {
 		h.cut, h.cutEvent = f, &ev
 		return errCut
@@ -446,11 +447,7 @@ func (h *hop) logged(err error) error {
 	service := string(h.deployment.Provider)
 	switch re, dropped := h.dropped(); {
 	case dropped:
-		class := "ReadError"
-		if re.Kind == llm.ReadTimeout {
-			class = "ReadTimeout"
-		}
-		return &hook.ServiceError{Service: service, StatusCode: re.Status(), Class: class, Message: re.Error()}
+		return readFailure(service, re)
 	case h.exception() != nil:
 		he := h.exception()
 		msg, _ := he.MessageAndFields()
@@ -466,12 +463,25 @@ func (h *hop) logged(err error) error {
 	return &hook.ServiceError{Service: service, StatusCode: http.StatusInternalServerError, Class: "InternalServerError", Message: err.Error()}
 }
 
+// readFailure is a failure reading a provider's stream as LiteLLM logs it: httpx's ReadError or ReadTimeout.
+func readFailure(service string, re *llm.ReadError) error {
+	class := "ReadError"
+	if re.Kind == llm.ReadTimeout {
+		class = "ReadTimeout"
+	}
+	return &hook.ServiceError{Service: service, StatusCode: re.Status(), Class: class, Message: re.Error()}
+}
+
 // counted is the usage of h's stream so far, as LiteLLM logs a stream that failed: the prompt
 // tokens its start reported and the output tokens its last message_delta did, else the tokens of
 // what it generated; without that start, LiteLLM's
 // estimate of a stream that generated something, from the request it answers: a chat stream's chat
-// messages, else a Responses stream's request (translated or not); nil else.
+// messages, else a Responses stream's request (translated or not); nil else, and for a background response,
+// which goes on at the provider and is charged whole once a read finds it finished.
 func (h *hop) counted() *callback.CountedUsage {
+	if _, background := backgroundID(h.assembler.Response(), h.ids.encoded); background {
+		return nil
+	}
 	c := h.cs.c
 	generated := h.progress.Generated()
 	if h.started != nil {
@@ -619,13 +629,20 @@ func (cs *clientStream) routed(h *hop) {
 	}
 }
 
+// answer makes the response of h's stream, as far as it came, the call's.
+func (cs *clientStream) answer(h *hop) {
+	c := cs.c
+	c.response, c.encodedID, c.loggedModel = h.assembler.Response(), h.ids.encoded, cs.loggedModel(h)
+	c.on(h)
+}
+
 // end ends the client's stream after h, its last stream, with the failure err, and logs the call
 // (see logStream) unless the post_call guardrails block what the client got, whose verdict end
 // returns then.
 func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	c := cs.c
-	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
-	c.on(h)
+	c.recordItems(ctx)
+	cs.answer(h)
 	if h.attempt < cs.attempts && c.in.CallType == hook.CallTypeAnthropicMessages {
 		// another attempt took over before output: what h held back is not the answer
 		h.held = nil
@@ -734,8 +751,7 @@ func (cs *clientStream) left(ctx context.Context, h *hop) error {
 	cs.detached, h.held = true, nil
 	h.read(ctx, false)
 	_ = h.resp.Body.Close()
-	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
-	c.on(h)
+	cs.answer(h)
 	c.log(ctx, h.gone)
 	return nil
 }
@@ -826,7 +842,7 @@ func (c *call) countTokens(text string) int {
 // finish ends the client's stream after h, its last stream, ended.
 func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	c := cs.c
-	c.response, c.loggedModel = h.assembler.Response(), cs.loggedModel(h)
+	cs.answer(h)
 	if h.cut != nil {
 		// a failure that is neither retried nor continued
 		return cs.end(ctx, h, h.cut)

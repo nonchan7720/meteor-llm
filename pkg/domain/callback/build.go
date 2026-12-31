@@ -209,7 +209,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		EndUser:            OptionalString(endUser),
 		RequesterIPAddress: OptionalString(requesterIP),
 		UserAgent:          OptionalString(userAgent),
-		Messages:           messages(logged),
+		Messages:           messages(req.CallType, logged),
 		ModelParameters:    map[string]any{},
 		GuardrailInfo:      req.GuardrailInformation,
 		ErrorInformation:   &ErrorInformation{LLMProvider: new("")},
@@ -247,6 +247,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	switch {
 	case in.NoModel:
 		p.ModelGroup = ""
+	case refused == hook.RefusedByHook:
+		if stream, ok := req.Body["stream"]; ok {
+			p.ModelParameters["stream"] = stream
+		}
 	case refused >= hook.RefusedBeforeParams:
 	case in.Unreadable:
 		p.Messages = []any{map[string]any{"content": "default-message-value", "role": "user"}}
@@ -277,7 +281,10 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		if req.CallType == hook.CallTypeCompletion {
 			p.Response = chatLoggedResponse(in.Response)
 		}
-		if usage, ok := in.Response["usage"].(map[string]any); ok {
+		if req.CallType == hook.CallTypeGetResponses && req.Stream {
+			// a stored response read as a stream is logged without the usage it had
+			p.Metadata.UsageObject = map[string]any{}
+		} else if usage, ok := in.Response["usage"].(map[string]any); ok {
 			u := usageObject(req.CallType, usage)
 			if in.ChatUsage != nil {
 				u = apiformat.ChatUsage(in.ChatUsage)
@@ -462,7 +469,11 @@ func tags(m map[string]any) []string {
 
 // messages is the conversation of the request (body) as LiteLLM logs it: Anthropic's messages after the
 // system prompt, or the Responses API's input (a string input is one user message).
-func messages(body map[string]any) any {
+func messages(ct hook.CallType, body map[string]any) any {
+	switch ct {
+	case hook.CallTypeGetResponses, hook.CallTypeDeleteResponses, hook.CallTypeCancelResponses, hook.CallTypeListInputItems:
+		return []any{}
+	}
 	if m, ok := body["messages"]; ok {
 		list, isList := m.([]any)
 		system, hasSystem := body["system"]

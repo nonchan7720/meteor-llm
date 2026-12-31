@@ -87,8 +87,12 @@ func TestProxyRoutes(t *testing.T) {
 	if w := do(h, "POST", "/v1/responses/resp_1/cancel", "sk-1", ""); w.Code != 200 || gw.last.Path != "/responses/resp_1/cancel" {
 		t.Errorf("cancel: %d %+v", w.Code, gw.last)
 	}
+	// as LiteLLM lists them: created at its default time, with the mode and context window its
+	// model cost map has for gpt-4o, and none for a model it does not know
 	w := do(h, "GET", "/v1/models", "sk-1", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"id":"claude"`) {
+	want := `{"data":[{"created":1677610602,"id":"gpt","max_input_tokens":128000,"max_output_tokens":16384,"mode":"chat","object":"model","owned_by":"openai"},` +
+		`{"created":1677610602,"id":"claude","object":"model","owned_by":"openai"}],"object":"list"}`
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 		t.Errorf("models: %d %s", w.Code, w.Body.String())
 	}
 }
