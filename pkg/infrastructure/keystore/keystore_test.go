@@ -252,6 +252,30 @@ func TestConcurrentOpen(t *testing.T) {
 	}
 }
 
+// A migration that waited in vain for another process's lock is tried again with a connection that can migrate.
+func TestOpenWaitsForLock(t *testing.T) {
+	url := newDatabase(t, "sqlite", "", 0)
+	driver, dsn, err := keystore.DSN(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(5300*time.Millisecond, func() { _ = tx.Rollback() })
+	s, err := keystore.Open(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+}
+
 // newDatabase is the URL of an empty database of its own (a schema on PostgreSQL) next to the one at url.
 func newDatabase(t *testing.T, driver, url string, i int) string {
 	t.Helper()
