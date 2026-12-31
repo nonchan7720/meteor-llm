@@ -50,7 +50,8 @@ type cacheCall struct {
 // once the call is routed and its pre-call hooks ran; served reports whether it did.
 func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 	rc := c.s.cache
-	if rc == nil {
+	if rc == nil || c.itemsRefusal != nil {
+		// an answer the items made is their owners'
 		return false, nil
 	}
 	controls := responsecache.ReadControls(c.req.Body, c.in.Header)
@@ -91,6 +92,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 			return false, nil
 		}
 		c.cache.hit, c.cache.store = true, false
+		c.giveItems(ctx, body)
 		c.askCostBase(ctx, c.deployment, true)
 		return true, c.serveCachedStream(ctx, w, body, events)
 	}
@@ -109,6 +111,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		}
 	}
 	c.cache.hit, c.cache.store = true, false
+	c.giveItems(ctx, body)
 	c.askCostBase(ctx, c.deployment, true)
 	return true, c.serveCached(ctx, w, body, raw)
 }
@@ -142,6 +145,7 @@ func (c *call) replay(stored []byte) ([]sse.Event, map[string]any, bool) {
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(stored) {
 		return c.replayBridged(stored)
 	}
+	stored = c.advertiseStored(stored)
 	body, ok := decodeBody(stored)
 	if !ok || !hasOutput(c.in.CallType, body) {
 		return nil, nil, false
@@ -317,7 +321,7 @@ func (c *call) storeStream(ctx context.Context, frames []string, chat map[string
 	case c.in.CallType == hook.CallTypeAnthropicMessages:
 		value, err = json.Marshal(map[string]any{cachereplay.MessagesEventsKey: frames})
 	default:
-		value, err = json.Marshal(c.response)
+		value, err = json.Marshal(c.encoded(c.response))
 	}
 	if err != nil {
 		return
@@ -369,6 +373,12 @@ func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []
 		if err := h.PostCallSuccess(ctx, c.req, body); err != nil {
 			return nil, c.blockOr(ctx, w, err)
 		}
+	}
+	// LiteLLM's own hooks run after those of the config
+	if logged, advertised := c.advertiseAnswer(body); advertised {
+		raw, err := json.Marshal(body)
+		body["id"] = logged
+		return raw, err
 	}
 	if changed || len(postCall) > 0 || len(hooks) > 0 {
 		return json.Marshal(body)
