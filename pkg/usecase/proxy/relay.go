@@ -202,7 +202,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 	_, h.apart = resp.Body.(llm.RelayedBody)
 	h.apart = h.apart || c.bridge != nil
 	h.opensRun = true
-	h.tr = c.streamTranslator(h.pass)
+	h.tr = c.streamTranslator(h.pass, cs.ending)
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
 		h.asked = c.req.Body
@@ -233,6 +233,10 @@ func (h *hop) bridged() bool { return h.tr.stream != nil }
 
 // pass handles one event of the client's stream.
 func (h *hop) pass(ev sse.Event) error {
+	if h.ending && h.tr.stream == nil {
+		// the proxy's own event: its response id is the one the client's events named, or a plain one
+		return h.cs.send(h, ev)
+	}
 	raw, data := h.ids.rewrite(ev)
 	if h.ct() == hook.CallTypeCompletion {
 		// the usage chunk carries the bill, which the log records too
@@ -749,12 +753,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	case h.cutEvent == nil && read:
 		// a failure reading the rest ends the stream with an error event (response.failed on the
 		// Responses API), as LiteLLM's does
-		if h.tr.stream == nil {
-			// the proxy's own event, with the id the client's events named or a plain one
-			_ = cs.send(h, cs.ending.failure(re.Status(), re.Error(), ""))
-		} else {
-			h.tr.fail(re.Status(), re.Error())
-		}
+		h.tr.fail(re.Status(), re.Error())
 		err = &hook.ServiceError{Service: string(h.deployment.Provider), StatusCode: re.Status(), Message: re.Error()}
 	default:
 		// the provider's failure of a Responses or Chat Completions stream, or one that could not be
