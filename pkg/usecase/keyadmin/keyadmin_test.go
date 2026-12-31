@@ -3,6 +3,7 @@ package keyadmin_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -169,6 +170,16 @@ func TestUpdate(t *testing.T) {
 	if err != nil || got.UserID != "bob" || got.KeyAlias != "a" || got.ExpiresAt == nil || got.UpdatedBy != "admin" ||
 		got.Metadata["x"] != 1 || !got.UpdatedAt.Equal(stored) {
 		t.Errorf("update user: %+v %v", got, err)
+	}
+	// a list of the object permission that is not given stays
+	for _, p := range []apikey.ObjectPermission{{VectorStores: []string{"vs_a"}}, {Files: []string{"file-a"}}, {}} {
+		got, err = s.Update(t.Context(), keyadmin.UpdateInput{Key: "sk-a", ObjectPermission: p})
+		if err != nil || !slices.Equal(got.ObjectPermission.VectorStores, []string{"vs_a"}) {
+			t.Errorf("update %+v: %+v %v", p, got.ObjectPermission, err)
+		}
+	}
+	if !slices.Equal(got.ObjectPermission.Files, []string{"file-a"}) {
+		t.Errorf("files = %v", got.ObjectPermission.Files)
 	}
 	// by its hash; a duration counts from now, "" leaves it, and ClearDuration never expires
 	got, err = s.Update(t.Context(), keyadmin.UpdateInput{Key: apikey.Hash("sk-a"), Duration: new("1h")})

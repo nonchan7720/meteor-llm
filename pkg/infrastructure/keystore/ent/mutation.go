@@ -2211,24 +2211,28 @@ func (m *ResponseItemMutation) ResetEdge(name string) error {
 // VirtualKeyMutation represents an operation that mutates the VirtualKey nodes in the graph.
 type VirtualKeyMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *string
-	key_name      *string
-	key_alias     *string
-	user_id       *string
-	team_id       *string
-	metadata      *map[string]interface{}
-	expires_at    *time.Time
-	blocked       *bool
-	created_at    *time.Time
-	updated_at    *time.Time
-	created_by    *string
-	updated_by    *string
-	clearedFields map[string]struct{}
-	done          bool
-	oldValue      func(context.Context) (*VirtualKey, error)
-	predicates    []predicate.VirtualKey
+	op                  Op
+	typ                 string
+	id                  *string
+	key_name            *string
+	key_alias           *string
+	user_id             *string
+	team_id             *string
+	metadata            *map[string]interface{}
+	vector_stores       *[]string
+	appendvector_stores []string
+	files               *[]string
+	appendfiles         []string
+	expires_at          *time.Time
+	blocked             *bool
+	created_at          *time.Time
+	updated_at          *time.Time
+	created_by          *string
+	updated_by          *string
+	clearedFields       map[string]struct{}
+	done                bool
+	oldValue            func(context.Context) (*VirtualKey, error)
+	predicates          []predicate.VirtualKey
 }
 
 var _ ent.Mutation = (*VirtualKeyMutation)(nil)
@@ -2541,6 +2545,136 @@ func (m *VirtualKeyMutation) ResetMetadata() {
 	delete(m.clearedFields, virtualkey.FieldMetadata)
 }
 
+// SetVectorStores sets the "vector_stores" field.
+func (m *VirtualKeyMutation) SetVectorStores(s []string) {
+	m.vector_stores = &s
+	m.appendvector_stores = nil
+}
+
+// VectorStores returns the value of the "vector_stores" field in the mutation.
+func (m *VirtualKeyMutation) VectorStores() (r []string, exists bool) {
+	v := m.vector_stores
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVectorStores returns the old "vector_stores" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldVectorStores(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVectorStores is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVectorStores requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVectorStores: %w", err)
+	}
+	return oldValue.VectorStores, nil
+}
+
+// AppendVectorStores adds s to the "vector_stores" field.
+func (m *VirtualKeyMutation) AppendVectorStores(s []string) {
+	m.appendvector_stores = append(m.appendvector_stores, s...)
+}
+
+// AppendedVectorStores returns the list of values that were appended to the "vector_stores" field in this mutation.
+func (m *VirtualKeyMutation) AppendedVectorStores() ([]string, bool) {
+	if len(m.appendvector_stores) == 0 {
+		return nil, false
+	}
+	return m.appendvector_stores, true
+}
+
+// ClearVectorStores clears the value of the "vector_stores" field.
+func (m *VirtualKeyMutation) ClearVectorStores() {
+	m.vector_stores = nil
+	m.appendvector_stores = nil
+	m.clearedFields[virtualkey.FieldVectorStores] = struct{}{}
+}
+
+// VectorStoresCleared returns if the "vector_stores" field was cleared in this mutation.
+func (m *VirtualKeyMutation) VectorStoresCleared() bool {
+	_, ok := m.clearedFields[virtualkey.FieldVectorStores]
+	return ok
+}
+
+// ResetVectorStores resets all changes to the "vector_stores" field.
+func (m *VirtualKeyMutation) ResetVectorStores() {
+	m.vector_stores = nil
+	m.appendvector_stores = nil
+	delete(m.clearedFields, virtualkey.FieldVectorStores)
+}
+
+// SetFiles sets the "files" field.
+func (m *VirtualKeyMutation) SetFiles(s []string) {
+	m.files = &s
+	m.appendfiles = nil
+}
+
+// Files returns the value of the "files" field in the mutation.
+func (m *VirtualKeyMutation) Files() (r []string, exists bool) {
+	v := m.files
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFiles returns the old "files" field's value of the VirtualKey entity.
+// If the VirtualKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *VirtualKeyMutation) OldFiles(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFiles is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFiles requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFiles: %w", err)
+	}
+	return oldValue.Files, nil
+}
+
+// AppendFiles adds s to the "files" field.
+func (m *VirtualKeyMutation) AppendFiles(s []string) {
+	m.appendfiles = append(m.appendfiles, s...)
+}
+
+// AppendedFiles returns the list of values that were appended to the "files" field in this mutation.
+func (m *VirtualKeyMutation) AppendedFiles() ([]string, bool) {
+	if len(m.appendfiles) == 0 {
+		return nil, false
+	}
+	return m.appendfiles, true
+}
+
+// ClearFiles clears the value of the "files" field.
+func (m *VirtualKeyMutation) ClearFiles() {
+	m.files = nil
+	m.appendfiles = nil
+	m.clearedFields[virtualkey.FieldFiles] = struct{}{}
+}
+
+// FilesCleared returns if the "files" field was cleared in this mutation.
+func (m *VirtualKeyMutation) FilesCleared() bool {
+	_, ok := m.clearedFields[virtualkey.FieldFiles]
+	return ok
+}
+
+// ResetFiles resets all changes to the "files" field.
+func (m *VirtualKeyMutation) ResetFiles() {
+	m.files = nil
+	m.appendfiles = nil
+	delete(m.clearedFields, virtualkey.FieldFiles)
+}
+
 // SetExpiresAt sets the "expires_at" field.
 func (m *VirtualKeyMutation) SetExpiresAt(t time.Time) {
 	m.expires_at = &t
@@ -2817,7 +2951,7 @@ func (m *VirtualKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *VirtualKeyMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 13)
 	if m.key_name != nil {
 		fields = append(fields, virtualkey.FieldKeyName)
 	}
@@ -2832,6 +2966,12 @@ func (m *VirtualKeyMutation) Fields() []string {
 	}
 	if m.metadata != nil {
 		fields = append(fields, virtualkey.FieldMetadata)
+	}
+	if m.vector_stores != nil {
+		fields = append(fields, virtualkey.FieldVectorStores)
+	}
+	if m.files != nil {
+		fields = append(fields, virtualkey.FieldFiles)
 	}
 	if m.expires_at != nil {
 		fields = append(fields, virtualkey.FieldExpiresAt)
@@ -2869,6 +3009,10 @@ func (m *VirtualKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.TeamID()
 	case virtualkey.FieldMetadata:
 		return m.Metadata()
+	case virtualkey.FieldVectorStores:
+		return m.VectorStores()
+	case virtualkey.FieldFiles:
+		return m.Files()
 	case virtualkey.FieldExpiresAt:
 		return m.ExpiresAt()
 	case virtualkey.FieldBlocked:
@@ -2900,6 +3044,10 @@ func (m *VirtualKeyMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldTeamID(ctx)
 	case virtualkey.FieldMetadata:
 		return m.OldMetadata(ctx)
+	case virtualkey.FieldVectorStores:
+		return m.OldVectorStores(ctx)
+	case virtualkey.FieldFiles:
+		return m.OldFiles(ctx)
 	case virtualkey.FieldExpiresAt:
 		return m.OldExpiresAt(ctx)
 	case virtualkey.FieldBlocked:
@@ -2955,6 +3103,20 @@ func (m *VirtualKeyMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetMetadata(v)
+		return nil
+	case virtualkey.FieldVectorStores:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVectorStores(v)
+		return nil
+	case virtualkey.FieldFiles:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFiles(v)
 		return nil
 	case virtualkey.FieldExpiresAt:
 		v, ok := value.(time.Time)
@@ -3034,6 +3196,12 @@ func (m *VirtualKeyMutation) ClearedFields() []string {
 	if m.FieldCleared(virtualkey.FieldMetadata) {
 		fields = append(fields, virtualkey.FieldMetadata)
 	}
+	if m.FieldCleared(virtualkey.FieldVectorStores) {
+		fields = append(fields, virtualkey.FieldVectorStores)
+	}
+	if m.FieldCleared(virtualkey.FieldFiles) {
+		fields = append(fields, virtualkey.FieldFiles)
+	}
 	if m.FieldCleared(virtualkey.FieldExpiresAt) {
 		fields = append(fields, virtualkey.FieldExpiresAt)
 	}
@@ -3059,6 +3227,12 @@ func (m *VirtualKeyMutation) ClearField(name string) error {
 		return nil
 	case virtualkey.FieldMetadata:
 		m.ClearMetadata()
+		return nil
+	case virtualkey.FieldVectorStores:
+		m.ClearVectorStores()
+		return nil
+	case virtualkey.FieldFiles:
+		m.ClearFiles()
 		return nil
 	case virtualkey.FieldExpiresAt:
 		m.ClearExpiresAt()
@@ -3088,6 +3262,12 @@ func (m *VirtualKeyMutation) ResetField(name string) error {
 		return nil
 	case virtualkey.FieldMetadata:
 		m.ResetMetadata()
+		return nil
+	case virtualkey.FieldVectorStores:
+		m.ResetVectorStores()
+		return nil
+	case virtualkey.FieldFiles:
+		m.ResetFiles()
 		return nil
 	case virtualkey.FieldExpiresAt:
 		m.ResetExpiresAt()
