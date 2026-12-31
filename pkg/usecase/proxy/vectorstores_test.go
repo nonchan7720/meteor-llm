@@ -162,3 +162,32 @@ func TestVectorStoresOfTheOperators(t *testing.T) {
 		}
 	}
 }
+
+// Nor is one an auto router's tier searches, and what a fallback of the client's says beside it changes nothing.
+func TestVectorStoresOfATier(t *testing.T) {
+	t.Parallel()
+	const search = `"tools":[{"type":"file_search","vector_store_ids":["vs_company"]}]`
+	none := hook.UserAPIKeyAuth{APIKeyHash: "none", VirtualKey: true}
+	tools := []any{map[string]any{"type": "file_search", "vector_store_ids": []any{"vs_company"}}}
+	denied := func(err error) bool {
+		refusal, _ := errors.AsType[*hook.ProxyError](err)
+		return refusal != nil && refusal.Type == "key_vector_store_access_denied"
+	}
+	for _, provider := range []llm.Provider{llm.ProviderOpenAI, llm.ProviderAzure} {
+		e := operatedEnv(t, tiered(provider, map[string]any{"tools": tools}), nil, nil, proxy.WithVectorStores(responseid.VectorStores{}))
+		e.gw.reply = reply(200, "application/json", storedReply)
+		if _, err := e.as(none, `{"model":"smart","input":"hi"}`); err != nil {
+			t.Errorf("%s: %v", provider, err)
+		}
+		if _, err := e.as(none, `{"model":"smart","input":"hi",`+search+`}`); !denied(err) || e.sent() != 1 {
+			t.Errorf("%s: the client names the store: sent %d times, %v", provider, e.sent(), err)
+		}
+	}
+	e := operatedEnv(t, azureDeployments, nil, []any{map[string]any{"gpt": []any{map[string]any{"model": "gpt-az", "tools": tools}}}},
+		proxy.WithVectorStores(responseid.VectorStores{}))
+	long := reply(400, "application/json", `{"error":{"message":"This model's maximum context length is 1 token","code":"context_length_exceeded"}}`)
+	e.gw.reply = replies(long, reply(200, "application/json", storedReply))
+	if _, err := e.as(none, `{"model":"gpt","input":"x","metadata":{"x":"vs_company"},"fallbacks":[{"model":"gpt","metadata":{"x":"vs_company"}}]}`); err != nil || e.sent() != 2 {
+		t.Errorf("sent %d times, %v", e.sent(), err)
+	}
+}
