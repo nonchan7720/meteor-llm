@@ -18,7 +18,7 @@ func WithResponseIDSecurity(s *responseid.Security) Option {
 
 // authorizeResponses refuses a Responses call that continues, or compares with, a response its caller may
 // not address (see responseid.Security), and keeps one that continues a response on its deployment. What
-// extra_body names is checked as well: a provider, or the gateway it is, lays it over the request.
+// extra_body names is checked as well: the provider gets it laid over the request.
 func (c *call) authorizeResponses(ctx context.Context) (err error) {
 	if c.in.CallType != hook.CallTypeResponses {
 		return nil
@@ -42,16 +42,15 @@ func (c *call) authorizeResponses(ctx context.Context) (err error) {
 }
 
 // authorizeFields authorizes the response the fields of a Responses request continue, names it in them as
-// its provider does, and returns it: the one of their extra_body when that names one. It leaves nothing in
-// extra_body that could hide an id from the check: neither an extra_body of its own nor one that is no object,
-// which LiteLLM sends nowhere.
+// its provider does, and returns it: the one of their extra_body when that names one. It leaves no
+// extra_body in extra_body, which could hide an id from the check. An extra_body that is no object is sent
+// nowhere: a provider of the Responses API gets the call without it, and a translation refuses it.
 func (c *call) authorizeFields(fields map[string]any) (addressed responseid.Addressed, err error) {
 	if addressed, err = c.authorizePrevious(fields); err != nil {
 		return addressed, err
 	}
 	extra, ok := fields["extra_body"].(map[string]any)
 	if !ok {
-		delete(fields, "extra_body")
 		return addressed, nil
 	}
 	extra = maps.Clone(extra)
@@ -117,22 +116,10 @@ func (c *call) continues(prev string) {
 	}
 }
 
-// comparesUpstream names the response body compares with as its provider does, where LiteLLM does so: on
-// OpenAI, for a response of OpenAI's (_prompt_cache_options_with_original_comparison_id). The options are
-// those of extra_body when it has any, which are the ones authorized.
+// comparesUpstream names the response body, the request as it is sent, compares with as its provider does,
+// where LiteLLM does so: on OpenAI, for a response of OpenAI's (_prompt_cache_options_with_original_comparison_id).
 func (c *call) comparesUpstream(body map[string]any) {
 	const field = "prompt_cache_options"
-	if extra, _ := body["extra_body"].(map[string]any); extra != nil {
-		if options, overrides := extra[field]; overrides {
-			body[field] = options
-			extra = maps.Clone(extra)
-			delete(extra, field)
-			body["extra_body"] = extra
-			if len(extra) == 0 {
-				delete(body, "extra_body")
-			}
-		}
-	}
 	options, _ := body[field].(map[string]any)
 	id, _ := options["comparison_response_id"].(string)
 	d, ok := llm.DecodeResponseID(id)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -250,6 +251,15 @@ func TestDeletedID(t *testing.T) {
 	ownedBy(t, id, adminKey)
 }
 
+// laid is a request as the provider reads it: with the fields of its extra_body, if it has one, over its own.
+func laid(sent map[string]any) map[string]any {
+	extra, _ := sent["extra_body"].(map[string]any)
+	sent = maps.Clone(sent)
+	delete(sent, "extra_body")
+	maps.Copy(sent, extra)
+	return sent
+}
+
 // The comparison extra_body names is the one authorized, so it is the one sent.
 func TestComparisonOfExtraBody(t *testing.T) {
 	t.Parallel()
@@ -261,8 +271,7 @@ func TestComparisonOfExtraBody(t *testing.T) {
 	}
 	_, sent := e.gw.last(t)
 	o, _ := sent["prompt_cache_options"].(map[string]any)
-	extra, _ := sent["extra_body"].(map[string]any)
-	if o["comparison_response_id"] != "resp_up" || len(extra) != 1 {
+	if o["comparison_response_id"] != "resp_up" || laid(sent)["a"] == nil {
 		t.Errorf("sent %v", sent)
 	}
 }
@@ -299,9 +308,9 @@ func TestIDsLaidOverTheRequest(t *testing.T) {
 	}
 
 	for body, want := range map[string]string{
-		`{"extra_body":{"previous_response_id":"%","a":1}}`:                                                  `{"extra_body":{"previous_response_id":"resp_up","a":1}}`,
-		`{"previous_response_id":"%","extra_body":{"previous_response_id":null}}`:                            `{"previous_response_id":"resp_up","extra_body":{"previous_response_id":null}}`,
-		`{"extra_body":{"a":1,"extra_body":{"previous_response_id":"resp_up"}}}`:                             `{"extra_body":{"a":1}}`,
+		`{"extra_body":{"previous_response_id":"%","a":1}}`:                                                  `{"previous_response_id":"resp_up","a":1}`,
+		`{"previous_response_id":"%","extra_body":{"previous_response_id":null}}`:                            `{"previous_response_id":null}`,
+		`{"extra_body":{"a":1,"extra_body":{"previous_response_id":"resp_up"}}}`:                             `{"a":1}`,
 		`{"extra_body":{"extra_body":"{\"previous_response_id\":\"resp_up\"}"}}`:                             `{}`,
 		`{"extra_body":"{\"previous_response_id\":\"resp_up\"}"}`:                                            `{}`,
 		`{"extra_body":[["previous_response_id","resp_up"]]}`:                                                `{}`,
@@ -312,6 +321,7 @@ func TestIDsLaidOverTheRequest(t *testing.T) {
 			t.Fatalf("%s: %v", body, err)
 		}
 		_, sent := e.gw.last(t)
+		sent = laid(sent)
 		delete(sent, "model")
 		delete(sent, "input")
 		if got, _ := json.Marshal(sent); !sameJSON(t, string(got), want) {

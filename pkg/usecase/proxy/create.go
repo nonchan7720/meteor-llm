@@ -675,6 +675,7 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 		delete(body, k)
 	}
 	if c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
+		withComparison(body)
 		c.comparesUpstream(body)
 		// no parameter of LiteLLM's
 		delete(body, "conversation")
@@ -713,6 +714,22 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 		body = azure
 	}
 	return json.Marshal(body)
+}
+
+// withComparison lays the prompt_cache_options of body's extra_body over body's own, as the ones that were
+// authorized, and takes out an extra_body that is no object, which LiteLLM sends nowhere.
+func withComparison(body map[string]any) {
+	const field = "prompt_cache_options"
+	extra, ok := body["extra_body"].(map[string]any)
+	if options, overrides := extra[field]; overrides {
+		body[field] = options
+		extra = maps.Clone(extra)
+		delete(extra, field)
+		body["extra_body"] = extra
+	}
+	if !ok || len(extra) == 0 {
+		delete(body, "extra_body")
+	}
 }
 
 type upstreamResult struct {
