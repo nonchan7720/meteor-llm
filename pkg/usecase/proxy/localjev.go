@@ -146,7 +146,7 @@ func (s *Proxy) backendChat(ctx context.Context, parent *call, body []byte) (res
 	if err := c.parse(); err != nil {
 		return nil, cost.Priced{}, false, err
 	}
-	rc, err := c.routerCall()
+	rc, err := c.routerCall(ctx)
 	if err != nil {
 		return nil, cost.Priced{}, false, err
 	}
