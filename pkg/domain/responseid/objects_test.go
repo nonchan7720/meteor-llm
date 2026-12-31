@@ -79,6 +79,22 @@ func TestObjects(t *testing.T) {
 	}
 }
 
+// besideOwnData are types and names a client can put beside an id, those that hide something somewhere among them.
+func besideOwnData() []string {
+	beside := []string{""}
+	for _, kind := range []string{"tool_use", "server_tool_use", "mcp_tool_use", "code_execution_output", "bash_code_execution_output",
+		"code_execution_tool_result", "bash_code_execution_tool_result", "code_interpreter_call", "input_file"} {
+		beside = append(beside, `"type":"`+kind+`",`)
+	}
+	for _, name := range []string{"metadata", "litellm_metadata", "guardrails", "headers", "extra_headers", "extra_query", "parameters", "input_schema",
+		"output_schema", "schema", "json_schema", "input_examples", "arguments", "annotations", "citations", "results", "outputs", "fallbacks",
+		"context_window_fallbacks", "content_policy_fallbacks", "variables", "prompt", "input", "content",
+		"response_schema", "client_metadata"} {
+		beside = append(beside, `"`+name+`":{"x":"y"},`)
+	}
+	return beside
+}
+
 // What hides ids hides them where a provider has no use for them alone: beside it, below another name, or in an object
 // of another place that says the type, they are seen.
 func TestObjectsBesideOwnData(t *testing.T) {
@@ -104,16 +120,7 @@ func TestObjectsBesideOwnData(t *testing.T) {
 		`{"extra_body":{"messages":[{"role":"user","content":[{"type":"file","file":{%s}}]}]}}`,
 		`{"extra_body":{"fallbacks":[{%s}]}}`,
 	}
-	beside := []string{""}
-	for _, kind := range []string{"tool_use", "server_tool_use", "mcp_tool_use", "code_execution_output", "bash_code_execution_output",
-		"code_execution_tool_result", "bash_code_execution_tool_result", "code_interpreter_call", "input_file"} {
-		beside = append(beside, `"type":"`+kind+`",`)
-	}
-	for _, name := range []string{"metadata", "litellm_metadata", "guardrails", "headers", "extra_headers", "extra_query", "parameters", "input_schema",
-		"output_schema", "schema", "json_schema", "input_examples", "arguments", "annotations", "citations", "results", "outputs", "fallbacks",
-		"context_window_fallbacks", "content_policy_fallbacks", "variables", "prompt", "input", "content"} {
-		beside = append(beside, `"`+name+`":{"x":"y"},`)
-	}
+	beside := besideOwnData()
 	for _, place := range places {
 		for _, b := range beside {
 			body := fmt.Sprintf(place, b+file+","+container)

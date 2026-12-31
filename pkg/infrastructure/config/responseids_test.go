@@ -8,6 +8,25 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/config"
 )
 
+func TestVectorStores(t *testing.T) {
+	unsetenv(t, config.EnvMasterKey, config.EnvSaltKey)
+	for setting, open := range map[string]bool{"": false, "true": false, "false": true, `"false"`: true, `"true"`: false, "null": false} {
+		if setting != "" {
+			setting = "\n  vector_store_deny_by_default: " + setting
+		}
+		cfg, err := config.Parse([]byte("general_settings:\n  master_key: sk-1" + setting))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.VectorStores(); got.Open != open || len(cfg.UnsupportedKeys()) != 0 {
+			t.Errorf("%q: %+v, unsupported %v", setting, got, cfg.UnsupportedKeys())
+		}
+	}
+	if _, err := config.Parse([]byte("general_settings:\n  vector_store_deny_by_default: [no]")); err == nil {
+		t.Error("a value that is no boolean is read as one")
+	}
+}
+
 func TestResponseIDs(t *testing.T) {
 	unsetenv(t, config.EnvMasterKey, config.EnvSaltKey)
 	parse := func(settings string) (responseid.Settings, string) {

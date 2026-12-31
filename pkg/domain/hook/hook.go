@@ -44,6 +44,8 @@ type UserAPIKeyAuth struct {
 	UserID     string
 	TeamID     string
 	EndUserID  string
+	// VirtualKey is whether the caller presented a virtual key: neither a master key, nor any where none is needed.
+	VirtualKey bool
 	// UserRole is RoleProxyAdmin for a master key, else empty.
 	UserRole string
 	// KeyMetadata is the virtual key's metadata (nil for the master key or no key).

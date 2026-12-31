@@ -774,7 +774,7 @@ func codeIn(container any) []any {
 }
 
 // operatedEnv is an ownedEnv of the deployments, whose router has these fallbacks and never retries.
-func operatedEnv(t *testing.T, ds *llm.Deployments, fallbacks, contextWindow []any) *ownedEnv {
+func operatedEnv(t *testing.T, ds *llm.Deployments, fallbacks, contextWindow []any, opts ...proxy.Option) *ownedEnv {
 	t.Helper()
 	settings := router.DefaultSettings()
 	settings.NumRetries = 0
@@ -790,8 +790,8 @@ func operatedEnv(t *testing.T, ds *llm.Deployments, fallbacks, contextWindow []a
 		t.Fatal(err)
 	}
 	e := &ownedEnv{newEnvOf(t, ds)}
-	e.svc = proxy.New(ds, e.gw, nil, e.cbs, proxy.WithRouter(r),
-		proxy.WithResponseIDSecurity(responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}})))
+	e.svc = proxy.New(ds, e.gw, nil, e.cbs, append([]proxy.Option{proxy.WithRouter(r),
+		proxy.WithResponseIDSecurity(responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}}))}, opts...)...)
 	return e
 }
 
@@ -867,21 +867,25 @@ func TestNotesOfAFailedFallback(t *testing.T) {
 	}
 }
 
+// tiered are small, a deployment of the provider's, and smart, an auto router all of whose tiers are small with the
+// parameters.
+func tiered(provider llm.Provider, params map[string]any) *llm.Deployments {
+	small := llm.Deployment{ModelName: "small", ID: "small-dep", Provider: provider, UpstreamModel: "gpt-small"}
+	if provider == llm.ProviderAzure {
+		small.UpstreamModel, small.APIBase = "responses/small", "https://res.openai.azure.com"
+	}
+	entry := []any{map[string]any{"model_name": "small", "litellm_params": params}}
+	return llm.NewDeployments([]llm.Deployment{small, {ModelName: "smart", ID: "smart-dep", Provider: llm.ProviderAutoRouter, UpstreamModel: "complexity_router",
+		ComplexityRouter: &llm.ComplexityRouter{Config: map[string]any{"classifier_type": "heuristic", "context_compaction": false,
+			"tiers": map[string]any{"SIMPLE": entry, "MEDIUM": entry, "COMPLEX": entry, "REASONING": entry}}}}})
+}
+
 // What an auto router's tier sets is the operator's.
 func TestObjectsOfATier(t *testing.T) {
 	t.Parallel()
 	const runs = `"tools":[{"type":"code_interpreter","container":"cntr_company"}]`
 	for _, provider := range []llm.Provider{llm.ProviderOpenAI, llm.ProviderAzure} {
-		entry := []any{map[string]any{"model_name": "small", "litellm_params": map[string]any{"tools": codeIn("cntr_company")}}}
-		small := llm.Deployment{ModelName: "small", ID: "small-dep", Provider: provider, UpstreamModel: "gpt-small"}
-		if provider == llm.ProviderAzure {
-			small.UpstreamModel, small.APIBase = "responses/small", "https://res.openai.azure.com"
-		}
-		smart := llm.Deployment{ModelName: "smart", ID: "smart-dep", Provider: llm.ProviderAutoRouter, UpstreamModel: "complexity_router",
-			ComplexityRouter: &llm.ComplexityRouter{Config: map[string]any{"classifier_type": "heuristic", "context_compaction": false,
-				"tiers": map[string]any{"SIMPLE": entry, "MEDIUM": entry, "COMPLEX": entry, "REASONING": entry}}}}
-		ds := llm.NewDeployments([]llm.Deployment{small, smart})
-		e := operatedEnv(t, ds, nil, nil)
+		e := operatedEnv(t, tiered(provider, map[string]any{"tools": codeIn("cntr_company")}), nil, nil)
 		e.gw.reply = reply(200, "application/json", ranIn("cntr_company", "resp_up"))
 		if _, err := e.as(bobKey, `{"model":"smart","input":"hi"}`); err != nil {
 			t.Errorf("%s: %v", provider, err)

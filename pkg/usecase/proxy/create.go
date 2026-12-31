@@ -190,10 +190,14 @@ func (s *Proxy) Refuse(ctx context.Context, in CallInput, w Sink, refusal error)
 }
 
 func (c *call) run(ctx context.Context, w Sink) error {
-	if err := c.parse(); err != nil {
-		if c.unreadable {
-			return err
-		}
+	err := c.parse()
+	if c.unreadable {
+		return err
+	}
+	if err := c.authorizeGrants(w); err != nil {
+		return err
+	}
+	if err != nil {
 		// LiteLLM's hooks run before it looks the model up and what the call misses
 		return cmp.Or(c.authorize(ctx), err)
 	}
@@ -720,13 +724,16 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 		body, rewritten = azure, true
 	}
 	// what was made of the client's body can name what the body did not say it does: an item by the id of its own, a
-	// file by a URL, or what a tool keeps in a field that is raised. Converse has no containers and no files, and the
-	// arguments of a call are any names there.
+	// file by a URL, or what a tool keeps in a field that is raised. Converse has no containers, files and vector
+	// stores, and the arguments of a call are any names there.
 	if c.upstreamPath() == llm.BedrockConversePath {
 		return json.Marshal(body)
 	}
 	given := textsOf(operators)
 	if rewritten {
+		if err := c.s.vectorStores.Authorize(body, c.req.Auth, c.dropsParamsWith(params), false, given); err != nil {
+			return nil, router.Final(err)
+		}
 		responses := c.upstreamPath() == upstreamPath(hook.CallTypeResponses)
 		if items, err := c.authorizeNamed(ctx, body, responses, given); cmp.Or(err, items) != nil {
 			return nil, router.Final(cmp.Or(err, items))
@@ -1299,6 +1306,10 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	}
 	if in.Err != nil {
 		p.Stream = false
+	}
+	if c.refused {
+		// LiteLLM logs it before it reads what else the body says
+		p.Metadata.RequesterMetadata, p.BuiltInToolsParams.FileSearch = nil, nil
 	}
 	return p
 }

@@ -19,6 +19,24 @@ func WithResponseIDSecurity(s *responseid.Security) Option {
 	return func(p *Proxy) { p.responseIDs = s }
 }
 
+// WithVectorStores has v decide which vector stores of the providers the callers may name. Without it a virtual key
+// may name those it lists.
+func WithVectorStores(v responseid.VectorStores) Option {
+	return func(p *Proxy) { p.vectorStores = v }
+}
+
+// authorizeGrants refuses a call that names a vector store its caller's key does not list, as a key that did not
+// authenticate: before the hooks and the model's lookup, and with no call id to tell. A fallback's parameters are
+// checked with authorizeHop.
+func (c *call) authorizeGrants(w Sink) error {
+	err := c.s.vectorStores.Authorize(c.req.Body, c.req.Auth, c.dropsParams(), c.in.CallType == hook.CallTypeSystemOne, nil)
+	if err != nil {
+		c.refused = true
+		w.Header().Del("x-litellm-call-id")
+	}
+	return err
+}
+
 // authorize refuses a call that names what its caller may not have (see responseid.Security): a response a Responses
 // call continues, or compares with, an item, a container, or a file that was made for others. It keeps a call that
 // continues a response on its deployment. What extra_body names is checked as well: a provider, or the gateway it
@@ -217,6 +235,11 @@ func (c *call) authorizeHop(ctx context.Context, t *router.Target) error {
 }
 
 func (c *call) authorizeParams(ctx context.Context, params map[string]any) error {
+	if c.in.CallType != hook.CallTypeSystemOne {
+		if err := c.s.vectorStores.Authorize(params, c.req.Auth, c.dropsParamsWith(params), false, nil); err != nil {
+			return err
+		}
+	}
 	responses := c.in.CallType == hook.CallTypeResponses
 	if responses {
 		if err := c.s.responseIDs.AuthorizeComparison(params, c.req.Auth); err != nil {
