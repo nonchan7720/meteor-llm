@@ -66,9 +66,7 @@ func (s *stream) Event(_ string, data []byte, emit translate.Emit) error {
 		return nil
 	}
 	s.startMessage()
-	if err := s.process(data); err != nil {
-		return err
-	}
+	s.process(data)
 	return s.flush(emit)
 }
 
@@ -123,23 +121,23 @@ func (s *stream) flush(emit translate.Emit) error {
 
 // process decodes one upstream event and queues what it translates to. Like LiteLLM's Responses stream, it skips
 // [DONE] and data that is not a JSON object, and reads an object with an error but no type as an error event.
-func (s *stream) process(data []byte) error {
+func (s *stream) process(data []byte) {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 || string(data) == "[DONE]" {
-		return nil
+		return
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
 	var v any
 	if err := d.Decode(&v); err != nil {
-		return fmt.Errorf("messagesbridge: upstream event is not JSON: %w", err)
+		return
 	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("messagesbridge: upstream event is not JSON: data after the value")
+		return
 	}
 	event, ok := v.(map[string]any)
 	if !ok {
-		return nil
+		return
 	}
 	eventType := event["type"]
 	if _, hasError := event["error"]; eventType == nil && hasError {
@@ -172,7 +170,6 @@ func (s *stream) process(data []byte) error {
 	case "response.completed", "response.incomplete":
 		s.complete(jsonvalue.Map(event["response"]))
 	}
-	return nil
 }
 
 // itemID is an item id LiteLLM keys a block by: a non-empty string.

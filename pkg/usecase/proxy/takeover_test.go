@@ -308,20 +308,26 @@ func TestPingOvertakes(t *testing.T) {
 	}
 }
 
-// TestUntranslatableStreamEnds: a stream the bridge cannot translate ends with the failure event of the
-// client's API.
-func TestUntranslatableStreamEnds(t *testing.T) {
+// TestMalformedFrameIsSkipped: the Messages stream translated from a Responses stream skips a frame that
+// is not JSON, as LiteLLM's Responses stream does: only a stream that ends without its last event fails.
+func TestMalformedFrameIsSkipped(t *testing.T) {
 	t.Parallel()
-	e := routedEnv(t, router.DefaultSettings())
-	e.gw.reply = reply(200, "text/event-stream", sseBody(
-		`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-4o","output":[]}}`,
-		`{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"hi"}`)+"data: {\"type\":\n\n")
-	w, err := e.create(t, hook.CallTypeAnthropicMessages,
-		`{"model":"gpt","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := clientTypes(t, w.Body.String()); !strings.HasSuffix(got, " error") {
-		t.Errorf("events %s, want an error last", got)
+	const malformed = "data: {\"type\":\n\n"
+	started := sseBody(responsesStart...)
+	for _, tc := range []struct{ name, stream, last string }{
+		{"before the end", started + malformed + responsesBackup, "message_stop"},
+		{"after the end", responsesBackup + malformed, "message_stop"},
+		{"no end", started + sseBody(responsesText...) + malformed, "error"},
+	} {
+		e := routedEnv(t, router.DefaultSettings())
+		e.gw.reply = reply(200, "text/event-stream", tc.stream)
+		w, err := e.create(t, hook.CallTypeAnthropicMessages,
+			`{"model":"gpt","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := clientTypes(t, w.Body.String()); !strings.HasSuffix(got, " "+tc.last) || strings.Count(got, "error")+strings.Count(got, "message_stop") != 1 {
+			t.Errorf("%s: events %s, want %s last", tc.name, got, tc.last)
+		}
 	}
 }

@@ -245,15 +245,18 @@ func TestCrossFormatStreamPostCallBlock(t *testing.T) {
 	}
 }
 
-// A provider's stream that cannot be translated fails the call while nothing was sent.
+// A provider's stream with nothing to translate has no last event: each attempt fails, and the client's
+// stream, whose message_start LiteLLM sends before it reads the provider's, ends with the error.
 func TestCrossFormatStreamUntranslatable(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.gw.reply = reply(200, "text/event-stream", "event: response.created\ndata: {not json\n\n")
 	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-	svc, ok := errors.AsType[*hook.ServiceError](err)
-	if !ok || svc.StatusCode != http.StatusInternalServerError || w.Body.Len() != 0 {
-		t.Fatalf("err = %#v body %q", err, w.Body.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := clientTypes(t, w.Body.String()); w.Code != http.StatusOK || got != "message_start error" {
+		t.Fatalf("client stream %d %s", w.Code, got)
 	}
 	// each attempt of a Messages call logs its failure
 	e.flush(t)
