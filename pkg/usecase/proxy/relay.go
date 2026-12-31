@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,6 +61,14 @@ type clientStream struct {
 	attempts int
 	// detached is set once the client went away: the rest of the stream is read, not sent
 	detached bool
+	// chain are the streams opened, in order: each took over the one before it
+	chain []*hop
+	// failing is set while the proxy's own event ending the stream on a failure goes out
+	failing bool
+	// flowed is set once an event came to the client, or past the guardrails, before the proxy's own
+	flowed bool
+	// messageStartSent is set once a Messages stream's message_start went out
+	messageStartSent bool
 }
 
 // streamStartFailure is a provider's stream that failed before its first event, answered with its
@@ -137,6 +146,8 @@ type hop struct {
 	cutEvent *sse.Event
 	// readErr is the failure reading the stream
 	readErr error
+	// terminated is set once the event that ends a Responses stream was read
+	terminated bool
 	// ending is set while the stream's own failure event goes out: it is not a failure to handle
 	ending bool
 	// events counts the events the stream sent
@@ -161,6 +172,17 @@ type hop struct {
 	// frames are the frames of a Messages API stream as the provider sent them, which the response
 	// cache keeps
 	frames []string
+	// retryOnly is a Messages stream only a retry may take over (see router.Attempting): its
+	// message_start goes out at once
+	retryOnly bool
+	// opensRead and endsRead are where the provider's event being read stood in its read of the
+	// transport, both true when apart is; opensRun whether the next begins a run of frames (see live)
+	opensRead, endsRead, opensRun, apart bool
+	// lone is set while the last frame held is a keepalive that opened a run its read goes on after
+	lone bool
+	// repeats is set while the Messages stream may still send the message_start the client already
+	// got from a stream before it, which is dropped
+	repeats bool
 }
 
 // open starts the stream of resp, the attempt at.
@@ -171,6 +193,15 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		ids: &streamIDs{c: c}, assembler: apiformat.NewStreamAssembler(c.in.CallType),
 		result: at.Result, holding: at.Recoverable, attempt: cs.attempts,
 	}
+	if c.in.CallType == hook.CallTypeAnthropicMessages {
+		// a request that continues a thread names the answering attempt's message id in its next turn
+		h.retryOnly = at.RetryOnly && c.req.Body["thread"] == nil
+		h.repeats = cs.messageStartSent
+	}
+	// a stream LiteLLM makes the frames of, translated or relayed, comes one by one
+	_, h.apart = resp.Body.(llm.RelayedBody)
+	h.apart = h.apart || c.bridge != nil
+	h.opensRun = true
 	h.tr = c.streamTranslator(h.pass, cs.ending)
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
@@ -184,6 +215,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 		h.chat = c.bridge.chat(c.req.Body, c.deployment.UpstreamModel)
 	}
 	cs.last = h
+	cs.chain = append(cs.chain, h)
 	return h
 }
 
@@ -201,6 +233,10 @@ func (h *hop) bridged() bool { return h.tr.stream != nil }
 
 // pass handles one event of the client's stream.
 func (h *hop) pass(ev sse.Event) error {
+	if h.ending && h.tr.stream == nil {
+		// the proxy's own event: its response id is the one the client's events named, or a plain one
+		return h.cs.send(h, ev)
+	}
 	raw, data := h.ids.rewrite(ev)
 	if h.ct() == hook.CallTypeCompletion {
 		// the usage chunk carries the bill, which the log records too
@@ -226,11 +262,22 @@ func (h *hop) pass(ev sse.Event) error {
 		h.failure = h.inBandFailure(data)
 	}
 	h.progress.See(h.ct(), data)
-	if h.holding && !h.progress.Output() {
-		if h.ct() == hook.CallTypeAnthropicMessages && isPing(data) && (len(h.held) == 0 || h.result.Fallbacks > 0) {
-			// a keepalive goes out at once, unless it would overtake the frames held: LiteLLM reads a
-			// fallback's stream frame by frame, the first stream as the transport delivers it, where a
-			// ping comes alone only ahead of the other frames
+	if h.lone && isMessageStart(data) {
+		if err := h.release(); err != nil {
+			return err
+		}
+	}
+	if h.repeats {
+		// the client has the message_start of a stream this one took over from: LiteLLM drops this
+		// one's, ahead of which only keepalives may come
+		if isMessageStart(data) {
+			h.repeats, h.opensRun = false, true
+			return nil
+		}
+		h.repeats = isKeepalive(ev)
+	}
+	if h.holding && !h.ending && !h.progress.Output() {
+		if h.ct() == hook.CallTypeAnthropicMessages && h.live(ev) {
 			return h.cs.send(h, ev)
 		}
 		h.held = append(h.held, ev)
@@ -239,10 +286,35 @@ func (h *hop) pass(ev sse.Event) error {
 	return h.flush(ev)
 }
 
+// live is whether a Messages stream's frame goes out while its frames are held. LiteLLM reads the
+// stream of a fallback frame by frame, and sends a ping at once. It reads the first stream as the
+// transport delivers it: only a ping that came alone goes out. A stream only a retry may take over is
+// read in runs, a read's frames but for its message_start, which stands apart: a keepalive goes out
+// when it is a run of its own, and the message_start when no frame is held.
+func (h *hop) live(ev sse.Event) bool {
+	if h.retryOnly {
+		start := isMessageStart([]byte(ev.Data))
+		opens := h.opensRun
+		h.opensRun = start || h.endsRead
+		alone := isKeepalive(ev) && opens
+		h.lone = alone && !h.endsRead
+		return start && len(h.held) == 0 || alone && h.endsRead
+	}
+	return isPing([]byte(ev.Data)) && (h.result.Fallbacks > 0 || h.opensRead && h.endsRead)
+}
+
+// release sends the last event held, a keepalive that was a run of its own (see lone).
+func (h *hop) release() error {
+	last := len(h.held) - 1
+	ev := h.held[last]
+	h.lone, h.held = false, h.held[:last]
+	return h.cs.send(h, ev)
+}
+
 // flush sends the events held, then ev if any.
 func (h *hop) flush(ev ...sse.Event) error {
 	held := h.held
-	h.held = nil
+	h.held, h.lone = nil, false
 	for _, e := range append(held, ev...) {
 		if err := h.cs.send(h, e); err != nil {
 			return err
@@ -251,11 +323,21 @@ func (h *hop) flush(ev ...sse.Event) error {
 	return nil
 }
 
-func isPing(data []byte) bool {
+func isPing(data []byte) bool { return eventType(data) == "ping" }
+
+// isKeepalive is whether ev is a ping, or a comment.
+func isKeepalive(ev sse.Event) bool {
+	return isPing([]byte(ev.Data)) || ev.Name == "" && ev.Data == "" && bytes.HasPrefix(ev.Raw, []byte(":"))
+}
+
+func isMessageStart(data []byte) bool { return eventType(data) == "message_start" }
+
+func eventType(data []byte) string {
 	var ev struct {
 		Type string `json:"type"`
 	}
-	return json.Unmarshal(data, &ev) == nil && ev.Type == "ping"
+	_ = json.Unmarshal(data, &ev)
+	return ev.Type
 }
 
 // stops is whether the failure an event reports stops the stream for the client's stream to handle:
@@ -327,6 +409,10 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		ev, err := h.reader.Next()
 		if errors.Is(err, io.EOF) {
 			h.ended = true
+			if h.endedEarly() {
+				h.readErr = &llm.ReadError{Err: earlyEnd(h.deployment.Provider)}
+				return
+			}
 			if err := h.tr.close(); err != nil && !errors.Is(err, errCut) {
 				h.readErr = err
 			}
@@ -344,6 +430,8 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		} else if n, ok := deltaOutput([]byte(ev.Data)); ok {
 			h.delivered = n
 		}
+		h.terminated = h.terminated || endsResponses(ev.Data)
+		h.opensRead, h.endsRead = ev.OpensRead || h.apart, ev.EndsRead || h.apart
 		if err := h.tr.event(ev); err != nil && !errors.Is(err, errCut) {
 			if gone, ok := errors.AsType[*clientGone](err); ok {
 				// the provider's stream goes on: see clientStream.left
@@ -457,10 +545,14 @@ func (h *hop) logged(err error) error {
 }
 
 // readFailure is a failure reading a provider's stream as LiteLLM logs it: httpx's ReadError or ReadTimeout.
+// A Responses stream that ended early is LiteLLM's APIConnectionError.
 func readFailure(service string, re *llm.ReadError) error {
 	class := "ReadError"
 	if re.Kind == llm.ReadTimeout {
 		class = "ReadTimeout"
+	}
+	if _, early := errors.AsType[earlyEnd](re); early {
+		class = "APIConnectionError"
 	}
 	return &hook.ServiceError{Service: service, StatusCode: re.Status(), Class: class, Message: re.Error()}
 }
@@ -555,7 +647,12 @@ func (h *hop) beforeOutput(ctx context.Context) error {
 	}
 	_ = h.resp.Body.Close()
 	h.cs.cut = true
-	return router.BeforeOutput(&cutError{hop: h, err: err})
+	err = router.BeforeOutput(&cutError{hop: h, err: err})
+	if h.ct() == hook.CallTypeCompletion {
+		// LiteLLM's router reads the first chunk before it answers with the stream
+		return err
+	}
+	return router.AnsweredStream(err)
 }
 
 // send sends one event to the client.
@@ -571,6 +668,10 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 		}
 		cs.ending.see(ev.Data)
 	}
+	if c.in.CallType == hook.CallTypeAnthropicMessages && isMessageStart([]byte(ev.Data)) {
+		cs.messageStartSent = true
+	}
+	cs.flowed = cs.flowed || !cs.failing
 	if cs.detached {
 		return nil
 	}
@@ -604,10 +705,16 @@ func (cs *clientStream) start(h *hop) {
 
 // routed sets the headers that say how the router served the call through h (see call.routed): the
 // fallbacks attempted count those a stream failed on before output, but not those that refused the
-// call after a cut; a stream retried after it failed so has no fallback count, as LiteLLM's.
+// call after a cut. Once another stream took over a Responses or Messages stream, they are what
+// LiteLLM's stream wrappers carry (see takeoverHeaders).
 func (cs *clientStream) routed(h *hop) {
 	cs.c.routed(cs.w, h.result)
 	header := cs.w.Header()
+	chain := cs.chain[:slices.Index(cs.chain, h)+1]
+	if ct := cs.c.in.CallType; len(chain) > 1 && (ct == hook.CallTypeResponses || ct == hook.CallTypeAnthropicMessages) {
+		takeoverHeaders(ct, chain, cs.flowed).set(header)
+		return
+	}
 	switch n := cs.fallbacksOf(h); {
 	case n > 0 || cs.refused():
 		header.Set("x-litellm-attempted-fallbacks", strconv.Itoa(n))
@@ -636,6 +743,8 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	}
 	_ = h.flush()
 	h.ending = true
+	// what goes out from here is the proxy's own failure event (or the provider's that it raised)
+	cs.failing = true
 	re, read := errors.AsType[*llm.ReadError](h.readErr)
 	switch {
 	case h.cutEvent != nil && (h.bridged() || c.in.CallType == hook.CallTypeAnthropicMessages):
@@ -646,7 +755,9 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 		// Responses API), as LiteLLM's does
 		h.tr.fail(re.Status(), re.Error())
 		err = &hook.ServiceError{Service: string(h.deployment.Provider), StatusCode: re.Status(), Message: re.Error()}
-	case h.cutEvent != nil || c.in.CallType == hook.CallTypeResponses:
+	default:
+		// the provider's failure of a Responses or Chat Completions stream, or one that could not be
+		// translated
 		status, message := failureOf(err)
 		code := ""
 		if h.cutEvent != nil {
@@ -659,6 +770,7 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	if blocked := cs.guard(ctx); blocked != nil {
 		return c.blockOr(ctx, cs.w, blocked)
 	}
+	cs.start(h)
 	cs.writeGuarded()
 	c.logStream(ctx, h, err)
 	return nil
@@ -672,15 +784,31 @@ func failureOf(err error) (int, string) {
 	return http.StatusInternalServerError, err.Error()
 }
 
-// failStarted ends a stream whose response started (a keepalive went out) when no attempt served the
-// call: with an error event, as the answer can no longer be an error response.
-func (cs *clientStream) failStarted(ctx context.Context, err error) {
+// failStarted ends the answer of a call no attempt served, once a stream was its answer, with the
+// failure err: one whose response started (a keepalive went out), and one of the Responses API, whose
+// last stream's events so far come first. LiteLLM's proxy answers either with a stream, which tells
+// the client the error a failure hook gives in place of err. The post_call guardrails check what the
+// client gets first, as they do in end: failStarted returns their verdict when they block it.
+func (cs *clientStream) failStarted(ctx context.Context, err error) error {
 	c := cs.c
-	status, message := failureOf(err)
 	h := cs.last
+	if c.in.CallType == hook.CallTypeResponses {
+		_ = h.flush()
+	}
+	cs.failing = true
+	status, message := failureOf(c.failureHooks(ctx, err))
 	_ = cs.send(h, cs.ending.failure(status, message, ""))
-	_ = c.failureHooks(ctx, err)
+	c.response = h.assembler.Response()
+	blocked := cs.guard(ctx)
+	// the call has no answer to log
+	c.response = nil
+	if blocked != nil {
+		return c.blockOr(ctx, cs.w, blocked)
+	}
+	cs.start(h)
+	cs.writeGuarded()
 	c.log(ctx, err)
+	return nil
 }
 
 // guard runs the post_call guardrails on the response the client gets: the text of the streams a
@@ -836,8 +964,9 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	}
 	if h.readErr != nil {
 		err := h.readFailure(ctx)
-		if !cs.started && len(cs.guarded) == 0 && len(h.held) == 0 {
-			// answered with the failure, which is logged as the stream's
+		if _, early := errors.AsType[earlyEnd](h.readErr); !early && !cs.started && len(cs.guarded) == 0 && len(h.held) == 0 {
+			// answered with the failure, which is logged as the stream's (an empty Responses stream still
+			// starts a message)
 			cs.attempted(cs.fallbacks)
 			c.logStream(ctx, h, err)
 			c.ended = true
@@ -885,8 +1014,14 @@ func (cs *clientStream) writeGuarded() {
 }
 
 // attempted sets the headers of an error answer that say what the router tried, as LiteLLM's: the
-// fallbacks attempted are those of the attempt whose failure is the answer.
+// fallbacks attempted are those of the attempt whose failure is the answer. A Messages call a stream
+// answered, which failed with nothing sent, has the headers of the first stream's wrapper (see
+// takeoverHeaders).
 func (cs *clientStream) attempted(fallbacks int) {
+	if cs.c.in.CallType == hook.CallTypeAnthropicMessages && len(cs.chain) > 0 {
+		takeoverHeaders(cs.c.in.CallType, cs.chain, false).set(cs.w.Header())
+		return
+	}
 	cs.w.Header().Set("x-litellm-attempted-retries", strconv.Itoa(cs.tried.Retries))
 	cs.w.Header().Set("x-litellm-attempted-fallbacks", strconv.Itoa(fallbacks))
 }

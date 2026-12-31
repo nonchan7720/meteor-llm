@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,7 +180,7 @@ func TestMidStreamMessagesPingLive(t *testing.T) {
 		`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`,
 		`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`,
 	)
-	e.gw.reply = replies(reply(200, "text/event-stream", failing), reply(200, "text/event-stream", anthropicStream))
+	e.gw.reply = replies(replyApart(failing), reply(200, "text/event-stream", anthropicStream))
 	w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":1}`)
 	if err != nil {
 		t.Fatal(err)
@@ -269,23 +271,31 @@ var pingThenOverloaded = sseBody(
 
 // Once a keepalive went out, the answer has started: an attempt that takes over and is refused ends
 // the stream with an error event (the frames held back are dropped), not with an error response
-// written onto the stream.
+// written onto the stream. A stream only a retry may take over sends its message_start at once too.
 func TestMidStreamRefusedAfterPing(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, body string }{
-		{"retry", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":1}`},
-		{"fallback", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["gpt"]}`},
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"retry", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":1}`,
+			[]string{"ping", "message_start", "error"}},
+		{"fallback", `{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["gpt"]}`,
+			[]string{"ping", "error"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := routedEnv(t, router.DefaultSettings())
-			e.gw.reply = replies(reply(200, "text/event-stream", pingThenOverloaded),
+			e.gw.reply = replies(replyApart(pingThenOverloaded),
 				reply(500, "application/json", `{"type":"error","error":{"type":"api_error","message":"down"}}`))
 			w, err := e.create(t, hook.CallTypeAnthropicMessages, tc.body)
 			if err != nil {
 				t.Fatalf("err = %v, body %q", err, w.Body.String())
 			}
-			got := events(t, w.Body.String())
-			if w.Code != 200 || len(got) != 2 || got[0]["type"] != "ping" || got[1]["type"] != "error" {
+			var got []string
+			for _, ev := range events(t, w.Body.String()) {
+				got = append(got, fmt.Sprint(ev["type"]))
+			}
+			if w.Code != 200 || !slices.Equal(got, tc.want) {
 				t.Fatalf("client stream %d %q", w.Code, w.Body.String())
 			}
 			if len(e.gw.reqs) != 2 {

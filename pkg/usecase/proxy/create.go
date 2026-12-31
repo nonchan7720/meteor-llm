@@ -95,6 +95,8 @@ type call struct {
 	// failure before its stream was, ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
 	failureLogged, attemptLogged, ended, served bool
+	// checked is set once the during_call checks let the call through
+	checked bool
 	// unreadable is set when the body is no JSON object, unknownModel when it names no model of the
 	// proxy's: the call is refused before a deployment is asked
 	unreadable, unknownModel bool
@@ -241,12 +243,10 @@ func (c *call) run(ctx context.Context, w Sink) error {
 				return err
 			}
 		}
-		if cs.started {
-			// a keepalive started the response: it ends with the failure
-			cs.failStarted(ctx, err)
-			return nil
+		if cs.started || len(cs.guarded) > 0 || cs.last != nil && c.in.CallType == hook.CallTypeResponses {
+			return cs.failStarted(ctx, err)
 		}
-		if _, ok := errors.AsType[*streamStartFailure](err); ok {
+		if _, ok := errors.AsType[*streamStartFailure](err); ok || cs.last != nil && c.in.CallType == hook.CallTypeAnthropicMessages {
 			cs.attempted(cs.fallbacks)
 		}
 		if nd, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
@@ -274,7 +274,12 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	resp := c.plain
 	defer func() { _ = resp.Body.Close() }()
 	c.endpoint = resp.URL
-	return c.complete(ctx, w, resp)
+	err = c.complete(ctx, w, resp)
+	if err != nil && !c.whole && (cs.started || len(cs.guarded) > 0) {
+		// the client has the message_start of a stream this answer took over from
+		return cs.failStarted(ctx, err)
+	}
+	return err
 }
 
 // attemptStream sends the call to the deployment the router picked (see attempt). A stream is read
@@ -769,10 +774,11 @@ func (c *call) send(ctx context.Context, body []byte) (*llm.UpstreamResponse, er
 }
 
 // moderated answers the call with answer while the during_call guardrails and moderation hooks
-// run; a rejection cancels it.
+// run; a rejection cancels it. They check the call, not each attempt: LiteLLM runs them once, beside
+// the router's call, and what a retry or a fallback sends is not checked again.
 func (c *call) moderated(ctx context.Context, answer func(context.Context) (*llm.UpstreamResponse, error)) (*llm.UpstreamResponse, error) {
 	moderations := c.moderations()
-	if len(moderations) == 0 {
+	if c.checked || len(moderations) == 0 {
 		return answer(ctx)
 	}
 	// The call is canceled when a check rejects it; else when its response is closed, so a stream is
@@ -793,12 +799,18 @@ func (c *call) moderated(ctx context.Context, answer func(context.Context) (*llm
 			return nil, router.Final(err)
 		}
 	}
+	c.checked = true
 	r := <-done
 	if r.err != nil {
 		cancel()
 		return nil, r.err
 	}
-	r.resp.Body = &cancelOnClose{ReadCloser: r.resp.Body, cancel: cancel}
+	body := &cancelOnClose{ReadCloser: r.resp.Body, cancel: cancel}
+	if relayed, ok := r.resp.Body.(llm.RelayedBody); ok {
+		r.resp.Body = &cancelRelayedOnClose{cancelOnClose: body, relayed: relayed}
+	} else {
+		r.resp.Body = body
+	}
 	return r.resp, nil
 }
 
@@ -814,14 +826,16 @@ func (b *cancelOnClose) Close() error {
 	return err
 }
 
-// Failure is the failure of the provider's stream that the body reports when it is a relayed
-// stream's (llm.RelayedBody), nil else.
-func (b *cancelOnClose) Failure() error {
-	if r, ok := b.ReadCloser.(llm.RelayedBody); ok {
-		return r.Failure()
-	}
-	return nil
+// cancelRelayedOnClose is a relayed stream's body (llm.RelayedBody) that cancels its call once
+// closed. Only such a body has a Failure: the proxy reads any other stream as the transport
+// delivers it (see clientStream.open).
+type cancelRelayedOnClose struct {
+	*cancelOnClose
+	relayed llm.RelayedBody
 }
+
+// Failure is the failure of the provider's stream that the body reports.
+func (b *cancelRelayedOnClose) Failure() error { return b.relayed.Failure() }
 
 // moderations are the during_call checks.
 func (c *call) moderations() []func(context.Context) error {
@@ -1178,9 +1192,10 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		w.Header().Del("x-litellm-call-id")
 	}
 	switch {
-	case isStreamFailure(err):
+	case isStreamFailure(err) || c.in.CallType == hook.CallTypeAnthropicMessages && c.stream != nil && c.stream.last != nil && !c.served:
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
-		// logging object, which the stream's start gave a breakdown of zeros
+		// logging object, which the stream's start gave a breakdown of zeros. A stream that served the
+		// call did not fail: a post_call guardrail refused it, as it refuses any other answer
 		c.streamFailed = true
 		setHeaders(w.Header(), cost.StreamHeaders())
 	case c.reachedHandler(err):

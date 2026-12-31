@@ -342,10 +342,6 @@ func TestNative(t *testing.T) {
 			logs:    1,
 			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"claude-native-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{streamReply(slowStream(anthropicStream, 400*time.Millisecond))},
-			// LiteLLM's stream wrapper holds content_block_start back until the first content delta
-			// but sends a ping read on its own at once: with the events read apart, the ping
-			// overtakes content_block_start (read together, they keep their order)
-			allow: []string{"$.body[1].*", "$.body[2].*"},
 		},
 	})
 }
@@ -442,6 +438,26 @@ func TestCrossFormat(t *testing.T) {
 			logs:    1,
 		},
 		{
+			// a Responses stream's frame that is not JSON is skipped, here behind its last event
+			name:    "messages-to-openai/stream-malformed-frame",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(openAIStream + "data: {bad\n\n")},
+			logs:    1,
+		},
+		{
+			// one that ends without its last event broke
+			name:    "messages-to-openai/stream-malformed-frame-only",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply("data: {bad\n\n")},
+			logs:    1,
+		},
+		{
+			name:    "messages-to-openai/stream-truncated",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(cutStream(openAIStream, 5, ""))},
+			logs:    1,
+		},
+		{
 			name:    "responses-to-anthropic/upstream-404",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-missing-claude","input":"hi"}`},
 			replies: []reply{errorReply(http.StatusNotFound, anthropicError404, nil)},
@@ -520,9 +536,6 @@ func TestBedrockClaude(t *testing.T) {
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: anthropicStream}},
 			logs:    1,
-			// LiteLLM's mid-stream fallback wrapper holds lifecycle events back until the first
-			// content delta but sends a ping at once, so the ping overtakes content_block_start
-			allow: []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/tool-use",
@@ -566,8 +579,6 @@ func TestBedrockClaude(t *testing.T) {
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamInvocationMetrics}},
 			logs:    1,
-			// as messages/stream: the ping overtakes content_block_start
-			allow: []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/refused-speed",
@@ -599,7 +610,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamStalled}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 			logs:    1,
 		},
 		{
@@ -607,7 +617,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamDropped}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 			logs:    1,
 		},
 		{
@@ -616,7 +625,6 @@ func TestBedrockClaude(t *testing.T) {
 				Body: `{"model":"claude-bedrock-timeout","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamSlow}},
 			logs:    1,
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-exception",
@@ -624,7 +632,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamException}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-model-error",
@@ -674,7 +681,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: bedrockStreamUndecodable}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-truncated-chunk",
@@ -682,7 +688,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"content_block_delta", "index":0,`)}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-array-chunk",
@@ -690,7 +695,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`[1]`)}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-nan-chunk",
@@ -698,7 +702,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"ping","x":NaN}`)}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-latin1-chunk",
@@ -706,7 +709,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream("{\"type\":\"ping\",\"x\":\"\xff\"}")}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-extra-data-chunk",
@@ -714,7 +716,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`{"type":"ping"} {"a":"é"}`)}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-string-chunk",
@@ -722,7 +723,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`"x"`)}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-number-chunk",
@@ -730,7 +730,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`1.5`)}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-null-chunk",
@@ -738,7 +737,6 @@ func TestBedrockClaude(t *testing.T) {
 			req: clientRequest{Path: "/v1/messages",
 				Body: `{"model":"claude-bedrock","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true,"num_retries":0}`},
 			replies: []reply{{Status: http.StatusOK, ContentType: eventStreamType, Body: undecodableStream(`null`)}},
-			allow:   []string{"$.body[1].*", "$.body[2].*"},
 		},
 		{
 			name: "messages/stream-undecodable-first",

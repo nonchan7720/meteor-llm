@@ -780,11 +780,17 @@ func TestMessagesBridgeStreamHandlerSSEBody(t *testing.T) {
 	  {"type": "message_stop"}]`)
 }
 
-func TestMessagesBridgeStreamRejectsDataThatIsNotJSON(t *testing.T) {
+func TestMessagesBridgeStreamSkipsDataThatIsNotJSON(t *testing.T) {
 	t.Parallel()
-	s := messagesbridge.NewMessagesStream(nil, "m")
-	if err := s.Event("response.output_text.delta", []byte(`{"type": "response.output_text.delta", `), func(string, []byte) {}); err == nil {
-		t.Error("no error for data that is not JSON")
+	for _, data := range []string{`{"type": "response.output_text.delta", `, `{"type": "response.output_text.delta", "delta": "x"} {}`} {
+		s := messagesbridge.NewMessagesStream(nil, "m")
+		var got []string
+		if err := s.Event("response.output_text.delta", []byte(data), func(name string, _ []byte) { got = append(got, name) }); err != nil {
+			t.Errorf("%s: %v", data, err)
+		}
+		if len(got) != 1 || got[0] != "message_start" {
+			t.Errorf("%s: events %v", data, got)
+		}
 	}
 }
 

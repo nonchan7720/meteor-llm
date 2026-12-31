@@ -87,6 +87,44 @@ func TestAttemptingNothingLeft(t *testing.T) {
 	}
 }
 
+// Only a retry may take over the fallback of a call when its group's chains name no group but its own and
+// the call's, which were tried; at the call's own level any chain could still take over, one that names no
+// group too (as LiteLLM's stream policy reads them).
+func TestAttemptingRetryOnly(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		contextWindow, contentPolicy string
+		called, fallback             bool
+	}{
+		{`[]`, `[]`, true, true},
+		{`[{"b": ["a"]}]`, `[]`, true, true},
+		{`[{"b": ["b"]}, {"a": ["a"]}]`, `[]`, false, true},
+		{`[{"b": []}, {"a": []}]`, `[]`, false, true},
+		{`[{"b": ["c"]}]`, `[]`, true, false},
+		{`[]`, `[{"b": ["a"]}]`, true, true},
+		{`[]`, `[{"b": ["c"]}]`, true, false},
+	} {
+		for group, want := range map[string]bool{"a": tt.called, "b": tt.fallback} {
+			s := router.DefaultSettings()
+			s.DisableCooldowns = true
+			s.ContextWindowFallbacks, s.ContentPolicyFallbacks = list(t, tt.contextWindow), list(t, tt.contentPolicy)
+			if group == "b" {
+				s.Fallbacks = list(t, `[{"a": ["b"]}]`)
+			}
+			r, _ := newRouter(t, []llm.Deployment{dep("a", "a1"), dep("b", "b1"), dep("c", "c1")}, s)
+			a := &attempting{}
+			_, _ = r.Run(context.Background(), router.Call{Group: "a", NumRetries: new(1)}, a.attempt(fail(500), fail(500)))
+			at := a.seen[0]
+			if group == "b" {
+				at = a.seen[2]
+			}
+			if at.Result.Group != group || at.RetryOnly != want {
+				t.Errorf("context window %s, content policy %s, group %s: retry only %v of %s", tt.contextWindow, tt.contentPolicy, group, at.RetryOnly, at.Result.Group)
+			}
+		}
+	}
+}
+
 // A served call whose response fails once under way falls back from where it was served: the
 // deployment counts the failure, the group's own retries do not run again, and the walk goes on
 // past the targets it already tried.
