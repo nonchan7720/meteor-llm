@@ -285,6 +285,12 @@ type GeneralSettings struct {
 	// charges nothing, 1 the price the call would have cost. The provider is not paid for a hit
 	// either way. meteor-llm's own setting.
 	CacheHitCostRatio Number `yaml:"cache_hit_cost_ratio"`
+	// MaximumBlockedTextsRetentionPeriod is how long the texts guardrails blocked are kept in the database
+	// ("30d", the default; a number is days), and MaximumBlockedTextsRetentionInterval how often the older
+	// ones are deleted ("1d", the default): written as LiteLLM's maximum_spend_logs_retention_period and
+	// _interval. meteor-llm's own settings.
+	MaximumBlockedTextsRetentionPeriod   any `yaml:"maximum_blocked_texts_retention_period"`
+	MaximumBlockedTextsRetentionInterval any `yaml:"maximum_blocked_texts_retention_interval"`
 	// PermitUnsafeMasterKey starts the server without a safe master key (see CheckMasterKey, which
 	// reads it as it is written).
 	PermitUnsafeMasterKey any            `yaml:"dangerously_permit_weak_or_unset_master_key"`
@@ -712,6 +718,9 @@ func (c *Config) validate() error {
 		if v, ok := c.GeneralSettings.Unsupported[name]; ok && v != nil && v != false {
 			errs = append(errs, fmt.Errorf("general_settings.%s restricts who gets in, and this proxy does not support it: remove it, or run LiteLLM", name))
 		}
+	}
+	if _, err := c.BlockedTextsRetention(); err != nil {
+		errs = append(errs, err)
 	}
 	if q := c.GeneralSettings.CostQueue; q != nil {
 		errs = append(errs, q.validate(c.GeneralSettings.DatabaseURL)...)

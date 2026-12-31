@@ -204,7 +204,7 @@ func TestCloseStoresBlockedTexts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		logger := slog.New(slog.DiscardHandler)
 		rows := &slowRows{}
-		a := &app{callbacks: callback.NewManager(logger), spend: spend.NewTracker(spend.NewMemory()), blocked: blockedtext.NewWriter(rows, sealer, logger)}
+		a := &app{callbacks: callback.NewManager(logger), spend: spend.NewTracker(spend.NewMemory()), blocked: blockedtext.NewWriter(rows, sealer, blockedtext.Retention{}, logger)}
 		a.callbacks.After(t.Context(), func(context.Context) {
 			time.Sleep(shutdownGrace - time.Second/2)
 			for range 5 {

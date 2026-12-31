@@ -50,6 +50,8 @@ router_settings:                             # 同じ model_name のデプロイ
 general_settings:
   master_key: os.environ/MASTER_KEYS         # 1 つでも複数でも可
   # database_url: sqlite:///var/lib/meteor-llm/keys.db  # 仮想キー・コスト・ブロックした文章（暗号化）の DB（環境変数 DATABASE_URL でも可。mysql:// / postgresql:// も可）
+  # maximum_blocked_texts_retention_period: 30d    # ガードレールがブロックした文章を DB に残す期間（既定 30d。docs/guardrails.md）
+  # maximum_blocked_texts_retention_interval: 1d   # それより古いものを消す間隔（既定 1d）
   # cost_queue:                                # コストの集計を DB の前にキューに送る（redis / sqs / sns / kafka。database_url が必要）
   #   type: redis
   #   redis_url: os.environ/REDIS_URL
