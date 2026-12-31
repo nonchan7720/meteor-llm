@@ -146,7 +146,7 @@ var known = []knownDiff{
 			"key_rotation_at", "key_type", "last_active", "last_refreshed_at", "last_rotation_at",
 			"litellm_budget_table", "litellm_organization_table", "litellm_project_table", "max_budget",
 			"max_parallel_requests", "mcp_rpm_limit", "model_max_budget", "model_rpm_limit", "model_spend",
-			"model_tpm_limit", "models", "object_permission", "object_permission_id", "org_id", "organization_alias",
+			"model_tpm_limit", "models", "object_permission_id", "org_id", "organization_alias",
 			"organization_id", "organization_max_budget", "organization_metadata", "organization_rpm_limit",
 			"organization_tpm_limit", "parent_otel_span", "permissions", "policies", "project_alias", "project_id",
 			"project_metadata", "prompts", "request_route", "rotation_count", "rotation_interval", "router_settings",
@@ -160,6 +160,17 @@ var known = []knownDiff{
 			"user_model_max_budget", "user_role", "user_rpm_limit", "user_spend", "user_tpm_limit",
 		},
 		tests: []string{"TestKeys/"},
+	},
+	{
+		reason: "the object permission of a key here lists vector stores alone: LiteLLM's lists of what meteor-llm " +
+			"does not serve (MCP servers, agents, search tools) are not shown",
+		absent: []string{
+			"agent_access_groups", "agents", "agents_table", "apps", "blocked_tools", "end_users", "mcp_access_groups",
+			"mcp_servers", "mcp_tool_permissions", "mcp_tool_search_enabled", "mcp_toolsets", "organizations", "projects",
+			"search_tools", "skills", "teams", "users", "verification_tokens",
+		},
+		within: "$.body",
+		tests:  []string{"TestKeys/object-permission"},
 	},
 	{
 		reason: "Bedrock: LiteLLM keeps a cache_control ttl only on the models its cost map says take one " +

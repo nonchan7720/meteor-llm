@@ -170,6 +170,21 @@ func addresses(who, key, id string) []keyStep {
 	}
 }
 
+// unprovenOn is addresses for an id the proxy did not encrypt: the ids of the answers that name the response say that it
+// is not known whose it is.
+func unprovenOn(who, key, id string) []keyStep {
+	steps := addresses(who, key, id)
+	for i, s := range steps {
+		steps[i].unproven = !strings.Contains(s.name, " lists ") && !strings.Contains(s.name, " deletes ")
+	}
+	return steps
+}
+
+func unprovenAt(s keyStep) keyStep {
+	s.unproven = true
+	return s
+}
+
 // refusedOn is addresses without replies: a proxy that sends one gets no answer.
 func refusedOn(who, key, id string) []keyStep {
 	steps := addresses(who, key, id)
@@ -340,7 +355,7 @@ func TestResponseOwners(t *testing.T) {
 		scenario("owner", []keyStep{alice, made}, addresses("alice", keyAlice, "$ALICES")),
 		scenario("master", both, []keyStep{made}, addresses("the admin", masterKey, "$ALICES"),
 			[]keyStep{captured("ADMINS", creates("the admin", masterKey, ownedGroup, "", jsonReply(openAIText)))},
-			refusedOn("bob", keyBob, "$ADMINS"), addresses("the admin", masterKey, "$ADMINS"), addresses("the admin", masterKey, routed)),
+			refusedOn("bob", keyBob, "$ADMINS"), addresses("the admin", masterKey, "$ADMINS"), unprovenOn("the admin", masterKey, routed)),
 		scenario("unmanaged", unmanaged),
 		scenario("users-and-teams", matrix),
 		scenario("streams", both, []keyStep{
@@ -491,8 +506,8 @@ func TestResponseOwnerSettings(t *testing.T) {
 		unreadable.allow = []string{"$.log[0].error_information.normalized_error", "$.log[0].model_group", "$.owners.answered"}
 		runKeyScenariosOn(t, l, m, []keyScenario{
 			scenario("ids", both, []keyStep{made, stream}, refusedOn("bob", keyBob, "$ALICES"), addresses("alice", keyAlice, "$ALICES"),
-				addresses("bob", keyBob, routed),
-				[]keyStep{continuesResponse("bob", keyBob, ownedGroup, "resp_up_1", jsonReply(openAIText)),
+				unprovenOn("bob", keyBob, routed),
+				[]keyStep{unprovenAt(continuesResponse("bob", keyBob, ownedGroup, "resp_up_1", jsonReply(openAIText))),
 					asKey("bob gets one of another algorithm", http.MethodGet, keyBob, "/v1/responses/"+seal(saltKey, ";user_id:other;team_id:"), "")},
 				// encrypted with the master key, which is not the signing key: an id like any other
 				[]keyStep{unreadable}),
