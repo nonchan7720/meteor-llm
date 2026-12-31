@@ -23,5 +23,6 @@
 - 上流がストリームの中でエラーを返したとき（Messages API の `error` イベント、Responses API の `response.failed` / `error`）は、クライアントの形式で流したうえで、コールバックには失敗として記録します。LiteLLM は Anthropic のストリームをそのまま流すときだけ成功として記録しますが、meteor-llm はどの経路でも失敗にそろえます。
 - 保存されたレスポンス（Responses API）は、作ったキーの持ち主だけが使えます。レスポンス ID は環境変数 `LITELLM_SALT_KEY`、なければ `master_key` で暗号化します。`general_settings` の `disable_responses_id_security`、`allow_unmanaged_response_ids`、`encryption_algorithm` で変えられます（[レスポンス ID](api-translation.md#レスポンス-id)）。
 - 仮想キーが `file_search` で使えるベクトルストアは、キーの一覧にあるものだけです。`general_settings.vector_store_deny_by_default: false` で、一覧のないキーにどれでも許します（[使えるベクトルストア](virtual-keys.md#使えるベクトルストア)）。
+- `general_settings.file_deny_by_default: true` で、仮想キーが ID で使えるファイルも、キーの一覧にあるものと、自分の呼び出しが作ったものだけにします（既定は `false`。LiteLLM にはない設定です。[使えるファイル](virtual-keys.md#使えるファイル)）。
 - `litellm_settings.cache` と `cache_params` で応答キャッシュを有効にします（[応答キャッシュ](cache.md)）。
 - `api_key` のないデプロイメントは、LiteLLM と同じく環境変数 `OPENAI_API_KEY`（`openai/...`）/ `ANTHROPIC_API_KEY`（`anthropic/...`）/ `AZURE_OPENAI_API_KEY`・`AZURE_API_KEY`（`azure/...`）/ `TYPESAFE_API_KEY`（`typesafe/...`）のキーを使います。空白だけのキーは未設定として扱います。

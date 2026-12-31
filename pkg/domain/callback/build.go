@@ -576,9 +576,9 @@ var classTable = map[string]string{
 }
 
 // normalizedByType is the code of a refusal whose type tells more than its status: a 401 for an object the key was
-// not granted (_PROXY_ERROR_TYPE_MAP).
+// not granted (_PROXY_ERROR_TYPE_MAP, which knows none for a file).
 func normalizedByType(err error) string {
-	if pe, ok := errors.AsType[*hook.ProxyError](err); ok && pe.Type == "key_vector_store_access_denied" {
+	if pe, ok := errors.AsType[*hook.ProxyError](err); ok && (pe.Type == "key_vector_store_access_denied" || pe.Type == "key_file_access_denied") {
 		return normalizedByStatus[http.StatusForbidden]
 	}
 	return ""
