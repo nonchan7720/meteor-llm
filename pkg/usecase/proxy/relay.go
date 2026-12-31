@@ -805,6 +805,7 @@ func (cs *clientStream) continueOn(ctx context.Context, h *hop, cut error) (*hop
 		partial = &midstream.Usage{Output: n, Total: n}
 	}
 	c.continued = body
+	c.keepNotes()
 	cs.stitch.Adopt(c.continuation.Text(), partial)
 	cs.opened = nil
 	res, err := cs.res.FallBack(ctx, cut, c.attemptStream)

@@ -491,6 +491,12 @@ func (o *Output) Without(containers func(id string) bool) {
 	}
 }
 
+// Clone is what o has collected, apart from it.
+func (o Output) Clone() Output {
+	o.ids, o.containers, o.files, o.in = maps.Clone(o.ids), maps.Clone(o.containers), maps.Clone(o.files), maps.Clone(o.in)
+	return o
+}
+
 // Take returns the ids to record, those of containers and files apart, and forgets them.
 func (o *Output) Take() (ids, containers, files []string) {
 	take := func(from map[string]bool) (ids []string) {

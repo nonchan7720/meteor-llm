@@ -116,35 +116,54 @@ type notes struct {
 	unprovenHistory bool
 	// namesUnproven is whether it names a container that is not, which a call that goes on from it may run in
 	namesUnproven bool
+	// operators are the containers the operator named, which are among the unproven
+	operators map[string]bool
 }
 
 func (n *notes) add(o notes) {
 	n.unprovenHistory = n.unprovenHistory || o.unprovenHistory
 	n.namesUnproven = n.namesUnproven || o.namesUnproven
-	if len(o.unproven) > 0 {
-		n.unproven = maps.Clone(n.unproven)
-		if n.unproven == nil {
-			n.unproven = map[string]bool{}
-		}
-		maps.Copy(n.unproven, o.unproven)
-	}
+	n.unproven, n.operators = union(n.unproven, o.unproven), union(n.operators, o.operators)
 }
+
+// union is a and what b adds to it; a is not written to.
+func union(a, b map[string]bool) map[string]bool {
+	if len(b) == 0 {
+		return a
+	}
+	a = maps.Clone(a)
+	if a == nil {
+		a = map[string]bool{}
+	}
+	maps.Copy(a, b)
+	return a
+}
+
+// proven is whether a response made with the notes is made from what is its caller's alone.
+func (n *notes) proven() bool { return !n.unprovenHistory && !n.namesUnproven }
 
 // clientHop is the tag of a fallback target of the client's: the notes of its parameters, which are the call's while
 // it is sent with one of them.
 type clientHop struct{ notes notes }
 
-// startNotes has the notes be those of the request itself and of the client's fallbacks the attempt running with ctx is
+// attemptsFrom is what every attempt starts with: the notes of the request itself, and once an answer was cut short, those
+// of the answer and the items it gave, for the attempts to go on from it.
+type attemptsFrom struct {
+	notes notes
+	items responseid.Output
+}
+
+// keepNotes has the attempts from now on start with what there is.
+func (c *call) keepNotes() { c.from = &attemptsFrom{c.notes, c.items.Clone()} }
+
+// startNotes has the notes be those the attempts start with and of the client's fallbacks the attempt running with ctx is
 // sent with the parameters of: what an earlier attempt named, or saw of an answer the client did not get, is none of
-// its. What an attempt that goes on from an answer cut short adds is added to all of the answer's.
+// its.
 func (c *call) startNotes(ctx context.Context) {
-	if c.continuation == nil {
-		if c.ownNotes == nil {
-			own := c.notes
-			c.ownNotes = &own
-		}
-		c.notes, c.items = *c.ownNotes, responseid.Output{}
+	if c.from == nil {
+		c.keepNotes()
 	}
+	c.notes, c.items = c.from.notes, c.from.items.Clone()
 	at, _ := router.AttemptingOf(ctx)
 	for _, t := range at.Tags {
 		if h, ok := t.(*clientHop); ok {
@@ -182,7 +201,8 @@ func (c *call) noteOperators(operators, clients, sent map[string]any, given map[
 	own := responseid.Objects(clients)
 	for _, n := range responseid.Objects(sent).Containers {
 		if given[n.ID] && !slices.ContainsFunc(own.Containers, func(o responseid.Container) bool { return o.ID == n.ID }) {
-			c.add(notes{unproven: map[string]bool{n.ID: true}, namesUnproven: true})
+			named := map[string]bool{n.ID: true}
+			c.add(notes{unproven: named, operators: named, namesUnproven: true})
 		}
 	}
 	for _, id := range responseid.Objects(sent).Files {
@@ -302,7 +322,7 @@ func (c *call) comparesUpstream(body map[string]any) {
 func (c *call) advertise(id string) (sent, logged string) {
 	c.encodedID = id
 	addressed := c.addressed
-	addressed.Unproven = c.unprovenHistory || c.namesUnproven || c.reads() && addressed.Unproven
+	addressed.Unproven = !c.proven() || c.reads() && addressed.Unproven
 	return c.s.responseIDs.Advertise(id, addressed, c.req.Auth)
 }
 

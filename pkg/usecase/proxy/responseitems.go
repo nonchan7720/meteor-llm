@@ -77,9 +77,17 @@ func isRefusal(err error) bool {
 
 // mayGet is whether the caller may be given an answer another call got: it may not when the answer names a container
 // it could not use, or a file made for others. The call is sent to a provider then, for what is its own. Without the
-// security of the ids nothing is recorded, and the answer may be anyone's.
-func (c *call) mayGet(ctx context.Context, body map[string]any) bool {
+// security of the ids nothing is recorded, and the answer may be anyone's. The operators' containers are no other
+// caller's: whoever makes the call runs in them.
+func (c *call) mayGet(ctx context.Context, body map[string]any, operators []string) bool {
 	made := c.madeBy(body)
+	made.Containers = slices.DeleteFunc(made.Containers, func(id string) bool {
+		theirs := slices.Contains(operators, id)
+		if theirs {
+			c.add(notes{unproven: map[string]bool{id: true}, unprovenHistory: true})
+		}
+		return theirs
+	})
 	if !c.s.responseIDs.Protects() || len(made.Containers)+len(made.Files) == 0 {
 		return true
 	}

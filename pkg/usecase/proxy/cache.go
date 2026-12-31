@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
@@ -86,20 +88,29 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 	if err := json.Unmarshal(raw, &e); err != nil || !e.Fresh(time.Now(), controls.MaxAge) {
 		return false, nil
 	}
+	own := c.notes
+	defer func() {
+		if !served {
+			// the call is made anew: what the entry has is none of its
+			c.notes = own
+		}
+	}()
+	if s := c.s.responseIDs; s.Protects() && !s.Marked(e.Mark, c.cache.key, c.req.Auth) {
+		// before the answer gets the id that says so
+		c.add(notes{unprovenHistory: true})
+	}
 	if c.req.Stream {
-		own := c.notes
 		if c.in.CallType == hook.CallTypeResponses && !cachereplay.IsChatCompletion(e.Response) {
 			// before the events are made: their id says that no record is of a container the answer names
-			if body, ok := decodeBody(e.Response); !ok || !c.mayGet(ctx, body) {
+			if body, ok := decodeBody(e.Response); !ok || !c.mayGet(ctx, body, e.Operators) {
 				return false, nil
 			}
 		}
 		events, body, ok := c.replay(e.Response)
 		if !ok {
-			c.notes = own
 			return false, nil
 		}
-		if c.in.CallType == hook.CallTypeAnthropicMessages && !c.mayGet(ctx, body) {
+		if c.in.CallType == hook.CallTypeAnthropicMessages && !c.mayGet(ctx, body, e.Operators) {
 			c.response = nil
 			return false, nil
 		}
@@ -112,7 +123,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		return false, nil
 	}
 	body, ok := decodeBody(e.Response)
-	if !ok || !hasOutput(c.in.CallType, body) || !c.mayGet(ctx, body) {
+	if !ok || !hasOutput(c.in.CallType, body) || !c.mayGet(ctx, body, e.Operators) {
 		return false, nil
 	}
 	raw = e.Response
@@ -406,6 +417,12 @@ func (c *call) storeAnswer(ctx context.Context, body map[string]any, raw []byte)
 }
 
 func (c *call) storeEntry(ctx context.Context, e responsecache.Entry) {
+	if s := c.s.responseIDs; s.Protects() {
+		if c.proven() {
+			e.Mark = s.Mark(c.cache.key, c.req.Auth)
+		}
+		e.Operators = slices.Sorted(maps.Keys(c.operators))
+	}
 	value, err := json.Marshal(e)
 	if err != nil {
 		return
