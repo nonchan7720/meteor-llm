@@ -723,7 +723,7 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 	// file by a URL, or what a tool keeps in a field that is raised. Converse has no containers, files and vector
 	// stores, and the arguments of a call are any names there.
 	if rewritten && c.upstreamPath() != llm.BedrockConversePath {
-		if err := c.authorizeStores(body, c.dropsParamsWith(params), given); err != nil {
+		if err := c.s.vectorStores.Authorize(body, c.req.Auth, c.dropsParamsWith(params), false, given); err != nil {
 			return nil, router.Final(err)
 		}
 		responses := c.upstreamPath() == upstreamPath(hook.CallTypeResponses)

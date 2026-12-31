@@ -38,7 +38,7 @@ curl -s localhost:4000/key/generate -H "Authorization: Bearer $MASTER_KEY" \
 - LiteLLM の既定は `false` です。LiteLLM と同じ動きにするには `general_settings.vector_store_deny_by_default: false` と書きます。
 - 断るときのエラー（種類は `key_vector_store_access_denied`）と、調べる順番（モデル名より先）は LiteLLM と同じです。
 - `vector_store_ids` が文字列の一覧でなければ、既定の設定では master key でも 400 です。
-- 調べるのは、`tools`（`additional_tools` の中も）、`vector_store_ids`、`retrieval_config.vector_store_id`、`extra_body`、`tool_resources`、リクエストの `fallbacks` などが上書きする値です。すべての API の呼び出し（`POST /v1/messages/count_tokens` も）が対象です。ただし `POST /v1/systemone` は、`state` も `questions` もクライアントのデータでしかないので調べません。運用者が `router_settings.fallbacks` などに書いたベクトルストアも、キーの一覧にあるかを調べません。LiteLLM は `extra_body` と `fallbacks` の中を調べません。
+- 調べるのは、`tools`（`additional_tools` の中も）、`vector_store_ids`、`retrieval_config.vector_store_id`、`extra_body`、`tool_resources`、リクエストの `fallbacks` などが上書きする値です。すべての API の呼び出し（`POST /v1/messages/count_tokens` も）が対象です。ただし `POST /v1/systemone` では、`state`・`questions` などはクライアントのデータでしかないので、LiteLLM と同じように、いちばん上の `vector_store_ids`・`tools`・`input`・`retrieval_config` だけを調べます。運用者が `router_settings.fallbacks` などに書いたベクトルストアも、キーの一覧にあるかを調べません。LiteLLM は `extra_body` と `fallbacks` の中を調べません。
 - `metadata`、ツールの引数、JSON Schema の中は、プロバイダが読まないので調べません。
 - OpenAI に保存したプロンプトを ID で使うリクエスト（Responses API の `prompt.id`）は調べきれません。プロンプトの中に書いた `file_search` などのツールやファイルは、プロキシからは見えないためです。プロンプトの ID を知っているキーは、その中のベクトルストアを検索できます。
 - master key はすべて使えます。
