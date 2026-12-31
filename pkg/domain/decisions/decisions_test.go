@@ -1,7 +1,10 @@
 package decisions_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strings"
@@ -216,8 +219,52 @@ func TestUnwritable(t *testing.T) {
 		resp, err := call.ParseResponse([]byte(reply))
 		if err != nil {
 			t.Errorf("%s: %v", reply, err)
-		} else if resp.Unwritable != want {
-			t.Errorf("%s: unwritable %v", reply, resp.Unwritable)
+			continue
+		}
+		var body map[string]any
+		dec := json.NewDecoder(bytes.NewReader(resp.Body))
+		dec.UseNumber()
+		if err := dec.Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if got := decisions.Unwritable(body); got != want {
+			t.Errorf("%s: unwritable %v", reply, got)
+		}
+	}
+}
+
+// LiteLLM's cost calculator counts each kind of billed token in 64 bits, a negative count adding to the
+// text it bills: beyond them the call has no price. What each count does was read off completion_cost.
+func TestUnpriced(t *testing.T) {
+	call, err := prepare(t, `{"state":"s","questions":{"n":{"type":"noul","instructions":"q"}}}`, decisions.Options{Deployment: localJev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		p    = "18446744073709551616" // 2**64
+		less = "18446744073709551615"
+	)
+	for _, tc := range []struct {
+		input         int
+		cached, write string
+		want          bool
+	}{
+		{1000, "0", "0", false}, {1000, "-5", "5", false},
+		{1000, p, "0", true}, {1000, "0", p, true}, {1000, less, "0", false},
+		{1000, "-1180591620717411303424", "0", true}, {1000, "0", "-1180591620717411303424", true},
+		{1000, "-" + p, "0", true}, {1000, "-" + less, "0", false}, {1000, "-" + less, "-1", false},
+		{1000, "-" + p, "1000", true}, {1000, "-" + p, "1001", false}, {0, "-" + p, "5", false}, {1000, "-" + p, "5", true},
+		{1000, "0", "-" + less, true}, {0, "0", "-" + less, false}, {0, "0", "-" + p, true},
+		{1000, "5000", "-" + p, false}, {0, "5", "-" + p, false}, {1000, "5", "-" + p, true},
+		{1000, "-9223372036854775808", "-9223372036854775808", false},
+		{0, "-" + less, "-" + less, false}, {1000, "-" + less, "-" + less, true},
+		{1000, "-" + p, less, false}, {1000, "-36893488147419103232", less, true},
+	} {
+		resp, err := call.ParseResponse(fmt.Appendf(nil, `{"answers":{},"usage":{"input_tokens":%d,"cached_tokens":%s,"cache_write_tokens":%s}}`, tc.input, tc.cached, tc.write))
+		if err != nil {
+			t.Errorf("%+v: %v", tc, err)
+		} else if resp.Usage.Unpriced != tc.want {
+			t.Errorf("%+v: unpriced %v", tc, resp.Usage.Unpriced)
 		}
 	}
 }

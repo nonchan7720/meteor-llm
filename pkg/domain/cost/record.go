@@ -25,6 +25,9 @@ type Record struct {
 	Response map[string]any `json:"response,omitempty"`
 	APIBase  string         `json:"api_base,omitempty"`
 	Region   string         `json:"region,omitempty"`
+	// Unpriced is set when no price applies to the usage (LiteLLM's calculator fails on it): the call costs
+	// what the provider states, or nothing.
+	Unpriced bool `json:"unpriced,omitempty"`
 	// Charge, when set, is the share of its price the call is charged: a response served from the
 	// cache, which no provider was paid for (see Priced.Charged).
 	Charge *float64 `json:"charge,omitempty"`
@@ -38,7 +41,7 @@ type Record struct {
 func (r Record) Input(a Adjustments) Input {
 	in := Input{
 		API: r.API, Provider: r.Provider, Models: r.Models, Request: r.Request, Response: r.Response,
-		APIBase: r.APIBase, Region: r.Region, Adjustments: a,
+		APIBase: r.APIBase, Region: r.Region, Unpriced: r.Unpriced, Adjustments: a,
 	}
 	if len(r.Prices) > 0 {
 		if row := NewRow(r.Deployment, r.Prices); row.Prices() {
