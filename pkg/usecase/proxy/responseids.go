@@ -28,12 +28,21 @@ func WithVectorStores(v responseid.VectorStores) Option {
 // authenticate: before the hooks and the model's lookup, and with no call id to tell. A fallback's parameters are
 // checked with authorizeHop.
 func (c *call) authorizeGrants(w Sink) error {
-	err := c.s.vectorStores.Authorize(c.req.Body, c.req.Auth, c.dropsParams())
+	err := c.authorizeStores(c.req.Body, c.dropsParams(), nil)
 	if err != nil {
 		c.refused = true
 		w.Header().Del("x-litellm-call-id")
 	}
 	return err
+}
+
+// authorizeStores refuses fields that name a vector store the caller's key does not list, but those in given. A System
+// One call names none: what it has is data of the client's.
+func (c *call) authorizeStores(fields map[string]any, drops bool, given map[string]bool) error {
+	if c.in.CallType == hook.CallTypeSystemOne {
+		return nil
+	}
+	return c.s.vectorStores.Authorize(fields, c.req.Auth, drops, given)
 }
 
 // authorize refuses a call that names what its caller may not have (see responseid.Security): a response a Responses
@@ -195,7 +204,7 @@ func (c *call) authorizeHop(ctx context.Context, t *router.Target) error {
 }
 
 func (c *call) authorizeParams(ctx context.Context, params map[string]any) error {
-	if err := c.s.vectorStores.Authorize(params, c.req.Auth, c.dropsParamsWith(params)); err != nil {
+	if err := c.authorizeStores(params, c.dropsParamsWith(params), nil); err != nil {
 		return err
 	}
 	responses := c.in.CallType == hook.CallTypeResponses

@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
 
@@ -76,5 +78,51 @@ func TestVectorStoresOfConverse(t *testing.T) {
 		`{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"f","input":{"vector_store_ids":["x"]}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]}]}`
 	if _, err := e.asks(t, hook.CallTypeAnthropicMessages, hook.UserAPIKeyAuth{APIKeyHash: "none", VirtualKey: true}, body); err != nil {
 		t.Error(err)
+	}
+}
+
+// What a System One call has is its client's own data, whatever its names are.
+func TestVectorStoresOfSystemOne(t *testing.T) {
+	t.Parallel()
+	jev := llm.NewDeployments([]llm.Deployment{{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "k"}})
+	const own = `"state":{"event":{"vector_store_id":"x"},"vector_store_ids":"vs_123"},"questions":{"q":{"type":"noul","instructions":"yes?"}}`
+	for _, who := range []hook.UserAPIKeyAuth{{APIKeyHash: "none", VirtualKey: true}, adminKey} {
+		for _, body := range []string{`{"model":"jev",` + own + `}`, `{"model":"jev",` + own + `,"fallbacks":[{"model":"jev",` + own + `}]}`} {
+			e := &ownedEnv{newEnvOf(t, jev)}
+			e.svc = proxy.New(jev, e.gw, nil, e.cbs, proxy.WithVectorStores(responseid.VectorStores{}))
+			e.gw.reply = reply(200, "application/json", `{"model":"jev-1","answers":{"q":{"type":"noul","noul":0.9}},"usage":{"input_tokens":1,"output_tokens":1}}`)
+			if _, err := e.asks(t, hook.CallTypeSystemOne, who, body); err != nil || e.sent() != 1 {
+				t.Errorf("%s: %s: sent %d times, %v", who.APIKeyHash, body, e.sent(), err)
+			}
+		}
+	}
+}
+
+// A store the operator's fallback searches is not asked of the caller's key, one the client names there is.
+func TestVectorStoresOfTheOperators(t *testing.T) {
+	t.Parallel()
+	const search = `"tools":[{"type":"file_search","vector_store_ids":["vs_company"]}]`
+	for _, target := range []string{"gpt-az", "gpt"} {
+		for fields, sent := range map[string]int{"": 2, "," + search: 0, `,"fallbacks":[{"model":"` + target + `",` + search + `}]`: 0} {
+			settings := router.DefaultSettings()
+			settings.NumRetries = 0
+			var err error
+			tools := []any{map[string]any{"type": "file_search", "vector_store_ids": []any{"vs_company"}}}
+			if settings.Fallbacks, err = router.ParseFallbacks([]any{map[string]any{"gpt": []any{map[string]any{"model": target, "tools": tools}}}}); err != nil {
+				t.Fatal(err)
+			}
+			r, err := router.New(azureDeployments.All(), settings, noWait)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := &ownedEnv{newEnvOf(t, azureDeployments)}
+			e.svc = proxy.New(azureDeployments, e.gw, nil, e.cbs, proxy.WithRouter(r), proxy.WithVectorStores(responseid.VectorStores{}))
+			e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"down"}}`), reply(200, "application/json", storedReply))
+			_, err = e.as(hook.UserAPIKeyAuth{APIKeyHash: "none", VirtualKey: true}, `{"model":"gpt","input":"x"`+fields+`}`)
+			refusal, _ := errors.AsType[*hook.ProxyError](err)
+			if denied := refusal != nil && refusal.Type == "key_vector_store_access_denied"; denied != (sent == 0) || !denied && err != nil || e.sent() != sent {
+				t.Errorf("to %s%s: sent %d times, want %d: %v", target, fields, e.sent(), sent, err)
+			}
+		}
 	}
 }

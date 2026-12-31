@@ -18,8 +18,9 @@ type VectorStores struct {
 }
 
 // Authorize refuses the fields of a request, or of a fallback of it, that name a store the caller's key does not list,
-// wherever they do. drops is whether the call is sent without the parameters its provider does not take.
-func (p VectorStores) Authorize(fields map[string]any, auth hook.UserAPIKeyAuth, drops bool) error {
+// wherever they do. drops is whether the call is sent without the parameters its provider does not take. The stores in
+// given are not asked for.
+func (p VectorStores) Authorize(fields map[string]any, auth hook.UserAPIKeyAuth, drops bool, given map[string]bool) error {
 	switch {
 	case !auth.VirtualKey && auth.UserRole != hook.RoleProxyAdmin:
 		// there are no keys
@@ -27,7 +28,7 @@ func (p VectorStores) Authorize(fields map[string]any, auth hook.UserAPIKeyAuth,
 	case p.Open && len(auth.VectorStores) == 0:
 		return nil
 	}
-	n := storeIDs{lax: p.Open}
+	n := storeIDs{lax: p.Open, given: given}
 	n.malformed = !n.read(fields[storesField]) && (!p.Open || !drops)
 	n.readKnown(fields)
 	n.walk(fields, request)
@@ -72,7 +73,14 @@ type storeIDs struct {
 	ids []string
 	// lax reads a string as one id, and passes over what else is no list of strings below the request's own field
 	lax       bool
+	given     map[string]bool
 	malformed bool
+}
+
+func (n *storeIDs) add(id string) {
+	if !n.given[id] {
+		n.ids = append(n.ids, id)
+	}
 }
 
 func (n *storeIDs) readNested(v any) {
@@ -86,15 +94,15 @@ func (n *storeIDs) read(v any) bool {
 		return true
 	case string:
 		if n.lax {
-			n.ids = append(n.ids, v)
+			n.add(v)
 		}
-		return n.lax
+		return n.lax || n.given[v]
 	case []any:
 		ok := true
 		for _, e := range v {
 			id, isText := e.(string)
 			if ok = ok && isText; isText {
-				n.ids = append(n.ids, id)
+				n.add(id)
 			}
 		}
 		return ok
@@ -118,7 +126,7 @@ func (n *storeIDs) readKnown(fields map[string]any) {
 	}
 	retrieval, _ := fields["retrieval_config"].(map[string]any)
 	if id, _ := retrieval[storeField].(string); id != "" {
-		n.ids = append(n.ids, id)
+		n.add(id)
 	}
 }
 
@@ -146,7 +154,7 @@ func (n *storeIDs) walk(v any, at place) {
 			}
 		case k == storeField:
 			if id, _ := e.(string); id != "" {
-				n.ids = append(n.ids, id)
+				n.add(id)
 			}
 		default:
 			n.walk(e, below)

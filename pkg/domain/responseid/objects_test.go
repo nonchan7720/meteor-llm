@@ -88,7 +88,8 @@ func besideOwnData() []string {
 	}
 	for _, name := range []string{"metadata", "litellm_metadata", "guardrails", "headers", "extra_headers", "extra_query", "parameters", "input_schema",
 		"output_schema", "schema", "json_schema", "input_examples", "arguments", "annotations", "citations", "results", "outputs", "fallbacks",
-		"context_window_fallbacks", "content_policy_fallbacks", "variables", "prompt", "input", "content"} {
+		"context_window_fallbacks", "content_policy_fallbacks", "variables", "prompt", "input", "content",
+		"response_schema", "client_metadata"} {
 		beside = append(beside, `"`+name+`":{"x":"y"},`)
 	}
 	return beside
