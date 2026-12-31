@@ -1,6 +1,7 @@
 package datadog_test
 
 import (
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"io"
@@ -220,5 +221,71 @@ func TestMessageDepthCapped(t *testing.T) {
 	batches, _ := srv.got()
 	if !strings.Contains(batches[0][0].Message, `"a":"MaxDepthExceeded"`) {
 		t.Errorf("message not capped: %s", batches[0][0].Message[len(batches[0][0].Message)-80:])
+	}
+}
+
+// A redirect is followed with the logs, and the API key stays with the intake it is for.
+func TestRedirect(t *testing.T) {
+	for name, elsewhere := range map[string]bool{"another host": true, "the same host": false} {
+		t.Run(name, func(t *testing.T) {
+			final := &intake{}
+			other := httptest.NewServer(final)
+			defer other.Close()
+			to := other.URL
+			if !elsewhere {
+				to = ""
+			}
+			mux := http.NewServeMux()
+			mux.Handle("/old/api/v2/logs", http.RedirectHandler(to+"/api/v2/logs", http.StatusTemporaryRedirect))
+			mux.Handle("/api/v2/logs", final)
+			from := httptest.NewServer(mux)
+			defer from.Close()
+			setEnv(t, from.URL+"/old")
+			l, err := datadog.New(nil, slog.Default())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload("a", callback.StatusSuccess)})
+			_ = l.Close(t.Context())
+			want := "dd-key"
+			if elsewhere {
+				want = ""
+			}
+			batches, keys := final.got()
+			if len(batches) != 1 || len(batches[0]) != 1 || len(keys) != 1 || keys[0] != want {
+				t.Errorf("batches %d, keys %q, want one with key %q", len(batches), keys, want)
+			}
+		})
+	}
+}
+
+// The log never quotes a credential of the intake: not of its URL, nor one that an answer repeats.
+func TestCredentialsInTheLog(t *testing.T) {
+	answers := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "no route for "+r.URL.String()+" with "+r.Header.Get("DD-API-KEY")+" and "+r.Header.Get("Authorization"), http.StatusNotFound)
+	}))
+	defer answers.Close()
+	closed := httptest.NewServer(nil)
+	closed.Close()
+	for name, base := range map[string]string{"an answer": answers.URL, "no connection": closed.URL, "no URL": "http://%zz"} {
+		t.Run(name, func(t *testing.T) {
+			setEnv(t, strings.Replace(base, "://", "://dd-user:dd-pass@", 1)+"/in?token=dd-token&x=")
+			var log bytes.Buffer
+			l, err := datadog.New(nil, slog.New(slog.NewJSONHandler(&log, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = l.LogSuccessEvent(t.Context(), &callback.LogEvent{Payload: payload("a", callback.StatusSuccess)})
+			l.Flush(t.Context())
+			got := log.String()
+			for _, secret := range []string{"dd-user", "dd-pass", "dd-token", "dd-key", "ZGQtdXNlcjpkZC1wYXNz"} {
+				if strings.Contains(got, secret) {
+					t.Errorf("%s in %s", secret, got)
+				}
+			}
+			if !strings.Contains(got, "will retry") {
+				t.Errorf("log %s", got)
+			}
+		})
 	}
 }
