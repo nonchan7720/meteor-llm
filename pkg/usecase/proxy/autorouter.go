@@ -232,7 +232,7 @@ func (c *call) classifierLog(p *callback.StandardLoggingPayload) {
 	if d := c.classifies.asked; d != nil {
 		// the call routes a fallback: LiteLLM's classifier call carries the parent's metadata, whose
 		// deployment (the last one of the group asked for that was tried) its row is told by
-		p.Model, p.ModelID = string(d.Provider)+"/"+d.UpstreamModel, d.ID
+		p.Model, p.ModelID = d.Model(), d.ID
 		if c.classifier.direct || p.Status == callback.StatusFailure {
 			p.HiddenParams.LiteLLMModelName = callback.OptionalString(p.Model)
 		}

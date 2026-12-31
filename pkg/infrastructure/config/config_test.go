@@ -425,6 +425,40 @@ model_list:
 	}
 }
 
+// An azure/ model of Cohere's or Mistral's is called through OpenAI's provider, with none of Azure's settings.
+func TestAzureModelsThroughOpenAI(t *testing.T) {
+	t.Setenv("AZURE_API_BASE", "https://env.openai.azure.com")
+	cfg, err := config.Parse([]byte(`model_list:
+  - {model_name: a, litellm_params: {model: azure/mistral-large-latest, api_base: https://r.example/v1, api_key: k, api_version: v, tenant_id: t}}
+  - {model_name: b, litellm_params: {model: azure/command-a-03-2025, api_base: https://r.example/v1, api_key: k}}
+  - {model_name: c, litellm_params: {model: azure/Mistral-Large-Latest}}
+  - {model_name: d, litellm_params: {model: openai/mistral-large-latest}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct {
+		provider        llm.Provider
+		upstream, model string
+	}{
+		{llm.ProviderOpenAI, "azure/mistral-large-latest", "azure/mistral-large-latest"},
+		{llm.ProviderOpenAI, "azure/command-a-03-2025", "azure/command-a-03-2025"},
+		{llm.ProviderAzure, "Mistral-Large-Latest", "azure/Mistral-Large-Latest"},
+		{llm.ProviderOpenAI, "mistral-large-latest", "openai/mistral-large-latest"},
+	} {
+		if d := ds[i]; d.Provider != want.provider || d.UpstreamModel != want.upstream || d.Model() != want.model {
+			t.Errorf("%s: %s %q %q, want %v", d.ModelName, d.Provider, d.UpstreamModel, d.Model(), want)
+		}
+	}
+	if d := ds[0]; d.APIBase != "https://r.example/v1" || d.APIKey != "k" || d.Azure != (llm.Azure{}) {
+		t.Errorf("base %q, key %q, Azure %+v", d.APIBase, d.APIKey, d.Azure)
+	}
+}
+
 func TestAzureDeploymentErrors(t *testing.T) {
 	t.Setenv("AZURE_API_BASE", "")
 	for _, c := range []struct{ params, want string }{
@@ -433,6 +467,8 @@ func TestAzureDeploymentErrors(t *testing.T) {
 		{`{model: azure/dep, api_base: https://r.openai.azure.com, azure_username: u, azure_password: p, client_id: c}`, "password"},
 		{`{model: azure/dep, api_base: https://r.openai.azure.com, messages_api: chat}`, "not chat_completions or responses"},
 		{`{model: openai/gpt-5, messages_api: responses}`, "azure/ deployments only"},
+		{`{model: azure/mistral-large-latest, api_key: k}`, "needs an api_base"},
+		{`{model: azure/command-a-03-2025, api_base: https://r.services.ai.azure.com/openai/v1, azure_ad_token: t}`, "an api_key of its own"},
 	} {
 		cfg, err := config.Parse([]byte("model_list:\n  - model_name: m\n    litellm_params: " + c.params + "\n"))
 		if err != nil {

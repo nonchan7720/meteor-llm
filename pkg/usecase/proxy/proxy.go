@@ -13,6 +13,7 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
@@ -112,7 +113,8 @@ func capabilities(m *cost.Map, deployments []llm.Deployment) *cost.Capabilities 
 	registered := make([]cost.Registration, len(deployments))
 	for i, d := range deployments {
 		id, _ := d.Info["id"].(string)
-		registered[i] = cost.Registration{Provider: string(d.Provider), Model: d.UpstreamModel, ID: id, Info: d.Info}
+		provider, model, _ := strings.Cut(d.Model(), "/")
+		registered[i] = cost.Registration{Provider: provider, Model: model, ID: id, Info: d.Info}
 	}
 	return m.Capabilities(registered)
 }

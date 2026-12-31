@@ -769,13 +769,23 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			apiBase = cmp.Or(strings.TrimSpace(apiBase), env("TYPESAFE_API_BASE"))
 		}
 		var az llm.Azure
-		if p == llm.ProviderAzure {
+		azureModel := p == llm.ProviderAzure && c.CostMap().AzureThroughOpenAI(model)
+		switch {
+		case azureModel:
+			p, model = llm.ProviderOpenAI, m.LiteLLMParams.Model
+			// LiteLLM reads none of Azure's settings for it. Without an api_base it would send Azure's key to OpenAI,
+			// and without an api_key OpenAI's key to the api_base.
+			if strings.TrimSpace(apiBase) == "" || strings.TrimSpace(m.LiteLLMParams.APIKey) == "" {
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %s is a model of Cohere or Mistral, which is called as OpenAI's are: "+
+					"it needs an api_base (the URL before /chat/completions and /responses) and an api_key of its own", i, m.ModelName, model))
+			}
+		case p == llm.ProviderAzure:
 			apiBase = cmp.Or(strings.TrimSpace(apiBase), env("AZURE_API_BASE"))
 			az = m.LiteLLMParams.azure(bool(c.LiteLLMSettings.EnableAzureADTokenRefresh))
 			if err := m.LiteLLMParams.azureErr(apiBase, az); err != nil {
 				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
 			}
-		} else if m.LiteLLMParams.MessagesAPI != "" {
+		case m.LiteLLMParams.MessagesAPI != "":
 			errs = append(errs, fmt.Errorf("model_list[%d] (%s): messages_api is a setting of azure/ deployments only", i, m.ModelName))
 		}
 		id, _ := m.ModelInfo["id"].(string)
@@ -795,6 +805,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			ID:            id,
 			Provider:      p,
 			UpstreamModel: model,
+			AzureModel:    azureModel,
 			APIBase:       apiBase,
 			APIKey:        providerKey(p, m.LiteLLMParams.APIKey),
 			Timeout:       cmp.Or(seconds(m.LiteLLMParams.Timeout), fallback),

@@ -1,6 +1,7 @@
 package cost_test
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 
@@ -51,3 +52,49 @@ func price(t *testing.T, m *cost.Map, model string) (in, out float64) {
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-12 }
+
+// A base model is priced by the deployment's provider, else by its own; the costs are those LiteLLM's Router gives a
+// call of 1000 and 100 tokens to an openai/ deployment.
+func TestBaseModelOfAnotherProvider(t *testing.T) {
+	t.Parallel()
+	for base, want := range map[string]float64{
+		"azure/gpt-4o":                  0.0035,
+		"command-a-03-2025":             0.0035,
+		"cohere_chat/command-a-03-2025": 0.0035,
+		"cohere/command-a-03-2025":      0.0035,
+		"azure_ai/cohere-command-a":     0.0035,
+		"mistral/mistral-large-latest":  0.00091,
+		"azure/mistral-large-2402":      0.0104,
+		// called through OpenAI, which has no price for it, though the map has the row
+		"azure/mistral-large-latest":                     0,
+		"mistral-large-latest":                           0,
+		"azure/command-r-plus-latest":                    0,
+		"azure_ai/mistral-large-2407":                    0,
+		"command-r-plus":                                 0,
+		"claude-3-haiku-20240307":                        0,
+		"anthropic/claude-3-haiku-20240307":              0,
+		"bedrock/anthropic.claude-3-haiku-20240307-v1:0": 0,
+	} {
+		p, _ := cost.Default().Price(cost.Input{
+			API: cost.ResponsesAPI, Provider: "openai", BaseModel: base, Models: []string{"x", "foo"},
+			Response: map[string]any{"usage": map[string]any{"input_tokens": json.Number("1000"), "output_tokens": json.Number("100")}},
+		})
+		if math.Abs(p.Cost-want) > 1e-12 {
+			t.Errorf("%s: %v, want %v", base, p.Cost, want)
+		}
+	}
+}
+
+// The azure/ names LiteLLM calls through its OpenAI provider (is_non_openai_azure_model).
+func TestAzureThroughOpenAI(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]bool{
+		"mistral-large-latest": true, "codestral-latest": true, "command-a-03-2025": true,
+		"Mistral-Large-Latest": false, "mistral-large-2402": false, "command-r-plus": false, "gpt-4o": false,
+		"mistral/mistral-large-latest": false, "responses/mistral-large-latest": false, "": false,
+	} {
+		if got := cost.Default().AzureThroughOpenAI(name); got != want {
+			t.Errorf("%q: %v, want %v", name, got, want)
+		}
+	}
+}

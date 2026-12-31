@@ -16,7 +16,9 @@ from litellm.litellm_core_utils.fallback_generalizations import get_fallback_gen
 # LiteLLM prints a hint for each name it finds no provider for, on the standard output the map goes to
 litellm.suppress_debug_info = True
 
-PROVIDERS = {"openai", "anthropic", "bedrock", "bedrock_converse", "azure", "typesafe"}
+# the proxy calls no azure_ai, Cohere or Mistral, but their models: a base_model names them, and an azure/ deployment
+# with a name of Cohere's or Mistral's is called through OpenAI (is_non_openai_azure_model)
+PROVIDERS = {"openai", "anthropic", "bedrock", "bedrock_converse", "azure", "typesafe", "azure_ai", "cohere_chat", "mistral"}
 # the token meters package cost prices, as the flat keys of the cost map spell them
 PRICE_PREFIXES = (
     "input_cost_per_token",
