@@ -438,6 +438,26 @@ func TestCrossFormat(t *testing.T) {
 			logs:    1,
 		},
 		{
+			// a Responses stream's frame that is not JSON is skipped, here behind its last event
+			name:    "messages-to-openai/stream-malformed-frame",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(openAIStream + "data: {bad\n\n")},
+			logs:    1,
+		},
+		{
+			// one that ends without its last event broke
+			name:    "messages-to-openai/stream-malformed-frame-only",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply("data: {bad\n\n")},
+			logs:    1,
+		},
+		{
+			name:    "messages-to-openai/stream-truncated",
+			req:     clientRequest{Path: "/v1/messages", Body: `{"model":"gpt-native","max_tokens":256,"messages":[{"role":"user","content":"Say hello"}],"stream":true}`},
+			replies: []reply{streamReply(cutStream(openAIStream, 5, ""))},
+			logs:    1,
+		},
+		{
 			name:    "responses-to-anthropic/upstream-404",
 			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-missing-claude","input":"hi"}`},
 			replies: []reply{errorReply(http.StatusNotFound, anthropicError404, nil)},

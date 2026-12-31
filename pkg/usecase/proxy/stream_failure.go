@@ -232,3 +232,26 @@ func codeOf(v any) string {
 	s, _ := v.(string)
 	return s
 }
+
+// earlyEnd is a provider's Responses stream that ended without its last event, which LiteLLM's iterator
+// raises an error for (_raise_if_ended_without_terminal_event).
+type earlyEnd string
+
+func (e earlyEnd) Error() string {
+	return string(e) + " closed the responses stream before any terminal event (response.completed, response.incomplete or response.failed)"
+}
+
+// endedEarly is whether h's stream, translated from the Responses API, ended before its last event.
+func (h *hop) endedEarly() bool {
+	b := h.cs.c.bridge
+	return h.bridged() && b != nil && b.path == upstreamPath(hook.CallTypeResponses) && !h.terminated
+}
+
+// endsResponses is whether data is the event a Responses stream ends with: its response, or an error.
+func endsResponses(data string) bool {
+	switch eventType([]byte(data)) {
+	case "response.completed", "response.incomplete", "response.failed", "error":
+		return true
+	}
+	return false
+}

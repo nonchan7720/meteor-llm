@@ -180,6 +180,37 @@ func TestStreamLogTranslatedDrop(t *testing.T) {
 	}
 }
 
+// A Responses stream that ends without its last event broke: a Messages client gets a message that
+// starts and fails, and the log LiteLLM's APIConnectionError with no usage.
+func TestStreamLogTranslatedEndedEarly(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"empty": "", "malformed": "data: {bad\n\n",
+		"created": "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.gw.reply = reply(200, "text/event-stream", body)
+			w, err := e.create(t, hook.CallTypeAnthropicMessages, `{"model":"gpt","max_tokens":5,"stream":true,"num_retries":0,"messages":[{"role":"user","content":"hi"}]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := clientTypes(t, w.Body.String()); w.Code != http.StatusOK || got != "message_start error" {
+				t.Errorf("client stream %d %s", w.Code, got)
+			}
+			e.flush(t)
+			if len(e.rec.failures) != 1 {
+				t.Fatalf("logged %d failures", len(e.rec.failures))
+			}
+			p := e.rec.failures[0].Payload
+			if p.ErrorInformation.ErrorClass != "APIConnectionError" || p.ErrorInformation.ErrorCode != "500" || len(p.Metadata.UsageObject) != 0 {
+				t.Errorf("logged %+v, usage %+v", p.ErrorInformation, p.Metadata.UsageObject)
+			}
+		})
+	}
+}
+
 // A Messages stream whose keepalive started the response, then dropped, logs its failure once,
 // though it ends the client's stream after the fallback was refused.
 func TestStreamLogMessagesDropAfterPing(t *testing.T) {

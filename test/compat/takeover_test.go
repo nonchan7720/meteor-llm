@@ -188,19 +188,6 @@ func TestRouterStreamTakeover(t *testing.T) {
 			logs:    1,
 		},
 		{
-			// a Responses stream's frame that is not JSON is skipped, here behind its last event
-			name:    "messages/malformed-frame",
-			req:     messages("gpt-native", 0),
-			replies: []reply{streamReply(openAIStream + "data: {bad\n\n")},
-			logs:    1,
-		},
-		{
-			name:    "messages/malformed-frame-only",
-			req:     messages("gpt-native", 0),
-			replies: []reply{streamReply("data: {bad\n\n")},
-			logs:    1,
-		},
-		{
 			// a ping that comes alone goes out at once, ahead of the content_block_start held
 			name:    "messages/ping-alone",
 			req:     messages("router-early-claude", 0),

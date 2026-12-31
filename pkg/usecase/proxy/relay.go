@@ -144,6 +144,8 @@ type hop struct {
 	cutEvent *sse.Event
 	// readErr is the failure reading the stream
 	readErr error
+	// terminated is set once the event that ends a Responses stream was read
+	terminated bool
 	// ending is set while the stream's own failure event goes out: it is not a failure to handle
 	ending bool
 	// events counts the events the stream sent
@@ -384,6 +386,10 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		ev, err := h.reader.Next()
 		if errors.Is(err, io.EOF) {
 			h.ended = true
+			if h.endedEarly() {
+				h.readErr = &llm.ReadError{Err: earlyEnd(h.deployment.Provider)}
+				return
+			}
 			if err := h.tr.close(); err != nil && !errors.Is(err, errCut) {
 				h.readErr = err
 			}
@@ -401,6 +407,7 @@ func (h *hop) read(ctx context.Context, untilOutput bool) {
 		} else if n, ok := deltaOutput([]byte(ev.Data)); ok {
 			h.delivered = n
 		}
+		h.terminated = h.terminated || endsResponses(ev.Data)
 		h.opensRead, h.endsRead = ev.OpensRead || h.apart, ev.EndsRead || h.apart
 		if err := h.tr.event(ev); err != nil && !errors.Is(err, errCut) {
 			if gone, ok := errors.AsType[*clientGone](err); ok {
@@ -515,10 +522,14 @@ func (h *hop) logged(err error) error {
 }
 
 // readFailure is a failure reading a provider's stream as LiteLLM logs it: httpx's ReadError or ReadTimeout.
+// A Responses stream that ended early is LiteLLM's APIConnectionError.
 func readFailure(service string, re *llm.ReadError) error {
 	class := "ReadError"
 	if re.Kind == llm.ReadTimeout {
 		class = "ReadTimeout"
+	}
+	if _, early := errors.AsType[earlyEnd](re); early {
+		class = "APIConnectionError"
 	}
 	return &hook.ServiceError{Service: service, StatusCode: re.Status(), Class: class, Message: re.Error()}
 }
@@ -929,8 +940,9 @@ func (cs *clientStream) finish(ctx context.Context, h *hop) error {
 	}
 	if h.readErr != nil {
 		err := h.readFailure(ctx)
-		if !cs.started && len(cs.guarded) == 0 && len(h.held) == 0 {
-			// answered with the failure, which is logged as the stream's
+		if _, early := errors.AsType[earlyEnd](h.readErr); !early && !cs.started && len(cs.guarded) == 0 && len(h.held) == 0 {
+			// answered with the failure, which is logged as the stream's (an empty Responses stream still
+			// starts a message)
 			cs.attempted(cs.fallbacks)
 			c.logStream(ctx, h, err)
 			c.ended = true
