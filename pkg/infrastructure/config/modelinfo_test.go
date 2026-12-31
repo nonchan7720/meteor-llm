@@ -36,9 +36,9 @@ func TestModelInfoServers(t *testing.T) {
 		settings cost.ServerSettings
 		timeout  upstream.ModelInfoTimeout
 	}{
-		{name: "none", settings: cost.ServerSettings{CacheSize: 64}, timeout: secs(6000)},
+		{name: "none", yaml: "model_list: []\n", settings: cost.ServerSettings{CacheSize: 64}, timeout: secs(6000)},
 		{
-			name: "set",
+			name: "set", yaml: "model_list: []\n",
 			env: map[string]string{config.EnvOllamaAPIBase: " http://o/ ", config.EnvOllamaAPIKey: "true", config.EnvLemonadeAPIBase: "http://l",
 				config.EnvLemonadeAPIKey: "lk", config.EnvMaxLRUCacheSize: " 1_0 ", config.EnvRequestTimeout: " 2.5 "},
 			settings: cost.ServerSettings{OllamaAPIBase: " http://o/ ", OllamaAPIKey: "true", LemonadeAPIBase: "http://l", LemonadeAPIKey: "lk", CacheSize: 10},
@@ -46,11 +46,15 @@ func TestModelInfoServers(t *testing.T) {
 		},
 		{
 			name:     "booleans",
+			yaml:     "model_list: []\n",
 			env:      map[string]string{config.EnvOllamaAPIBase: " TRUE ", config.EnvLemonadeAPIBase: "False", config.EnvLemonadeAPIKey: "true", config.EnvMaxLRUCacheSize: "lots", config.EnvRequestTimeout: "soon"},
 			settings: cost.ServerSettings{OllamaAPIBaseTrue: true, CacheSize: 64},
 			timeout:  secs(6000),
 		},
 		{name: "number", yaml: "litellm_settings:\n  request_timeout: 3\n", env: map[string]string{config.EnvRequestTimeout: "9"}, settings: cost.ServerSettings{CacheSize: 64}, timeout: secs(3)},
+		{name: "merged", yaml: "litellm_settings:\n  <<: {request_timeout: 3}\n", settings: cost.ServerSettings{CacheSize: 64}, timeout: secs(3)},
+		{name: "an alias", yaml: "general_settings: {cost_keys_header: &three 3}\nlitellm_settings: {request_timeout: *three}\n", settings: cost.ServerSettings{CacheSize: 64}, timeout: secs(3)},
+		{name: "a number only in YAML 1.2", yaml: "litellm_settings:\n  request_timeout: 3e0\n", settings: cost.ServerSettings{CacheSize: 64}, timeout: upstream.DefaultModelInfoTimeout},
 		{name: "string", yaml: "litellm_settings:\n  request_timeout: \"3\"\n", env: map[string]string{config.EnvRequestTimeout: "9"}, settings: cost.ServerSettings{CacheSize: 64}, timeout: upstream.DefaultModelInfoTimeout},
 		{name: "null", yaml: "litellm_settings:\n  request_timeout: null\n", settings: cost.ServerSettings{CacheSize: 64}, timeout: upstream.DefaultModelInfoTimeout},
 	} {

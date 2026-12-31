@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -257,6 +259,123 @@ func TestPrismaURL(t *testing.T) {
 	}
 }
 
+// envOpen and envStart make this test binary one of the processes of TestConcurrentOpen: the database to
+// open, and when (Unix nanoseconds).
+const (
+	envOpen  = "METEOR_TEST_OPEN_DATABASE"
+	envStart = "METEOR_TEST_OPEN_AT"
+)
+
+func TestOpenAsProcess(t *testing.T) {
+	url := os.Getenv(envOpen)
+	if url == "" {
+		t.Skip("run by TestConcurrentOpen")
+	}
+	at, err := strconv.ParseInt(os.Getenv(envStart), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Until(time.Unix(0, at)))
+	s, err := keystore.Open(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if _, _, err := s.List(t.Context(), apikey.Filter{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Processes that start at the same moment on a new database all open it: one makes a table while the others
+// are about to.
+func TestConcurrentOpen(t *testing.T) {
+	for _, url := range storeURLs(t) {
+		driver, _, _ := keystore.DSN(url)
+		t.Run(driver, func(t *testing.T) {
+			for round := range 3 {
+				env := append(os.Environ(), envOpen+"="+newDatabase(t, driver, url, round),
+					fmt.Sprintf("%s=%d", envStart, time.Now().Add(500*time.Millisecond).UnixNano()))
+				var wg sync.WaitGroup
+				for range 6 {
+					wg.Go(func() {
+						cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestOpenAsProcess$")
+						cmd.Env = env
+						if out, err := cmd.CombinedOutput(); err != nil {
+							t.Errorf("round %d: %v\n%s", round, err, out)
+						}
+					})
+				}
+				wg.Wait()
+			}
+		})
+	}
+}
+
+// A migration that waited in vain for another process's lock is tried again with a connection that can migrate.
+func TestOpenWaitsForLock(t *testing.T) {
+	url := newDatabase(t, "sqlite", "", 0)
+	driver, dsn, err := keystore.DSN(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(5300*time.Millisecond, func() { _ = tx.Rollback() })
+	s, err := keystore.Open(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+}
+
+// newDatabase is the URL of an empty database of its own (a schema on PostgreSQL) next to the one at url.
+func newDatabase(t *testing.T, driver, url string, i int) string {
+	t.Helper()
+	if driver == "sqlite" {
+		return "sqlite://" + filepath.Join(t.TempDir(), "new.db")
+	}
+	name := fmt.Sprintf("concurrent_open_%d", i)
+	d, dsn, err := keystore.DSN(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop, u := "DROP SCHEMA IF EXISTS "+name+" CASCADE", url+"&schema="+name
+	if !strings.Contains(url, "?") {
+		u = url + "?schema=" + name
+	}
+	create := ""
+	if driver == "mysql" {
+		drop, create = "DROP DATABASE IF EXISTS "+name, "CREATE DATABASE "+name
+		base, query, _ := strings.Cut(url, "?")
+		u = base[:strings.LastIndex(base, "/")+1] + name + "?" + query
+	}
+	run := func(ctx context.Context, statements ...string) {
+		db, err := sql.Open(d, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		for _, stmt := range statements {
+			if stmt == "" {
+				continue
+			}
+			if _, err := db.ExecContext(ctx, stmt); err != nil {
+				t.Errorf("%s: %v", stmt, err)
+			}
+		}
+	}
+	run(t.Context(), drop, create)
+	t.Cleanup(func() { run(context.Background(), drop) })
+	return u
+}
+
 func TestConcurrentWrites(t *testing.T) {
 	urls := append(storeURLs(t), "sqlite://:memory:")
 	for _, url := range urls {
@@ -297,9 +416,25 @@ func TestOpenNeverShowsThePassword(t *testing.T) {
 	for _, url := range []string{
 		"root:s3cret@tcp(127.0.0.1:3306)/db", "mysql://root:s3cret@tcp(127.0.0.1:3306)/db", "user:s3cret@host/db",
 		"postgresql://u:s3cret@127.0.0.1:1/db?sslmode=bogus", "postgresql://u:s3cret@db/x?sslidentity=id.p12&sslpassword=s3cret",
+		"postgresql://127.0.0.1:12/s3cret@127.0.0.1:1/db", "mysql://127.0.0.1:12/s3cret@127.0.0.1:1/db", // u:12/s3cret@...
+		"postgresql://127.0.0.1:12/s3cret#x@127.0.0.1:1/db", "postgresql://127.0.0.1:12/s3cret?x@127.0.0.1:1/db", "postgresql://127.0.0.1:12/s3cret?x=y@127.0.0.1:1/db",
+		"postgresql://127.0.0.1:12/s3cret?x&y@127.0.0.1:1/db", "mysql://127.0.0.1:12/s3cret#x@127.0.0.1:1/db", "mysql://127.0.0.1:12/s3cret?x=y@127.0.0.1:1/db",
 	} {
 		_, err := keystore.Open(t.Context(), url)
 		if err == nil || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("Open(%q): %v", url, err)
+		}
+	}
+}
+
+// An @ in the query, which may end a password, is told as the cause.
+func TestOpenTellsOfAnAtInTheQuery(t *testing.T) {
+	for url, told := range map[string]bool{
+		"postgresql://db:5432/litellm?application_name=me@s3cret": true, "mysql://db/litellm?x=me@s3cret": true,
+		"postgresql://db:12/s3cret@db/litellm": false,
+	} {
+		_, err := keystore.Open(t.Context(), url)
+		if err == nil || strings.Contains(err.Error(), "query has an @") != told || strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("Open(%q): %v", url, err)
 		}
 	}
