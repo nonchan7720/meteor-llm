@@ -8,6 +8,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
 // scanLogged is what the logging_only guardrails do before the success ev is logged, nil when there
@@ -18,7 +19,7 @@ import (
 // Of a stream that a post_call guardrail replaced they check the answer it replaced, and of one it could
 // not check the request alone, as LiteLLM does. LiteLLM logs a whole answer that a guardrail replaced as
 // a failure, which they do not check.
-func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
+func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context, *scanned) {
 	guards := c.loggingOnly()
 	if len(guards) == 0 || c.replaced && c.refusedAnswer != nil {
 		return nil
@@ -33,27 +34,34 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
 		response = deepCopy(response)
 	}
 	own := c.refusedAnswer == nil
-	return func(ctx context.Context) {
+	return func(ctx context.Context, found *scanned) {
+		// a guardrail that masks them may quote them as they were
+		slots, _ := apiformat.RequestSlots(req.CallType, req.Body)
+		found.said = append(apiformat.Texts(slots), apiformat.Texts(apiformat.ResponseSlots(req.CallType, response))...)
 		var request, answer bool
-		var masked []string
-		for _, g := range guards {
+		check := func(g guardrail.Guardrail) {
 			logged := *req
 			logged.GuardrailInformation, logged.Masked = nil, nil
+			// what is found counts even if the rest fails
+			defer func() {
+				req.LogRefusals = logged.LogRefusals
+				found.refused = logged.LogRefusals
+				found.masked = append(found.masked, logged.Masked...)
+				if ev != nil {
+					ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
+				}
+			}()
 			inRequest, inAnswer := apiformat.GuardLogged(ctx, g, &logged, response)
 			request, answer = request || inRequest, answer || inAnswer
-			masked = append(masked, logged.Masked...)
 			guardrail.Price(logged.GuardrailInformation, c.s.costs)
-			if ev == nil {
-				continue
-			}
-			ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
+		}
+		for _, g := range guards {
+			check(g)
 		}
 		if ev == nil {
 			return
 		}
-		// what they masked is masked in the log, though the client got it
 		r := *ev.Request
-		r.Masked = append(slices.Clip(r.Masked), masked...)
 		if request {
 			r.Body = req.Body
 			ev.Payload.Messages = callback.LoggedMessages(&r)
@@ -72,12 +80,41 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context) {
 	}
 }
 
+// scanned is what the logging_only guardrails found of a call. The client got it as it was; the log has neither what
+// they masked nor what they refused.
+type scanned struct {
+	masked []string
+	// said are the texts of the call as they were before any was masked, to find them where the log quotes them
+	said    []string
+	refused []hook.Block
+	// failed is whether they did not get to the end of it, but for a failure of their own
+	failed bool
+}
+
+// apply sets on ev, a log of the call, what is not to be in it.
+func (s scanned) apply(ev *callback.LogEvent) {
+	req := *ev.Request
+	req.Masked = append(slices.Clip(req.Masked), s.masked...)
+	if req.Block == nil {
+		req.Block = hook.LoggedBlock(s.refused)
+	}
+	if req.Block != nil {
+		block := *req.Block
+		block.Texts = slices.Concat(block.Texts, s.said)
+		req.Block = &block
+	}
+	ev.Request = &req
+	if s.failed {
+		callback.Withhold(ev)
+	}
+}
+
 // scanRefused has the logging_only guardrails check the request of a stream a post_call guardrail
-// refused. LiteLLM runs them, and pays for them, though it logs nothing of what they find.
+// refused, or could not check. LiteLLM runs them, and pays for them, though it logs nothing of what they find.
 func (c *call) scanRefused(ctx context.Context) {
 	c.unchecked = true
 	if scan := c.scanLogged(nil); scan != nil {
-		c.s.callbacks.Go(ctx, scan)
+		c.hold(ctx, heldLog{scan: scan, send: func() {}})
 	}
 }
 

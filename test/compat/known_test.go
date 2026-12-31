@@ -58,13 +58,6 @@ var known = []knownDiff{
 		},
 	},
 	{
-		// the owner's decision: what a guardrail masked is masked in every log
-		reason: "the text of a document that a guardrail would mask, for which the request is refused, is masked in the log; " +
-			"LiteLLM logs the original",
-		paths: []string{"$.log[0].messages[0].content[0].source.data"},
-		tests: []string{"TestGuardrails/messages/pre/document-mask"},
-	},
-	{
 		// the owner's decision: what a guardrail masked is masked in every event of a stream
 		reason: "a Responses stream that a post_call guardrail masks has the masked text in all its events; LiteLLM's has " +
 			"it in the last event alone, unless mask_response_content is set",

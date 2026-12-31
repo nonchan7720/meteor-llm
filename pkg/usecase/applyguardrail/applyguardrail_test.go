@@ -1,9 +1,11 @@
 package applyguardrail_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -93,6 +95,101 @@ func TestSpend(t *testing.T) {
 	if len(logs.costs) != 2 || logs.costs[0] != 0 || logs.costs[1] == 0 {
 		t.Errorf("failures logged with the costs %v", logs.costs)
 	}
+}
+
+// sessions keeps the sessions of the calls that are published.
+type sessions struct{ got []string }
+
+func (q *sessions) Publish(_ context.Context, b spend.Batch) error {
+	q.got = append(q.got, b.Session)
+	return nil
+}
+
+func (q *sessions) Consume(ctx context.Context, _ func(context.Context, spend.Batch) error) error {
+	<-ctx.Done()
+	return nil
+}
+
+func (q *sessions) Close() error { return nil }
+
+// What is counted of a refused call, or of one that a logging_only guardrail may still refuse, is not in the session the
+// client names, in which it may write a text, but in one of the proxy's.
+func TestSpendSession(t *testing.T) {
+	t.Parallel()
+	loggingOnly := &logGuard{base: guardrail.Base{Name: "l", Mode: guardrail.Mode{guardrail.LoggingOnly}}}
+	for _, c := range []struct {
+		name, text string
+		guards     []guardrail.Guardrail
+		kept       bool
+	}{
+		{"allowed", "hi", nil, true},
+		{"refused", "bad", nil, false},
+		{"logging_only", "hi", []guardrail.Guardrail{loggingOnly}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			q := &sessions{}
+			tracker := spend.NewTracker(spend.NewMemory(), spend.WithQueue(q), spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			s := applyguardrail.New(append([]guardrail.Guardrail{&billed{guardrail.Base{Name: "b"}}}, c.guards...), callbacks, cost.Default(),
+				applyguardrail.WithSpend(tracker, spend.DefaultHeaders()))
+			_, _ = s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "b", Text: c.text, Headers: http.Header{"X-Litellm-Session-Id": {"YmFk"}},
+				Auth: hook.UserAPIKeyAuth{KeyMetadata: map[string]any{spend.MetadataScopes: map[string]any{"project": "a"}}}})
+			_ = callbacks.Close(t.Context())
+			if err := tracker.Close(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(q.got) != 1 || q.got[0] == "" || (q.got[0] == "YmFk") != c.kept {
+				t.Errorf("counted in the sessions %q", q.got)
+			}
+		})
+	}
+}
+
+// A text the guardrail refuses is not logged, nor is what the client sent beside it; the refusal is.
+func TestBlockedTextIsNotLogged(t *testing.T) {
+	t.Parallel()
+	const marker = "MARKER-7f3a"
+	logs := &kept{}
+	callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+	callbacks.Add(logs, callback.EventBoth)
+	s := applyguardrail.New([]guardrail.Guardrail{&refuser{guardrail.Base{Name: "b"}}}, callbacks, nil)
+	_, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "b", Text: marker, Messages: []map[string]any{{"role": "user", "content": marker}},
+		Metadata: map[string]any{"note": marker}, Headers: http.Header{"X-Note": {marker}}})
+	if err == nil || !strings.Contains(err.Error(), marker) {
+		t.Fatalf("the caller got %v", err)
+	}
+	_ = callbacks.Close(t.Context())
+	if len(logs.events) != 1 {
+		t.Fatalf("%d events", len(logs.events))
+	}
+	ev := logs.events[0]
+	b, err := json.Marshal([]any{ev.Payload, ev.Request, ev.Response})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all := fmt.Sprintf("%s %#v", b, ev.Err); strings.Contains(all, marker) || !strings.Contains(all, "not allowed: "+callback.Blocked) {
+		t.Errorf("logged %s", all)
+	}
+}
+
+// refuser refuses every text, and quotes it.
+type refuser struct{ base guardrail.Base }
+
+func (r *refuser) Base() *guardrail.Base { return &r.base }
+
+func (r *refuser) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "not allowed: " + in.Texts[0]}}
+}
+
+// kept are the failures logged.
+type kept struct{ events []*callback.LogEvent }
+
+func (k *kept) LogSuccessEvent(context.Context, *callback.LogEvent) error { return nil }
+
+func (k *kept) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error {
+	k.events = append(k.events, ev)
+	return nil
 }
 
 // masker is a guardrail that masks "secret", blocks "bad" and cannot check "down".
@@ -315,4 +412,144 @@ func (e *events) LogFailureEvent(_ context.Context, ev *callback.LogEvent) error
 	e.costs = append(e.costs, ev.Payload.ResponseCost)
 	e.messages = append(e.messages, ev.Payload.Messages)
 	return nil
+}
+
+// What a logging_only guardrail refuses of a call is nowhere in its log, whatever repeats it; the client gets its
+// answer all the same.
+func TestLoggingOnlyRefusal(t *testing.T) {
+	t.Parallel()
+	const said = "so bad a thing to say"
+	for _, scope := range []string{"", "input", "output"} {
+		t.Run(scope, func(t *testing.T) {
+			t.Parallel()
+			var logged *callback.LogEvent
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			callbacks.Add(keep(func(e *callback.LogEvent) { logged = e }), callback.EventBoth)
+			l := &logGuard{base: guardrail.Base{Name: "l", Mode: guardrail.Mode{guardrail.LoggingOnly}, LoggingOnlyScope: scope}}
+			s := applyguardrail.New([]guardrail.Guardrail{l, &masker{guardrail.Base{Name: "m"}}}, callbacks, nil)
+			body, err := s.Apply(t.Context(), applyguardrail.Input{
+				GuardrailName: "m", Text: said, Metadata: map[string]any{"note": said, "tags": []any{said}},
+				Headers: http.Header{"X-Note": {said}, "User-Agent": {said}, "X-Litellm-Tags": {said}, "X-Litellm-Trace-Id": {said}},
+			})
+			if answer, _ := body.(map[string]any); err != nil || answer["response_text"] != said {
+				t.Fatalf("the client got %v, %v", body, err)
+			}
+			_ = callbacks.Close(t.Context())
+			all, err := json.Marshal([]any{logged.Payload, logged.Request, logged.Response})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(all), said) || strings.Contains(string(all), "so bad") {
+				t.Errorf("logged %s", all)
+			}
+			if !strings.Contains(string(all), string(hook.GuardrailIntervened)) {
+				t.Errorf("the log lacks the refusal: %s", all)
+			}
+		})
+	}
+}
+
+// crasher is a logging_only guardrail that panics with the text it checks: in its own check, or, when late, once that
+// is over.
+type crasher struct {
+	base guardrail.Base
+	late bool
+}
+
+func (c *crasher) Base() *guardrail.Base { return &c.base }
+
+func (c *crasher) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	if !c.late {
+		panic(in.Texts[0])
+	}
+	return in, lateCrash{}
+}
+
+// lateCrash is an error that panics once it is looked into: where the run is recorded, after the check.
+type lateCrash struct{}
+
+func (lateCrash) Error() string { return "late" }
+func (lateCrash) As(any) bool   { panic("so bad") }
+
+// What a logging_only guardrail refused is not in the log when another one panics, before it or after it; and when
+// the check of the log itself fails, the log is that of a refused call.
+func TestLoggingOnlyRefusalOutlivesAPanic(t *testing.T) {
+	t.Parallel()
+	const said = "so bad a thing to say"
+	for _, late := range []bool{false, true} {
+		for _, first := range []bool{false, true} {
+			t.Run(fmt.Sprintf("late=%v/first=%v", late, first), func(t *testing.T) {
+				t.Parallel()
+				var logged *callback.LogEvent
+				var program bytes.Buffer
+				callbacks := callback.NewManager(slog.New(slog.NewTextHandler(&program, nil)))
+				callbacks.Add(keep(func(e *callback.LogEvent) { logged = e }), callback.EventBoth)
+				gs := []guardrail.Guardrail{&logGuard{base: guardrail.Base{Name: "l", Mode: guardrail.Mode{guardrail.LoggingOnly}}},
+					&crasher{base: guardrail.Base{Name: "crasher", Mode: guardrail.Mode{guardrail.LoggingOnly}}, late: late}}
+				if first {
+					slices.Reverse(gs)
+				}
+				s := applyguardrail.New(append(gs, &masker{guardrail.Base{Name: "m"}}), callbacks, nil)
+				body, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "m", Text: said, Metadata: map[string]any{"note": said}, Headers: http.Header{"X-Litellm-Tags": {said}}})
+				if answer, _ := body.(map[string]any); err != nil || answer["response_text"] != said {
+					t.Fatalf("the client got %v, %v", body, err)
+				}
+				_ = callbacks.Close(t.Context())
+				all, err := json.Marshal([]any{logged.Payload, logged.Request, logged.Response})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(all)+program.String(), "so bad") {
+					t.Errorf("logged %s\n%s", all, program.String())
+				}
+				refused := !late || !first
+				if got := strings.Contains(string(all), string(hook.GuardrailIntervened)); got != refused {
+					t.Errorf("the refusal in the log: %v, %s", got, all)
+				}
+				if got := strings.Contains(string(all), string(hook.GuardrailFailedToRespond)); got == late {
+					t.Errorf("the failure in the log: %v, %s", got, all)
+				}
+			})
+		}
+	}
+}
+
+// rewriter is a logging_only guardrail that quotes the text "plain words" where it finds it, and has other words put
+// in its place.
+type rewriter struct{ base guardrail.Base }
+
+func (r *rewriter) Base() *guardrail.Base { return &r.base }
+
+func (r *rewriter) ApplyGuardrail(ctx context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	if strings.Contains(in.Texts[0], "plain words") {
+		guardrail.Record(ctx, guardrail.Finding{Response: map[string]any{"reason": "it says plain words"}})
+	}
+	return guardrail.Inputs{Texts: []string{strings.ReplaceAll(in.Texts[0], "plain words", "so bad")}}, nil
+}
+
+// What a logging_only guardrail masked and quoted is not in the log once another refuses the call.
+func TestLoggingOnlyQuoteOfWhatWasMasked(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{"input", "output"} {
+		t.Run(scope, func(t *testing.T) {
+			t.Parallel()
+			var logged *callback.LogEvent
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			callbacks.Add(keep(func(e *callback.LogEvent) { logged = e }), callback.EventBoth)
+			mode := guardrail.Mode{guardrail.LoggingOnly}
+			s := applyguardrail.New([]guardrail.Guardrail{&rewriter{guardrail.Base{Name: "r", Mode: mode}},
+				&logGuard{base: guardrail.Base{Name: "l", Mode: mode, LoggingOnlyScope: scope}}, &masker{guardrail.Base{Name: "m"}}}, callbacks, nil)
+			if _, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "m", Text: "plain words"}); err != nil {
+				t.Fatal(err)
+			}
+			_ = callbacks.Close(t.Context())
+			all, err := json.Marshal([]any{logged.Payload, logged.Request, logged.Response})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(all), "plain words") || !strings.Contains(string(all), "it says "+callback.Blocked) {
+				t.Errorf("logged %s", all)
+			}
+		})
+	}
 }

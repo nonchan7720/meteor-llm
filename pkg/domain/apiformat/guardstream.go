@@ -153,6 +153,8 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 	masks := g.Base().MaskResponseContent
 	if masks && !s.wholeMessage() {
 		req.AddAppliedGuardrail(g.Base().Name)
+		guardrail.Refuse(req, g, guardrail.PostCall, guardrail.InputResponse,
+			guardrail.Inputs{Texts: Texts(anthropicResponseSlots(s.Response))}, nil)
 		s.refuse(unassembled(g))
 		return nil
 	}
@@ -190,6 +192,7 @@ func (s *Stream) guardMessages(ctx context.Context, g guardrail.Guardrail, req *
 		return nil
 	}
 	if !masks && s.lastOf("message_stop") < 0 {
+		guardrail.Refuse(req, g, guardrail.PostCall, guardrail.InputResponse, guardrail.Inputs{Texts: Texts(slots)}, nil)
 		s.refuse(unassembled(g))
 		return nil
 	}

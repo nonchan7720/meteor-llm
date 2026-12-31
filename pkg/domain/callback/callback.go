@@ -13,16 +13,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 )
 
 // LogEvent is what a logging callback receives (LiteLLM passes kwargs, response_obj, start_time,
 // end_time; kwargs["standard_logging_object"] is the payload).
 type LogEvent struct {
-	Payload   *StandardLoggingPayload
-	Request   *hook.Request
-	Response  any
-	Err       error
+	Payload  *StandardLoggingPayload
+	Request  *hook.Request
+	Response any
+	Err      error
+	// Reply is whether Response is what a guardrail answered in place of the model.
+	Reply     bool
 	StartTime time.Time
 	EndTime   time.Time
 }
@@ -73,10 +76,13 @@ type Manager struct {
 const handOver = time.Second
 
 // line is the events of a call to a callback, which it gets one after the other: LiteLLM awaits the log
-// of a failed attempt before it goes on. The events of other calls do not wait for them.
+// of a failed attempt before it goes on. The events of other calls do not wait for them. The call is told by
+// the id the proxy knows, not the one it is logged with (see CallID), and by its start: clients may give two calls
+// one id.
 type line struct {
 	entry  int
 	callID string
+	start  int64
 }
 
 // NewManager returns an empty manager. logger may be nil.
@@ -127,17 +133,35 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 	m.dispatch(ctx, ev, EventSuccess)
 }
 
-// Go runs f, which logs nothing itself, without blocking the caller. Close waits for it.
-func (m *Manager) Go(ctx context.Context, f func(context.Context)) {
+// After runs log, which sends events, once complete added to them what it takes time to tell, without blocking the
+// caller. Close waits for both. When complete did not come to its end, as it panicked, what the events must not say
+// is not known, and log has to leave out all of it (see Withhold).
+func (m *Manager) After(ctx context.Context, complete func(context.Context), log func(completed bool)) {
 	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(func() { m.run("log event", func() error { f(ctx); return nil }) })
+	m.wg.Go(func() {
+		completed := m.Try(func() { complete(ctx) })
+		m.Try(func() { log(completed) })
+	})
+}
+
+// Try runs f, which reads the texts of a call, and is whether it came to its end. That it panicked goes to the
+// proxy's own log, without what may quote the call.
+func (m *Manager) Try(f func()) (completed bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			m.logger.Error("checking a log failed", "error", guardrail.Panicked(r))
+		}
+	}()
+	f()
+	return true
 }
 
 // LogSuccessAfter is LogSuccess, once complete added to ev what it takes time to tell.
 func (m *Manager) LogSuccessAfter(ctx context.Context, ev *LogEvent, complete func(context.Context)) {
-	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(func() {
-		m.run("log event", func() error { complete(ctx); return nil })
+	m.After(ctx, complete, func(completed bool) {
+		if !completed {
+			Withhold(ev)
+		}
 		m.dispatch(ctx, ev, EventSuccess)
 	})
 }
@@ -176,7 +200,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 			m.wg.Go(func() { m.run(name, send) })
 			continue
 		}
-		m.inLine(line{i, ev.Request.CallID}, func() { m.run(name, send) })
+		m.inLine(line{i, ev.Request.CallID, ev.Request.StartTime.UnixNano()}, func() { m.run(name, send) })
 	}
 }
 
@@ -299,17 +323,25 @@ func waited(wg *sync.WaitGroup) <-chan struct{} {
 }
 
 // redactedEvent is ev as the callbacks get it: its request's headers are redactedHeader's, so no
-// callback sees the key or another credential the caller sent; and it is without what a guardrail masked
-// of the call (see withoutMasked).
+// callback sees the key or another credential the caller sent. When a guardrail refused the call it has
+// nothing of what was written in it (see withoutBlocked), and it is without what a guardrail masked of the
+// call (see withoutMasked). Of either call no id a client chose is logged but a uuid (see renamed).
 func redactedEvent(ev *LogEvent) *LogEvent {
 	out := *ev
-	if ev.Request != nil {
-		req := *ev.Request
-		req.Headers = redactedHeader(ev.Request.Headers)
-		out.Request = &req
-		if len(req.Masked) > 0 {
-			return withoutMasked(&out)
-		}
+	if ev.Request == nil {
+		return &out
+	}
+	req := *ev.Request
+	req.Headers = redactedHeader(ev.Request.Headers)
+	out.Request = &req
+	if Guarded(&req) {
+		out = *renamed(&out)
+	}
+	if req.Block != nil {
+		out = *withoutBlocked(&out)
+	}
+	if len(req.Masked) > 0 {
+		out = *withoutMasked(&out)
 	}
 	return &out
 }

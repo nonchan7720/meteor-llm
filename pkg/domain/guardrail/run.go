@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"time"
 
@@ -26,15 +28,53 @@ func Apply(ctx context.Context, g Guardrail, inputs Inputs, req *hook.Request, i
 		}
 		return "mask", err
 	})
+	refused(req, g, event, inputType, inputs, err)
 	return out, err
+}
+
+// refused records on req that g refused inputs, when err says so.
+func refused(req *hook.Request, g Guardrail, event EventHook, inputType InputType, inputs Inputs, err error) {
+	if IsBlock(err) {
+		Refuse(req, g, event, inputType, inputs, err)
+	}
+}
+
+// Refuse records on req that inputs were refused with err for the sake of g. What a logging_only guardrail
+// refuses goes on, but for its log.
+func Refuse(req *hook.Request, g Guardrail, event EventHook, inputType InputType, inputs Inputs, err error) {
+	if req == nil {
+		return
+	}
+	texts := slices.Clone(inputs.Texts)
+	if len(inputs.Attachments) > 0 {
+		known := map[string]bool{"": true}
+		for _, text := range texts {
+			known[text] = true
+		}
+		for _, a := range inputs.Attachments {
+			if !known[a.Text] {
+				known[a.Text] = true
+				texts = append(texts, a.Text)
+			}
+		}
+	}
+	b := hook.Block{GuardrailName: g.Base().Name, Mode: string(event), Answer: inputType == InputResponse, Texts: texts}
+	if event == LoggingOnly {
+		req.RefuseLog(b)
+		return
+	}
+	b.Err = err
+	req.Refuse(b)
 }
 
 // ScanImages runs s.ScanImages and records the run on req as Apply does. An image the guardrail
 // could not check is recorded as not run.
 func ScanImages(ctx context.Context, s ImageScanner, images []string, req *hook.Request, inputType InputType, event EventHook) error {
-	return record(ctx, s, req, inputType, event, func(ctx context.Context) (string, error) {
+	err := record(ctx, s, req, inputType, event, func(ctx context.Context) (string, error) {
 		return "allow", s.ScanImages(ctx, images, req, inputType)
 	})
+	refused(req, s, event, inputType, Inputs{}, err)
+	return err
 }
 
 // record runs check, which returns its verdict when it passes, and records the run on req: an entry
@@ -43,7 +83,14 @@ func ScanImages(ctx context.Context, s ImageScanner, images []string, req *hook.
 func record(ctx context.Context, g Guardrail, req *hook.Request, inputType InputType, event EventHook, check func(context.Context) (string, error)) error {
 	start := time.Now()
 	native := &recorder{}
-	verdict, err := check(context.WithValue(ctx, recorderKey{}, native))
+	ctx = context.WithValue(ctx, recorderKey{}, native)
+	var verdict string
+	var err error
+	if event == LoggingOnly {
+		verdict, err = survive(ctx, check)
+	} else {
+		verdict, err = check(ctx)
+	}
 	end := time.Now()
 
 	base := g.Base()
@@ -83,6 +130,26 @@ func record(ctx context.Context, g Guardrail, req *hook.Request, inputType Input
 		req.AddAppliedGuardrail(base.Name)
 	}
 	return named(err, base)
+}
+
+// survive is check, whose panic is a failure of its guardrail alone: the call is over, and what the others say of
+// its log still counts.
+func survive(ctx context.Context, check func(context.Context) (string, error)) (verdict string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("the guardrail failed: %w", Panicked(r))
+		}
+	}()
+	return check(ctx)
+}
+
+// Panicked is the error of a panic with r, of what reads the texts of a call: it says of r only what cannot quote
+// them.
+func Panicked(r any) error {
+	if err, ok := r.(runtime.Error); ok {
+		return fmt.Errorf("panic: %w", err)
+	}
+	return fmt.Errorf("panic with a %T", r)
 }
 
 // Price prices the runs of infos that report the units they are billed by, at m's prices, and returns
