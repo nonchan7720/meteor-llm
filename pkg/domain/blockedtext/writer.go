@@ -24,9 +24,10 @@ const (
 // logged without its text. What waits is encrypted already, so that it holds its own bytes and nothing else:
 // a text, even a short one, may be a part of a body of many megabytes.
 type Writer struct {
-	repo   Repository
-	sealer *Sealer
-	logger *slog.Logger
+	repo      Repository
+	sealer    *Sealer
+	retention Retention
+	logger    *slog.Logger
 
 	mu      sync.Mutex
 	pending []Row
@@ -46,9 +47,9 @@ func (r Row) size() int {
 		len(r.GuardrailName) + len(r.Mode) + len(r.CallType) + len(r.Model)
 }
 
-// NewWriter returns a Writer to repo of calls encrypted by sealer. Close it.
-func NewWriter(repo Repository, sealer *Sealer, logger *slog.Logger) *Writer {
-	w := &Writer{repo: repo, sealer: sealer, logger: logger, wake: make(chan struct{}, 1), done: make(chan struct{})}
+// NewWriter returns a Writer to repo of calls encrypted by sealer, which may be deleted when r says. Close it.
+func NewWriter(repo Repository, sealer *Sealer, r Retention, logger *slog.Logger) *Writer {
+	w := &Writer{repo: repo, sealer: sealer, retention: r, logger: logger, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	w.ctx, w.cancel = context.WithCancel(context.Background())
 	go w.run()
 	return w
@@ -64,6 +65,9 @@ func (w *Writer) Add(c Call, texts Texts) {
 	if err := w.add(Row{}, true); err != nil {
 		w.lost(c, err)
 		return
+	}
+	if w.retention.Until != nil {
+		c.ExpiresAt = w.retention.Until(c.At)
 	}
 	texts, _ = texts.Bounded()
 	row, err := w.sealer.Seal(ids.UUID(), c, texts)

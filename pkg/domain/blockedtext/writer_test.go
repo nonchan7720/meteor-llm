@@ -57,7 +57,7 @@ func TestWriter(t *testing.T) {
 	t.Parallel()
 	repo, s := &rows{}, sealer(t, "sk-1")
 	logger, out := logged()
-	w := NewWriter(repo, s, logger)
+	w := NewWriter(repo, s, Retention{}, logger)
 	for i := range 10 {
 		c := call()
 		c.ID = fmt.Sprint(i)
@@ -82,6 +82,26 @@ func TestWriter(t *testing.T) {
 	}
 }
 
+// Each row says when it expires: by the retention of the process that wrote it.
+func TestWriterExpiry(t *testing.T) {
+	t.Parallel()
+	repo, s := &rows{}, sealer(t, "sk-1")
+	logger, _ := logged()
+	w := NewWriter(repo, s, Retention{Until: func(at time.Time) time.Time { return at.AddDate(0, 1, 0) }}, logger)
+	c := call()
+	w.Add(c, Texts{Refused: []string{secretText}})
+	if err := w.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	row := repo.rows[0]
+	if want := c.At.UTC().Truncate(time.Microsecond).AddDate(0, 1, 0); !row.ExpiresAt.Equal(want) {
+		t.Errorf("expires %v, want %v", row.ExpiresAt, want)
+	}
+	if _, err := s.open(row); err != nil {
+		t.Error(err)
+	}
+}
+
 // A write that fails is tried again; a text that cannot be stored is lost, which the log says without it.
 func TestWriterFails(t *testing.T) {
 	t.Parallel()
@@ -89,7 +109,7 @@ func TestWriterFails(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			repo := &rows{fails: fails}
 			logger, out := logged()
-			w := NewWriter(repo, sealer(t, "sk-1"), logger)
+			w := NewWriter(repo, sealer(t, "sk-1"), Retention{}, logger)
 			w.Add(call(), Texts{Refused: []string{secretText}})
 			if err := w.Close(t.Context()); err != nil {
 				t.Fatal(err)
@@ -110,7 +130,7 @@ func TestWriterStuck(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		repo := &rows{block: make(chan struct{})}
 		logger, out := logged()
-		w := NewWriter(repo, sealer(t, "sk-1"), logger)
+		w := NewWriter(repo, sealer(t, "sk-1"), Retention{}, logger)
 		start := time.Now()
 		big := strings.Repeat("a", MaxBytes)
 		const added = maxPendingBytes/MaxBytes + 10
@@ -143,7 +163,7 @@ func TestWriterHoldsNoBody(t *testing.T) {
 	t.Parallel()
 	repo := &rows{block: make(chan struct{})}
 	logger, out := logged()
-	w := NewWriter(repo, sealer(t, "sk-1"), logger)
+	w := NewWriter(repo, sealer(t, "sk-1"), Retention{}, logger)
 	for name, part := range map[string]func(string) (Call, Texts){
 		"cut":   func(s string) (Call, Texts) { return call(), Texts{Refused: []string{s}} },
 		"short": func(s string) (Call, Texts) { return call(), Texts{Refused: []string{s[:5]}} },
@@ -173,7 +193,7 @@ func TestWriterBoundsTheirNumber(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		repo := &rows{block: make(chan struct{})}
 		logger, out := logged()
-		w := NewWriter(repo, sealer(t, "sk-1"), logger)
+		w := NewWriter(repo, sealer(t, "sk-1"), Retention{}, logger)
 		w.Add(call(), Texts{})
 		synctest.Wait()
 		for range maxPending + 5 {
@@ -204,7 +224,7 @@ func TestKeepNamesNoIDOfTheClient(t *testing.T) {
 	for _, id := range []string{strings.Repeat("é", 256), "call of " + secretText} {
 		repo, s := &rows{}, sealer(t, "sk-1")
 		logger, out := logged()
-		w := NewWriter(repo, s, logger)
+		w := NewWriter(repo, s, Retention{}, logger)
 		req := &hook.Request{CallID: id, StartTime: time.Now(), Block: &hook.Block{GuardrailName: "g", Mode: "pre_call", Texts: []string{secretText}}}
 		Keep(w, req, time.Now(), *req.Block)
 		if err := w.Close(t.Context()); err != nil {

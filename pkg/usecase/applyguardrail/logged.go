@@ -27,12 +27,14 @@ func (s *Applier) checkLogged(ctx context.Context, ev *callback.LogEvent, body a
 	}
 	req := *ev.Request
 	messages, answer := req.Body["messages"], any(map[string]any{"response": body})
+	// a guardrail that masks them may quote them as they were
+	said := append(texts(messages), texts(answer)...)
 	// what is found counts even if the rest fails
 	defer func() {
 		req.Body = maps.Clone(req.Body)
 		req.Body["messages"] = messages
 		if req.Block = hook.LoggedBlock(req.LogRefusals); req.Block != nil {
-			req.Block.Texts = append(texts(messages), texts(answer)...)
+			req.Block.Texts = slices.Concat(req.Block.Texts, said, texts(messages), texts(answer))
 		}
 		req.LogRefusals = nil
 		ev.Request, ev.Response = &req, answer

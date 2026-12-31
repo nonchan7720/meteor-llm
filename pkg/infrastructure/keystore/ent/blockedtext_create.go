@@ -126,6 +126,20 @@ func (_c *BlockedTextCreate) SetNillableModel(v *string) *BlockedTextCreate {
 	return _c
 }
 
+// SetExpiresAt sets the "expires_at" field.
+func (_c *BlockedTextCreate) SetExpiresAt(v time.Time) *BlockedTextCreate {
+	_c.mutation.SetExpiresAt(v)
+	return _c
+}
+
+// SetNillableExpiresAt sets the "expires_at" field if the given value is not nil.
+func (_c *BlockedTextCreate) SetNillableExpiresAt(v *time.Time) *BlockedTextCreate {
+	if v != nil {
+		_c.SetExpiresAt(*v)
+	}
+	return _c
+}
+
 // SetSealedText sets the "sealed_text" field.
 func (_c *BlockedTextCreate) SetSealedText(v string) *BlockedTextCreate {
 	_c.mutation.SetSealedText(v)
@@ -366,6 +380,10 @@ func (_c *BlockedTextCreate) createSpec() (*BlockedText, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Model(); ok {
 		_spec.SetField(blockedtext.FieldModel, field.TypeString, value)
 		_node.Model = value
+	}
+	if value, ok := _c.mutation.ExpiresAt(); ok {
+		_spec.SetField(blockedtext.FieldExpiresAt, field.TypeTime, value)
+		_node.ExpiresAt = &value
 	}
 	if value, ok := _c.mutation.SealedText(); ok {
 		_spec.SetField(blockedtext.FieldSealedText, field.TypeString, value)

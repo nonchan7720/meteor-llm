@@ -8,15 +8,16 @@ import (
 
 // Retention is how long the texts are kept.
 type Retention struct {
-	// Before is the time before which a text is too old, at now.
-	Before func(now time.Time) time.Time
-	// Every is how often those are deleted.
+	// Until is when the texts of a call at the time expire: zero for never, as without it. Each row says its own, for
+	// a process with another retention that deletes from the same database.
+	Until func(at time.Time) time.Time
+	// Every is how often those that expired are deleted.
 	Every time.Duration
 }
 
-// Expirer deletes the rows that are too old.
+// Expirer deletes the rows that expired.
 type Expirer interface {
-	// DeleteBlockedTexts deletes at most limit rows of calls before the time, the oldest first, and returns
+	// DeleteBlockedTexts deletes at most limit rows that expired before the time, the first of them first, and returns
 	// how many it found. It may run in several processes at once.
 	DeleteBlockedTexts(ctx context.Context, before time.Time, limit int) (int, error)
 }
@@ -29,12 +30,12 @@ const (
 	deleteRetry   = 10 * time.Minute
 )
 
-// Expire deletes from repo what r says is too old: now, and then every r.Every, until ctx ends. Each process
+// Expire deletes from repo what expired: now, and then at each interval every, until ctx ends. Each process
 // with the database may do so: a row another one deleted is none to delete.
-func Expire(ctx context.Context, repo Expirer, r Retention, logger *slog.Logger) {
+func Expire(ctx context.Context, repo Expirer, every time.Duration, logger *slog.Logger) {
 	for {
-		wait := r.Every
-		n, err := expire(ctx, repo, r.Before(time.Now()))
+		wait := every
+		n, err := expire(ctx, repo, time.Now())
 		if ctx.Err() != nil {
 			return
 		}
