@@ -9,6 +9,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
 // WithResponseIDSecurity has the callers address only the stored responses s lets them, by the ids it
@@ -27,7 +28,7 @@ func WithVectorStores(v responseid.VectorStores) Option {
 // authenticate: before the hooks and the model's lookup, and with no call id to tell. A fallback's parameters are
 // checked with authorizeHop.
 func (c *call) authorizeGrants(w Sink) error {
-	err := c.s.vectorStores.Authorize(c.req.Body, c.req.Auth, c.dropsParams())
+	err := c.s.vectorStores.Authorize(c.req.Body, c.req.Auth, c.dropsParams(), c.in.CallType == hook.CallTypeSystemOne, nil)
 	if err != nil {
 		c.refused = true
 		w.Header().Del("x-litellm-call-id")
@@ -53,7 +54,7 @@ func (c *call) authorize(ctx context.Context) (err error) {
 		}
 	}
 	// a deployment of another API stores no items: its translation leaves the references out
-	if c.itemsRefusal, err = c.authorizeNamed(ctx, body, responses); err == nil && c.deployment.StoresResponses() {
+	if c.itemsRefusal, err = c.authorizeNamed(ctx, body, responses, nil); err == nil && c.deployment.StoresResponses() {
 		return c.itemsRefusal
 	}
 	return err
@@ -107,10 +108,97 @@ func (c *call) authorizePrevious(fields map[string]any) (responseid.Addressed, e
 	return addressed, err
 }
 
+// notes are what a request names that no record says is its caller's: the answer does not make it the caller's.
+type notes struct {
+	unproven map[string]bool
+	// unprovenHistory is whether the call goes on from what is not known to be the caller's (see responseid.Addressed)
+	unprovenHistory bool
+	// namesUnproven is whether it names a container that is not, which a call that goes on from it may run in
+	namesUnproven bool
+}
+
+func (n *notes) add(o notes) {
+	n.unprovenHistory = n.unprovenHistory || o.unprovenHistory
+	n.namesUnproven = n.namesUnproven || o.namesUnproven
+	if len(o.unproven) > 0 {
+		n.unproven = maps.Clone(n.unproven)
+		if n.unproven == nil {
+			n.unproven = map[string]bool{}
+		}
+		maps.Copy(n.unproven, o.unproven)
+	}
+}
+
+// clientHop is the tag of a fallback target of the client's: what its parameters are, and the notes of them, which
+// are the call's once it is sent with them.
+type clientHop struct {
+	params map[string]any
+	notes  notes
+}
+
+// clientHops are the client's fallbacks whose parameters the attempt running with ctx is sent with.
+func clientHops(ctx context.Context) (hops []*clientHop) {
+	at, _ := router.AttemptingOf(ctx)
+	for _, t := range at.Tags {
+		if h, ok := t.(*clientHop); ok {
+			hops = append(hops, h)
+		}
+	}
+	return hops
+}
+
+// operatorNames are the texts in params, those a fallback overrides, that are the operator's, as none of the client's
+// fallbacks has them: an id the operator has a call name is no caller's to be asked for, nor to be recorded as one's.
+func (c *call) operatorNames(ctx context.Context, params map[string]any) map[string]bool {
+	texts := map[string]bool{}
+	eachText(params, func(text string) { texts[text] = true })
+	for _, h := range clientHops(ctx) {
+		eachText(h.params, func(text string) { delete(texts, text) })
+	}
+	named := responseid.Objects(params)
+	for _, n := range named.Containers {
+		if texts[n.ID] {
+			c.add(notes{unproven: map[string]bool{n.ID: true}, namesUnproven: true})
+		}
+	}
+	for _, id := range named.Files {
+		if texts[id] {
+			c.add(notes{unproven: map[string]bool{id: true}})
+		}
+	}
+	return texts
+}
+
+func eachText(v any, f func(string)) {
+	switch v := v.(type) {
+	case string:
+		f(v)
+	case []any:
+		for _, e := range v {
+			eachText(e, f)
+		}
+	case map[string]any:
+		for _, e := range v {
+			eachText(e, f)
+		}
+	}
+}
+
 // authorizeHop is authorize for the parameters a fallback of the client's overrides.
-func (c *call) authorizeHop(ctx context.Context, params map[string]any) error {
-	if err := c.s.vectorStores.Authorize(params, c.req.Auth, c.dropsParamsWith(params)); err != nil {
-		return err
+func (c *call) authorizeHop(ctx context.Context, t *router.Target) error {
+	own := c.notes
+	c.notes = notes{}
+	err := c.authorizeParams(ctx, t.Params)
+	t.Tag = &clientHop{params: t.Params, notes: c.notes}
+	c.notes = own
+	return err
+}
+
+func (c *call) authorizeParams(ctx context.Context, params map[string]any) error {
+	if c.in.CallType != hook.CallTypeSystemOne {
+		if err := c.s.vectorStores.Authorize(params, c.req.Auth, c.dropsParamsWith(params), false, nil); err != nil {
+			return err
+		}
 	}
 	responses := c.in.CallType == hook.CallTypeResponses
 	if responses {
@@ -121,7 +209,7 @@ func (c *call) authorizeHop(ctx context.Context, params map[string]any) error {
 			return err
 		}
 	}
-	items, err := c.authorizeNamed(ctx, params, responses)
+	items, err := c.authorizeNamed(ctx, params, responses, nil)
 	return cmp.Or(err, items)
 }
 

@@ -62,8 +62,9 @@ func TestVectorStores(t *testing.T) {
 		`{"tools":[{"type":"code_execution_output","variables":{"vector_store_ids":["vs_bad"]},"function":{"type":"file_search"}}]}`: all("vs_bad"),
 		`{"prompt":{"id":"p","variables":{"vector_store_ids":"x","vector_store_id":"x"}}}`:                                           {},
 		`{"tools":"vs_bad"}`: {},
-		`{"metadata":{"vector_store_ids":["vs_bad"]},"tools":[{"type":"function","parameters":{"properties":{"vector_store_ids":{"type":"array"}}}}]}`: {},
-		`{"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"f","input":{"vector_store_ids":["vs_bad"]}}]}]}`:                       {},
+		`{"response_format":{"type":"json_object","response_schema":{"properties":{"vector_store_ids":{"type":"array"},"vector_store_id":"x"}}},"client_metadata":{"vector_store_id":"x"}}`: {},
+		`{"metadata":{"vector_store_ids":["vs_bad"]},"tools":[{"type":"function","parameters":{"properties":{"vector_store_ids":{"type":"array"}}}}]}`:                                      {},
+		`{"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"f","input":{"vector_store_ids":["vs_bad"]}}]}]}`:                                                            {},
 		// what is no list of strings: an error where it could hide a store, but one id, or none, where the keys are open
 		`{"vector_store_ids":"vs_bad"}`:                     {none: malformed, ok: malformed, admin: malformed, openOK: notOn("vs_bad")},
 		`{"vector_store_ids":["vs_ok",1]}`:                  {none: malformed, ok: malformed, admin: malformed, openOK: malformed},
@@ -86,7 +87,7 @@ func TestVectorStores(t *testing.T) {
 			{"anyone", false, anyone, ""},
 			{"open none", true, none, want.openNone}, {"open empty", true, empty, want.openNone}, {"open ok", true, ok, want.openOK}, {"open admin", true, admin, ""},
 		} {
-			err := responseid.VectorStores{Open: c.open}.Authorize(fields, c.auth, false)
+			err := responseid.VectorStores{Open: c.open}.Authorize(fields, c.auth, false, false, nil)
 			if got := refusal(err); got != c.want || (err != nil) != (c.want != "") {
 				t.Errorf("%s: %s: %v, want %q", c.name, body, err, c.want)
 			}
@@ -95,7 +96,7 @@ func TestVectorStores(t *testing.T) {
 	// a parameter its provider does not take is left out where the keys are open, with what no list of strings hides
 	mixed := map[string]any{"vector_store_ids": []any{"vs_ok", 1}}
 	for open, want := range map[bool]string{true: "", false: malformed} {
-		if err := (responseid.VectorStores{Open: open}).Authorize(mixed, ok, true); refusal(err) != want {
+		if err := (responseid.VectorStores{Open: open}).Authorize(mixed, ok, true, false, nil); refusal(err) != want {
 			t.Errorf("open %v, dropping parameters: %v", open, err)
 		}
 	}
@@ -126,7 +127,7 @@ func TestVectorStoresBesideOwnData(t *testing.T) {
 		for _, b := range besideOwnData() {
 			for _, store := range []string{`"vector_store_ids":["vs_bad"]`, `"vector_store_id":"vs_bad"`} {
 				body := fmt.Sprintf(place, b+store)
-				if err := (responseid.VectorStores{}).Authorize(fields(t, body), key, false); !strings.Contains(refusal(err), "Tried to access vs_bad") {
+				if err := (responseid.VectorStores{}).Authorize(fields(t, body), key, false, false, nil); !strings.Contains(refusal(err), "Tried to access vs_bad") {
 					t.Errorf("%s: %v", body, err)
 				}
 			}

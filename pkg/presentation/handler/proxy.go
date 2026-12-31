@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -22,11 +21,17 @@ const maxProxyBody = 64 << 20
 type LLMProxy struct {
 	auth    *auth.Authenticator
 	service *proxy.Proxy
+	// ModelsCreated is the created time of every model /v1/models lists (LiteLLM's
+	// DEFAULT_MODEL_CREATED_AT_TIME).
+	ModelsCreated int64
 }
+
+// DefaultModelsCreated is LiteLLM's DEFAULT_MODEL_CREATED_AT_TIME default (litellm/constants.py).
+const DefaultModelsCreated = 1677610602
 
 // NewLLMProxy returns the handler of the proxy.
 func NewLLMProxy(a *auth.Authenticator, s *proxy.Proxy) *LLMProxy {
-	return &LLMProxy{auth: a, service: s}
+	return &LLMProxy{auth: a, service: s, ModelsCreated: DefaultModelsCreated}
 }
 
 type errorWriter func(http.ResponseWriter, error)
@@ -130,10 +135,22 @@ func (h *LLMProxy) models(w http.ResponseWriter, r *http.Request) {
 		apierror.WriteOpenAI(w, err)
 		return
 	}
-	created := time.Now().Unix()
+	// create_model_info_response: every model created at one time, owned by "openai", with the mode
+	// and context window LiteLLM knows of it (none it does not know)
 	data := []map[string]any{}
-	for _, name := range h.service.Models() {
-		data = append(data, map[string]any{"id": name, "object": "model", "created": created, "owned_by": "openai"})
+	for _, m := range h.service.ListedModels() {
+		entry := map[string]any{"id": m.Name, "object": "model", "created": h.ModelsCreated, "owned_by": "openai"}
+		if m.Mode != nil {
+			entry["mode"] = *m.Mode
+		}
+		// a *big.Int, which is written as the number it is however wide
+		if m.MaxInputTokens != nil {
+			entry["max_input_tokens"] = m.MaxInputTokens
+		}
+		if m.MaxOutputTokens != nil {
+			entry["max_output_tokens"] = m.MaxOutputTokens
+		}
+		data = append(data, entry)
 	}
 	apierror.WriteJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }

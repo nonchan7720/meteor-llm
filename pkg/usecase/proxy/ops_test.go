@@ -3,7 +3,6 @@ package proxy_test
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -63,7 +62,8 @@ func TestStoredOpFailuresCount(t *testing.T) {
 			e.gw.reply = reply(tt.status, "application/json", failed)
 			for range tt.calls {
 				w, err := e.run(t, op, "gpt-dep")
-				if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != tt.status || w.Header().Get("x-litellm-model-id") != "gpt-dep" {
+				if svc, ok := errors.AsType[*hook.ServiceError](err); !ok || svc.StatusCode != tt.status || w.Header().Get("x-litellm-model-id") != "gpt-dep" ||
+					w.Header().Get("x-litellm-response-cost") != "0" || w.Header().Get("x-litellm-response-cost-original") != "0.0" {
 					t.Fatalf("%s %d: %v, %v", op.CallType, tt.status, err, w.Header())
 				}
 			}
@@ -234,6 +234,11 @@ func TestStoredOpRequests(t *testing.T) {
 			if !ok || he.StatusCode != http.StatusBadRequest || he.Detail != tt.refused || len(e.sentTo()) != 0 {
 				t.Errorf("%s ?%s: %v, sent to %v", op.CallType, tt.query, err, e.sentTo())
 			}
+			e.flush(t)
+			// LiteLLM knows no provider yet when it reads the query of a response
+			if p := e.rec.failures[0].Payload; (p.CustomLLMProvider == "") != (tt.op == 0) {
+				t.Errorf("%s ?%s: logged the provider %q", op.CallType, tt.query, p.CustomLLMProvider)
+			}
 			continue
 		}
 		if err != nil {
@@ -284,8 +289,8 @@ func TestStoredOpUnreadableBody(t *testing.T) {
 		e := newEnv(t)
 		op := storedOps[2]
 		op.Body = []byte(body)
-		_, err := e.run(t, op, "gpt-dep")
-		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest || he.Param != "request_body" || len(e.sentTo()) != 0 {
+		w, err := e.run(t, op, "gpt-dep")
+		if he, ok := errors.AsType[*hook.HTTPError](err); !ok || he.StatusCode != http.StatusBadRequest || he.Param != "request_body" || len(w.Header()) != 0 || len(e.sentTo()) != 0 {
 			t.Errorf("%s: %v, sent to %v", body, err, e.sentTo())
 		}
 	}
@@ -329,79 +334,45 @@ func TestStoredOpUnanswered(t *testing.T) {
 	}
 }
 
-const (
-	storedCreated   = "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"created_at\":1,\"model\":\"gpt-up\",\"status\":\"in_progress\",\"output\":[]}}\n\n"
-	storedCompleted = "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-up\",\"status\":\"completed\",\"output\":[]}}\n\n"
-	storedFailed    = "event: response.failed\ndata: {\"type\":\"response.failed\",\"sequence_number\":1,\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"model\":\"gpt-up\",\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"boom\"},\"output\":[]}}\n\n"
-	storedError     = "event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"boom\",\"sequence_number\":0}\n\n"
-)
-
-// How the stream of a stored response ends is logged, and a stream that breaks off is ended for the client; none of it
-// counts as the deployment's failure.
-func TestStoredStreamEnds(t *testing.T) {
+// A stream that ends with a failure, or breaks off, was answered: the deployment does not cool down for it.
+func TestStoredStreamFailuresDoNotCount(t *testing.T) {
 	t.Parallel()
-	for _, tt := range []struct {
-		name, stream string
-		broken       bool
-		class, code  string
-		closed       bool
-	}{
-		{name: "completed", stream: storedCreated + storedCompleted},
-		{name: "from its end on"},
-		{name: "failed", stream: storedCreated + storedFailed, class: "InternalServerError", code: "server_error"},
-		{name: "error", stream: storedError, class: "MidStreamFallbackError", code: "500"},
-		{name: "cut", stream: storedCreated, class: "APIConnectionError", code: "500", closed: true},
-		{name: "broken", stream: storedCreated, broken: true, class: "APIConnectionError", code: "500", closed: true},
+	for name, answer := range map[string]func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error){
+		"failed": streams(storedCreated+storedFailed, nil),
+		"error":  streams(storedError, nil),
+		"cut":    streams(storedCreated, nil),
+		"broken": streams(storedCreated, &llm.ReadError{Kind: llm.ReadFailed, Err: errors.New("connection reset")}),
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newEnv(t)
-			e.gw.reply = func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
-				var body io.Reader = strings.NewReader(tt.stream)
-				if tt.broken {
-					body = io.MultiReader(body, failingReader{})
-				}
-				return &llm.UpstreamResponse{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(body)}, nil
+		e := newEnv(t)
+		e.gw.reply = answer
+		for range 6 {
+			if err := e.svc.ResponsesOp(t.Context(), storedStream(http.Header{}), httptest.NewRecorder()); err != nil {
+				t.Fatal(name, err)
 			}
-			op := storedOps[0]
-			op.Query = "stream=true"
-			for range 6 {
-				w, err := e.run(t, op, "gpt-dep")
-				if err != nil {
-					t.Fatal(err)
-				}
-				out := w.Body.String()
-				if got := strings.Contains(out, "event: response.failed") && !strings.Contains(out, "boom"); got != tt.closed {
-					t.Fatalf("answered %s", out)
-				}
-				if tt.closed && (!strings.Contains(out, `"sequence_number":1`) || !strings.Contains(out, `"model":"gpt-up"`) || strings.Contains(out, `"resp_1"`)) {
-					t.Errorf("ended with %s", out)
-				}
-			}
-			e.gw.reply = reply(200, "application/json", storedReply)
-			if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`); err != nil {
-				t.Fatal(err)
-			}
-			if req, _ := e.gw.last(t); req.Deployment.ID != "gpt-dep" {
-				t.Error("the deployment cools down")
-			}
-			e.flush(t)
-			if tt.class == "" {
-				if len(e.rec.failures) != 0 {
-					t.Errorf("logged %v", e.rec.failures[0].Err)
-				}
-				return
-			}
-			if len(e.rec.failures) != 6 {
-				t.Fatalf("%d failures logged", len(e.rec.failures))
-			}
-			if ei := e.rec.failures[0].Payload.ErrorInformation; ei.ErrorClass != tt.class || ei.ErrorCode != tt.code {
-				t.Errorf("logged %s %s, want %s %s", ei.ErrorClass, ei.ErrorCode, tt.class, tt.code)
-			}
-		})
+		}
+		e.gw.reply = reply(200, "application/json", storedReply)
+		if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"x"}`); err != nil {
+			t.Fatal(err)
+		}
+		if req, _ := e.gw.last(t); req.Deployment.ID != "gpt-dep" {
+			t.Errorf("%s: the deployment cools down", name)
+		}
 	}
 }
 
-type failingReader struct{}
-
-func (failingReader) Read([]byte) (int, error) { return 0, errors.New("connection reset") }
+// Azure is told the type of a body where LiteLLM tells it.
+func TestStoredOpContentTypeOnAzure(t *testing.T) {
+	t.Parallel()
+	for i, want := range []string{"", "application/json", "application/json", ""} {
+		e := newEnvOf(t, azureDeployments)
+		e.gw.reply = reply(200, "application/json", storedReply)
+		op := storedOps[i]
+		op.ResponseID, op.Header = llm.EncodeResponseID("azure", "az-dep", "resp_1"), http.Header{}
+		if err := e.svc.ResponsesOp(t.Context(), op, httptest.NewRecorder()); err != nil {
+			t.Fatal(err)
+		}
+		if req, _ := e.gw.last(t); req.Header.Get("Content-Type") != want {
+			t.Errorf("%s: sent %v", op.CallType, req.Header)
+		}
+	}
+}

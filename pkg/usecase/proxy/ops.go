@@ -57,6 +57,10 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 		c.scopes = scopes
 	}
 	if err := c.op(ctx, in, w); err != nil {
+		if !c.unreadable {
+			// LiteLLM tells a breakdown of zeros, whatever failed
+			setHeaders(w.Header(), cost.StreamHeaders())
+		}
 		return c.fail(ctx, w, err)
 	}
 	return nil
@@ -65,19 +69,15 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	addressed, err := c.s.responseIDs.Authorize(in.ResponseID, in.Auth)
 	if err != nil {
-		// refused before it is sent: LiteLLM tells a breakdown of zeros
-		setHeaders(w.Header(), cost.StreamHeaders())
 		return err
 	}
 	c.addressed = addressed
 	original := llm.OriginalResponseID(addressed.ID)
 	if !pathSegment(original) {
-		setHeaders(w.Header(), cost.StreamHeaders())
 		return badRequest(fmt.Sprintf("%q is not the id of a response", original))
 	}
 	dep, err := c.s.responseDeployment(addressed.ID)
 	if err != nil {
-		setHeaders(w.Header(), cost.StreamHeaders())
 		return err
 	}
 	c.deployment = dep
@@ -200,7 +200,10 @@ func (c *call) attemptOp(ctx context.Context, in OpInput, original string) (opAn
 		Header:     forwardHeaders(d.API(in.CallType), in.Header),
 		Stream:     stream,
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if d.Provider != llm.ProviderAzure || in.CallType == hook.CallTypeDeleteResponses || in.CallType == hook.CallTypeCancelResponses {
+		// LiteLLM has none on what it reads from Azure
+		req.Header.Set("Content-Type", "application/json")
+	}
 	switch {
 	case in.CallType == hook.CallTypeCancelResponses:
 		req.Body = []byte("{}")

@@ -243,6 +243,7 @@ func storedCases() []compatCase {
 			allow: slices.Concat(storedCallGaps, []string{"$.log[0].metadata.usage_object"})},
 		{name: "stored/query/invalid-stream", req: get(a, "?stream=1"), logs: 1},
 		{name: "stored/query/invalid-limit", req: items(a, "?limit=x"), logs: 1},
+		{name: "stored/server-error/stream", req: get(a, "?stream=true"), replies: []reply{broken}, logs: 1},
 	}
 	// a fallback of the deployment's id takes over whatever the status
 	served := slices.Concat(storedCallGaps, []string{"$.log[1].hidden_params.litellm_overhead_time_ms"})

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
@@ -100,5 +102,34 @@ func TestFilesAsSent(t *testing.T) {
 		`{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"f","input":{"file_id":"x"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]}]}`
 	if _, err := e.asks(t, hook.CallTypeAnthropicMessages, bob, body); err != nil {
 		t.Error(err)
+	}
+}
+
+// A cached answer is given out where no record tells whose its files are: the key cannot name them.
+func TestCachedFilesWithoutSecurity(t *testing.T) {
+	t.Parallel()
+	cache := &memStore{m: map[string][]byte{}, ttls: map[string]time.Duration{}}
+	settings := responsecache.Settings{Mode: responsecache.ModeDefaultOn, CallTypes: responsecache.DefaultCallTypes, MaxMessages: responsecache.DefaultMaxMessages, TTL: time.Minute}
+	e := newOwnedEnv(t, nil, proxy.WithResponseCache(settings, cache, 0), proxy.WithResponseIDSecurity(responseid.New(
+		responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}, DenyFiles: true, Disabled: true})))
+	e.gw.reply = reply(200, "application/json", executed)
+	key := hook.UserAPIKeyAuth{APIKeyHash: "k", VirtualKey: true}
+	for range 2 {
+		w, err := e.asks(t, hook.CallTypeAnthropicMessages, key, `{"model":"claude","max_tokens":9,"messages":[{"role":"user","content":"x"}]}`)
+		if err != nil || !strings.Contains(w.Body.String(), "file_made") {
+			t.Fatalf("%v: %s", err, w.Body)
+		}
+		for range 200 {
+			cache.mu.Lock()
+			stored := len(cache.m)
+			cache.mu.Unlock()
+			if stored > 0 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if e.sent() != 1 {
+		t.Errorf("sent %d times: the cached answer is not given", e.sent())
 	}
 }

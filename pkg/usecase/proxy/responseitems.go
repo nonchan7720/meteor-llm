@@ -20,8 +20,12 @@ const itemsTimeout = 2 * time.Second
 
 // authorizeNamed is whether the caller may send what a request with the fields names (see responseid.Named), what
 // extra_body names included. It takes the ids out of them that it may not send but can do without. items is why it
-// may not send the items of a Responses request.
-func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, responses bool) (items, err error) {
+// may not send the items of a Responses request. The ids in given are not looked at. Nor is a System One call: what it
+// has is data of the client's alone, which nothing is looked up by.
+func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, responses bool, given map[string]bool) (items, err error) {
+	if c.in.CallType == hook.CallTypeSystemOne {
+		return nil, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, itemsTimeout)
 	defer cancel()
 	s := c.s.responseIDs
@@ -32,6 +36,7 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 	if responses {
 		named.Items = append(responseid.InputItems(fields["input"]), responseid.InputItems(extra["input"])...)
 	}
+	named = named.Without(given)
 	v, err := s.AuthorizeNamed(ctx, named, c.req.Auth)
 	if isRefusal(err) {
 		return nil, err
@@ -58,14 +63,8 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 			fields["extra_body"] = extra
 		}
 	}
-	c.unprovenHistory = c.unprovenHistory || v.Unrecorded
-	c.namesUnproven = c.namesUnproven || slices.ContainsFunc(named.Containers, func(n responseid.Container) bool { return v.Unproven[n.ID] })
-	for id := range v.Unproven {
-		if c.unproven == nil {
-			c.unproven = map[string]bool{}
-		}
-		c.unproven[id] = true
-	}
+	c.add(notes{unproven: v.Unproven, unprovenHistory: v.Unrecorded,
+		namesUnproven: slices.ContainsFunc(named.Containers, func(n responseid.Container) bool { return v.Unproven[n.ID] })})
 	return v.Items, nil
 }
 
@@ -77,10 +76,11 @@ func isRefusal(err error) bool {
 }
 
 // mayGet is whether the caller may be given an answer another call got: it may not when the answer names a container
-// it could not use, or a file made for others. The call is sent to a provider then, for what is its own.
+// it could not use, or a file made for others. The call is sent to a provider then, for what is its own. Without the
+// security of the ids nothing is recorded, and the answer may be anyone's.
 func (c *call) mayGet(ctx context.Context, body map[string]any) bool {
 	made := c.madeBy(body)
-	if len(made.Containers)+len(made.Files) == 0 {
+	if !c.s.responseIDs.Protects() || len(made.Containers)+len(made.Files) == 0 {
 		return true
 	}
 	named := responseid.Named{Files: made.Files}
@@ -99,10 +99,7 @@ func (c *call) mayGet(ctx context.Context, body map[string]any) bool {
 	for _, id := range made.Containers {
 		if v.Unproven[id] {
 			// no record of whose the answer is
-			if c.unproven == nil {
-				c.unproven = map[string]bool{}
-			}
-			c.unproven[id], c.unprovenHistory = true, true
+			c.add(notes{unproven: map[string]bool{id: true}, unprovenHistory: true})
 		}
 	}
 	return true

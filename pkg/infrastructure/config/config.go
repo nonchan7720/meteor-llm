@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/upstream"
 
 	"go.yaml.in/yaml/v3"
 
@@ -49,6 +51,13 @@ const EnvDatabaseURL = "DATABASE_URL"
 // EnvRequestTimeout is the timeout, in seconds, of a deployment without one, as LiteLLM's.
 const EnvRequestTimeout = "REQUEST_TIMEOUT"
 
+// EnvModelCreatedAt is the created time /v1/models lists every model with, as LiteLLM's
+// DEFAULT_MODEL_CREATED_AT_TIME.
+const EnvModelCreatedAt = "DEFAULT_MODEL_CREATED_AT_TIME"
+
+// defaultModelCreatedAt is LiteLLM's DEFAULT_MODEL_CREATED_AT_TIME default (litellm/constants.py).
+const defaultModelCreatedAt = 1677610602
+
 // EnvDropParams is litellm_settings.drop_params when the configuration does not set it, as LiteLLM's.
 const EnvDropParams = "LITELLM_DROP_PARAMS"
 
@@ -58,6 +67,8 @@ const envPrefix = "os.environ/"
 type Config struct {
 	// costMap is the model cost map of general_settings.cost_map, read by Parse; nil for the bundled
 	costMap *cost.Map
+	// requestTimeout is litellm_settings.request_timeout as written, nil when it is not
+	requestTimeoutNode *yaml.Node
 	// permitUnsafeMasterKey is the setting that starts the server without a safe master key.
 	permitUnsafeMasterKey bool
 
@@ -553,7 +564,7 @@ func Parse(b []byte) (*Config, error) {
 	if err := resolveEnv(&root); err != nil {
 		return nil, err
 	}
-	cfg := &Config{}
+	cfg := &Config{requestTimeoutNode: mappingValue(&root, "litellm_settings", "request_timeout")}
 	if root.Kind != 0 {
 		// re-encode the resolved tree so the decoder can check for unknown fields
 		resolved, err := yaml.Marshal(&root)
@@ -676,6 +687,30 @@ func resolveEnv(n *yaml.Node) error {
 		}
 	}
 	return nil
+}
+
+// mappingValue is the node at path in the document n, nil if there is none.
+func mappingValue(n *yaml.Node, path ...string) *yaml.Node {
+	if n.Kind == yaml.DocumentNode && len(n.Content) == 1 {
+		n = n.Content[0]
+	}
+	for _, key := range path {
+		if n.Kind != yaml.MappingNode {
+			return nil
+		}
+		var next *yaml.Node
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Value == key {
+				// the last of a repeated key, as a mapping keeps it
+				next = n.Content[i+1]
+			}
+		}
+		if next == nil {
+			return nil
+		}
+		n = next
+	}
+	return n
 }
 
 // accessSettings are LiteLLM's general_settings that keep callers out. Ignoring one, as other
@@ -819,6 +854,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 			out[len(out)-1].AssistantPrefill = &v
 		}
 		out[len(out)-1].ModelInfo = m.modelInfo()
+		out[len(out)-1].ConfiguredModelInfo = m.ModelInfo
 		out[len(out)-1].MaxInputTokens, out[len(out)-1].MaxOutputTokens = m.tokenLimits()
 		if p == llm.ProviderAutoRouter {
 			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {
@@ -874,6 +910,18 @@ func env(name string) string { return strings.TrimSpace(os.Getenv(name)) }
 // defaultRequestTimeout is the timeout LiteLLM gives a completion when none is configured
 // (COMPLETION_HTTP_FALLBACK_SECONDS).
 const defaultRequestTimeout = 600 * time.Second
+
+// ModelCreatedAt is the created time of every model /v1/models lists: the
+// DEFAULT_MODEL_CREATED_AT_TIME environment variable as Python's int reads it, else LiteLLM's
+// default, which an unset, blank or unparsable value leaves (its get_env_int).
+func ModelCreatedAt() int64 {
+	if v := os.Getenv(EnvModelCreatedAt); strings.TrimSpace(v) != "" {
+		if n, ok := cost.ParseInt(v); ok {
+			return int64(n)
+		}
+	}
+	return defaultModelCreatedAt
+}
 
 // requestTimeout is the timeout of a deployment without one: litellm_settings.request_timeout, else
 // the REQUEST_TIMEOUT environment variable, else LiteLLM's default.
@@ -1014,4 +1062,83 @@ func (c *Config) UnsupportedKeys() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// The environment variables get_model_info reads to ask a provider's server for a model's info.
+const (
+	EnvOllamaAPIBase     = "OLLAMA_API_BASE"
+	EnvOllamaAPIKey      = "OLLAMA_API_KEY"
+	EnvLemonadeAPIBase   = "LEMONADE_API_BASE"
+	EnvLemonadeAPIKey    = "LEMONADE_API_KEY"
+	EnvMaxLRUCacheSize   = "DEFAULT_MAX_LRU_CACHE_SIZE"
+	defaultModelInfoTime = 6000.0
+)
+
+// ModelInfoServers are what get_model_info asks the ollama and lemonade servers for a model's info
+// with (see cost.ServerSettings), and the timeout of LiteLLM's module_level_client it asks them
+// with: litellm_settings.request_timeout when it is a number (httpx's default when it is written
+// otherwise, a string or null), else the REQUEST_TIMEOUT environment variable as get_env_float reads
+// it, else DEFAULT_REQUEST_TIMEOUT_SECONDS.
+func (c *Config) ModelInfoServers() (cost.ServerSettings, upstream.ModelInfoTimeout) {
+	settings := cost.ServerSettings{
+		OllamaAPIBase:     secretStr(EnvOllamaAPIBase),
+		OllamaAPIBaseTrue: strings.ToLower(cost.PythonStrip(os.Getenv(EnvOllamaAPIBase))) == "true",
+		OllamaAPIKey:      cmp.Or(os.Getenv(EnvOllamaAPIKey), secretStr(EnvOllamaAPIKey)),
+		LemonadeAPIBase:   secretStr(EnvLemonadeAPIBase),
+		LemonadeAPIKey:    secretStr(EnvLemonadeAPIKey),
+		CacheSize:         envInt(EnvMaxLRUCacheSize, cost.DefaultCacheSize),
+	}
+	timeout := upstream.ModelInfoTimeoutOf(defaultModelInfoTime)
+	if f, ok := envFloat(EnvRequestTimeout); ok {
+		timeout = upstream.ModelInfoTimeoutOf(f)
+	}
+	if n := c.requestTimeoutNode; n != nil {
+		switch n.ShortTag() {
+		case "!!int", "!!float":
+			timeout = upstream.ModelInfoTimeoutOf(float64(c.LiteLLMSettings.RequestTimeout))
+		default:
+			// litellm.request_timeout is not an int or a float: HTTPHandler's default
+			timeout = upstream.DefaultModelInfoTimeout
+		}
+	}
+	return settings, timeout
+}
+
+// secretStr is get_secret_str(name): the variable's value, "" when it is unset or a boolean ("true"
+// or "false" in any case, which get_secret reads as a bool).
+func secretStr(name string) string {
+	v := os.Getenv(name)
+	if l := strings.ToLower(cost.PythonStrip(v)); l == "true" || l == "false" {
+		return ""
+	}
+	return v
+}
+
+// envInt is get_env_int(name, def): the variable as Python's int reads it, def when it is unset,
+// blank or unparsable.
+func envInt(name string, def int) int {
+	v := cost.PythonStrip(os.Getenv(name))
+	if v == "" {
+		return def
+	}
+	n, ok := cost.PythonInt(v)
+	switch {
+	case !ok:
+		return def
+	case n.IsInt64() && n.Int64() <= math.MaxInt && n.Int64() >= math.MinInt:
+		return int(n.Int64())
+	case n.Sign() > 0:
+		return math.MaxInt
+	}
+	return math.MinInt
+}
+
+// envFloat is get_env_float_or_none(name): the variable as Python's float reads it, false when it is
+// unset, blank or unparsable.
+func envFloat(name string) (float64, bool) {
+	v := cost.PythonStrip(os.Getenv(name))
+	if v == "" {
+		return 0, false
+	}
+	return cost.PythonFloat(v)
 }

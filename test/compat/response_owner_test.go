@@ -461,7 +461,7 @@ func settingsPair(t *testing.T, name, settings string, environment ...string) (l
 	}
 	l, m = newProxy("litellm-"+name, ""), newProxy("meteor-llm-"+name, "")
 	for p, db := range map[*proxy]string{l: litellmDB.databaseURL, m: "sqlite://" + filepath.Join(dir, "keys.db")} {
-		p.databaseURL, p.settings, p.environment = db, settings, environment
+		p.databaseURL, p.settings, p.env = db, settings, environment
 		t.Cleanup(p.close)
 	}
 	var stopL, stopM func()

@@ -141,14 +141,10 @@ type call struct {
 	// answers with the routed model's own name, not the router's
 	routedGroup string
 	// items is what the client gets of the provider's objects, until it is recorded, unproven the objects the
-	// request names that may be others'; itemsRefusal is why the call may not send the items of its input, to a
+	// request names that may be others' (see notes); itemsRefusal is why the call may not send the items of its input, to a
 	// deployment that stores any
-	items    responseid.Output
-	unproven map[string]bool
-	// unprovenHistory is whether the call goes on from what is not known to be the caller's (see responseid.Addressed)
-	unprovenHistory bool
-	// namesUnproven is whether it names a container that is not, which a call that goes on from it may run in
-	namesUnproven bool
+	items responseid.Output
+	notes
 	// standIns are the ids the proxy wrote in place of the containers of earlier calls that are not the caller's
 	standIns     map[string]bool
 	itemsRefusal error
@@ -334,6 +330,9 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if c.itemsRefusal != nil && d.StoresResponses() {
 		return nil, router.Final(c.itemsRefusal)
 	}
+	for _, h := range clientHops(ctx) {
+		c.add(h.notes)
+	}
 	c.betas = nil
 	if d.Provider == llm.ProviderLocalJev {
 		// the call's own checks run while its chat calls answer it (they run none of their own). Their
@@ -459,7 +458,7 @@ func (c *call) routerCall(ctx context.Context) (router.Call, error) {
 		if err != nil {
 			return call, badRequest(name + ": " + err.Error())
 		}
-		if err := l.EachParams(func(params map[string]any) error { return c.authorizeHop(ctx, params) }); err != nil {
+		if err := l.EachTarget(func(t *router.Target) error { return c.authorizeHop(ctx, t) }); err != nil {
 			return call, err
 		}
 		*dst = &l
@@ -720,6 +719,7 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 			body["stream"] = true
 		}
 	}
+	given := c.operatorNames(ctx, params)
 	rewritten := c.bridge != nil
 	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
 		// what Azure's Responses API refuses, as LiteLLM leaves it out
@@ -733,11 +733,11 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 	// file by a URL, or what a tool keeps in a field that is raised. Converse has no containers, files and vector
 	// stores, and the arguments of a call are any names there.
 	if rewritten && c.upstreamPath() != llm.BedrockConversePath {
-		if err := c.s.vectorStores.Authorize(body, c.req.Auth, c.dropsParamsWith(params)); err != nil {
+		if err := c.s.vectorStores.Authorize(body, c.req.Auth, c.dropsParamsWith(params), false, given); err != nil {
 			return nil, router.Final(err)
 		}
 		responses := c.upstreamPath() == upstreamPath(hook.CallTypeResponses)
-		if items, err := c.authorizeNamed(ctx, body, responses); cmp.Or(err, items) != nil {
+		if items, err := c.authorizeNamed(ctx, body, responses, given); cmp.Or(err, items) != nil {
 			return nil, router.Final(cmp.Or(err, items))
 		}
 	}
@@ -1311,6 +1311,10 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	if c.refused {
 		// LiteLLM logs it before it reads what else the body says
 		p.Metadata.RequesterMetadata, p.BuiltInToolsParams.FileSearch = nil, nil
+	}
+	if c.opUnsent && c.in.CallType == hook.CallTypeGetResponses && c.deployment.StoresResponses() {
+		// LiteLLM reads the query of a response before it knows the provider
+		p.CustomLLMProvider = ""
 	}
 	return p
 }

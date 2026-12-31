@@ -91,8 +91,12 @@ func TestProxyRoutes(t *testing.T) {
 	if w := do(h, "DELETE", "/v1/responses/resp_1", "sk-1", "{"); w.Code != 400 || !strings.Contains(w.Body.String(), `"param":"request_body"`) || gw.last.Path != "" {
 		t.Errorf("delete with a body that is no JSON: %d %s", w.Code, w.Body.String())
 	}
+	// as LiteLLM lists them: created at its default time, with the mode and context window its
+	// model cost map has for gpt-4o, and none for a model it does not know
 	w := do(h, "GET", "/v1/models", "sk-1", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"id":"claude"`) {
+	want := `{"data":[{"created":1677610602,"id":"gpt","max_input_tokens":128000,"max_output_tokens":16384,"mode":"chat","object":"model","owned_by":"openai"},` +
+		`{"created":1677610602,"id":"claude","object":"model","owned_by":"openai"}],"object":"list"}`
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 		t.Errorf("models: %d %s", w.Code, w.Body.String())
 	}
 }
