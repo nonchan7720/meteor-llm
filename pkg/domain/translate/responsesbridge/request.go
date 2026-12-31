@@ -38,10 +38,10 @@ type builtRequest struct {
 func buildRequest(body map[string]any, model string, opts translate.RequestOptions) (*builtRequest, error) {
 	req := jsonvalue.CloneObject(body)
 	if jsonvalue.Truthy(req["previous_response_id"]) {
-		return nil, excluded("previous_response_id", "previous_response_id")
+		return nil, previousResponse()
 	}
 	if jsonvalue.Truthy(req["context_management"]) {
-		return nil, excluded("context_management", "context_management")
+		return nil, excluded("context_management")
 	}
 	if err := checkMessageRoles(req["input"]); err != nil {
 		return nil, err
@@ -259,14 +259,13 @@ func validateOutputConfig(model string, optional map[string]any) error {
 	switch effort {
 	case nil, "high", "medium", "low", "xhigh", "max":
 	default:
-		return invalidRequest("reasoning.effort "+describe(effort)+" is none of high, medium, low, xhigh and max",
-			"reasoning.effort")
+		return invalidRequest("reasoning.effort " + describe(effort) + " is none of high, medium, low, xhigh and max")
 	}
 	if effort == "max" && !isAdaptiveThinkingModel(model) && !supports(model, "supports_max_reasoning_effort") {
-		return invalidRequest("reasoning.effort max is not supported by model "+model, "reasoning.effort")
+		return invalidRequest("reasoning.effort max is not supported by model " + model)
 	}
 	if effort == "xhigh" && !supports(model, "supports_xhigh_reasoning_effort") {
-		return invalidRequest("reasoning.effort xhigh is not supported by model "+model, "reasoning.effort")
+		return invalidRequest("reasoning.effort xhigh is not supported by model " + model)
 	}
 	return nil
 }

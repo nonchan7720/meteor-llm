@@ -26,10 +26,10 @@ func ToChatRequest(body map[string]any, provider, model string) (messages []any,
 		return nil, nil, err
 	}
 	if jsonvalue.Truthy(req["previous_response_id"]) {
-		return nil, nil, excluded("previous_response_id", "previous_response_id")
+		return nil, nil, previousResponse()
 	}
 	if jsonvalue.Truthy(req["context_management"]) {
-		return nil, nil, excluded("context_management", "context_management")
+		return nil, nil, excluded("context_management")
 	}
 	if err := checkMessageRoles(req["input"]); err != nil {
 		return nil, nil, err
