@@ -1,7 +1,9 @@
 package proxy_test
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 )
 
@@ -50,6 +53,33 @@ func TestRefusedRetryIsWrittenPastGuard(t *testing.T) {
 				t.Errorf("headers %v", w.Header())
 			}
 		})
+	}
+}
+
+// A JSON answer that breaks off after a stream's message_start went out ends the stream with the failure.
+func TestBrokenAnswerEndsStartedStream(t *testing.T) {
+	t.Parallel()
+	for name, guards := range map[string]bool{"plain": false, "guarded": true} {
+		e := routedEnv(t, router.DefaultSettings())
+		if guards {
+			var seen []string
+			e = guardedEnv(t, postCall(&seen, ""))
+		}
+		e.gw.reply = replies(reply(200, "text/event-stream", messagesOverloaded), func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			return &llm.UpstreamResponse{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(io.MultiReader(strings.NewReader(`{"id":"msg_2",`), failReader{io.ErrUnexpectedEOF}))}, nil
+		})
+		w, err := e.create(t, hook.CallTypeAnthropicMessages, messagesRetried)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := clientTypes(t, w.Body.String()); w.Code != 200 || got != "message_start error" {
+			t.Errorf("%s: client stream %d %q", name, w.Code, got)
+		}
+		e.flush(t)
+		if len(e.rec.failures) != 2 || len(e.rec.successes) != 0 {
+			t.Errorf("%s: %d failures, %d successes logged", name, len(e.rec.failures), len(e.rec.successes))
+		}
 	}
 }
 

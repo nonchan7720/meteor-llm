@@ -274,7 +274,12 @@ func (c *call) run(ctx context.Context, w Sink) error {
 	resp := c.plain
 	defer func() { _ = resp.Body.Close() }()
 	c.endpoint = resp.URL
-	return c.complete(ctx, w, resp)
+	err = c.complete(ctx, w, resp)
+	if err != nil && !c.whole && (cs.started || len(cs.guarded) > 0) {
+		// the client has the message_start of a stream this answer took over from
+		return cs.failStarted(ctx, err)
+	}
+	return err
 }
 
 // attemptStream sends the call to the deployment the router picked (see attempt). A stream is read
