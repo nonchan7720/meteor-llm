@@ -81,7 +81,12 @@ func asMap(v any) (map[string]any, bool) {
 	return m, ok
 }
 
+// asList is v as a list. An object in the place of one is a list of that object: the translations read it so,
+// and a provider may, so no guardrail must miss it.
 func asList(v any) []any {
+	if m, ok := asMap(v); ok {
+		return []any{m}
+	}
 	l, _ := v.([]any)
 	return l
 }

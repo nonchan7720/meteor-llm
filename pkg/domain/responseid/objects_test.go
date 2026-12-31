@@ -61,8 +61,8 @@ func TestObjects(t *testing.T) {
 			`{"type":"text","text":"a","citations":[{"file_id":"x"}]},{"type":"bash_code_execution_tool_result","content":{"content":[{"type":"bash_code_execution_output","file_id":"x"}]}}]}]}`: "",
 		`{"input":[{"role":"assistant","content":[{"type":"output_text","annotations":[{"type":"container_file_citation","container_id":"x","file_id":"x"}]}]},` +
 			`{"type":"file_search_call","results":[{"file_id":"x"}]},{"type":"tool_search_call","arguments":{"container":"x"}}]}`: "",
-		`{"metadata":{"container_id":"x","file_id":"x"},"tools":[{"type":"function","parameters":{"default":{"container_id":"x"}}},{"type":"mcp","headers":{"container":"x"}}]}`: "",
-		`{"fallbacks":[{"model":"m","container":"x"}],"container":null,"tools":[{"container":""},{"file_id":7,"file_ids":"x","container_id":["x"]}]}`:                            "",
+		`{"client_metadata":{"container_id":"x"},"response_format":{"type":"json_object","response_schema":{"properties":{"file_id":"x"}}},"metadata":{"container_id":"x","file_id":"x"},"tools":[{"type":"function","parameters":{"default":{"container_id":"x"}}},{"type":"mcp","headers":{"container":"x"}}]}`: "",
+		`{"fallbacks":[{"model":"m","container":"x"}],"container":null,"tools":[{"container":""},{"file_id":7,"file_ids":"x","container_id":["x"]}]}`:                                                                                                                                                             "",
 	} {
 		n := responseid.Objects(fields(t, body))
 		var got []string

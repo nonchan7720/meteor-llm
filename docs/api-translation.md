@@ -96,7 +96,7 @@ Responses API の `input` には、保存されたレスポンスの発言・推
 - 中身がなく `id` だけのもの。OpenAI は `{"type": "image_generation_call", "id": "ig_..."}` だけで元の画像を使います。
 - `encrypted_content` がない `reasoning`。要約（`summary`）だけでは、OpenAI が保存した推論を使います。
 
-中身を付けて送り返す発言・推論・ツール呼び出しは、記録がない ID でも使えます。他人に返した記録しかない ID は、項目から消して送るので、プロバイダは保存した中身を探せません。ユーザーやチームが変わったキー、作り直したキー（`user_id` なし）でも、中身の付いた履歴をそのまま送り返して会話を続けられます。`encrypted_content` などの中身はそのまま送ります。
+中身を付けて送り返す発言・推論・ツール呼び出しは、記録がない ID でも使えます。他人に返した記録しかない ID は、項目から消して送るので、プロバイダは保存した中身を探せません。ID が必須の種類（`mcp_call`・`code_interpreter_call`・`file_search_call`・`web_search_call`・`image_generation_call` など）では、消す代わりに meteor-llm が作った ID に替えます。ユーザーやチームが変わったキー、作り直したキー（`user_id` なし）でも、中身の付いた履歴をそのまま送り返して会話を続けられます。`encrypted_content` などの中身はそのまま送ります。
 
 MCP の承認（`mcp_approval_response`）は、同じ `input` に承認の依頼（`mcp_approval_request`）があれば送ります。依頼の ID が他人の記録にあるときは、両方の ID を meteor-llm が作った同じ ID に替えます。依頼がなければ、依頼を ID だけで指定することになるので、他人の記録にある ID も、記録がない ID も 403 です。
 
@@ -120,7 +120,8 @@ OpenAI・Azure の `code_interpreter`・`shell` と、Anthropic のコード実�
 | `input` の中の過去の呼び出しのコンテナ（`code_interpreter_call.container_id`、`shell_call.environment.container_id`） | 送る | 別の ID に替えて送る | 別の ID に替えて送る |
 | Anthropic のコード実行が作ったファイル（`source.file_id`、`container_upload.file_id`、`input_file.file_id` など） | 送る | 403 | 送る |
 
-- `extra_body` の中と、リクエストの `fallbacks` などが上書きする値も同じように調べます。すべての API の呼び出し（トークン数を数える `POST /v1/messages/count_tokens` も）が対象です。
+- `extra_body` の中と、リクエストの `fallbacks` などが上書きする値も同じように調べます。すべての API の呼び出し（トークン数を数える `POST /v1/messages/count_tokens` も）が対象です。`POST /v1/systemone` だけは、`state` も `questions` もクライアントのデータでしかないので調べません。
+- 運用者が `router_settings.fallbacks` などに書いたコンテナは調べません。その呼び出しをした人の記録にもしません。
 - 過去の呼び出しのコンテナは、OpenAI が次の `container: {"type": "auto"}` で使い回すことがあります。替えた ID は meteor-llm が作ったもので、プロバイダには該当するコンテナがありません。キーを作り直しても、履歴を送り返して会話を続けられます。
 - 応答の `code_interpreter_call`・`shell_call`・引用（`container_file_citation`）のコンテナと、Messages API の `container`、コード実行の結果にあるファイルを、応答の項目と同じ表 `response_items` に同じ形（ID のハッシュ、持ち主、時刻）で記録します。書き込みは、項目の分と合わせて応答ごとに 1 回です。応答の `tools` がそのまま返す ID と、記録がないままリクエストが指定した ID は記録しません。
 - 応答の取得（`GET`）とキャンセルでは、応答の `tools` が ID で指すコンテナを記録しません。記録するのは、プロバイダが選んだコンテナ（`{"type": "auto"}`・`{"type": "container_auto"}`）か、バックグラウンドの応答のコンテナだけです。応答の項目もコンテナも、読んだ人ではなく、その応答を作った人のものとして記録します（チームの別の人や管理者が先に読んでも同じです）。作った人が分からない応答（暗号化していない ID）からは何も記録しません。
@@ -128,7 +129,7 @@ OpenAI・Azure の `code_interpreter`・`shell` と、Anthropic のコード実�
 - コンテナの記録は 30 日で使えなくなります。ファイルは消すまでプロバイダに残るので、その記録は消しません。
 - 記録がないファイル（プロバイダに直接アップロードしたものなど）はそのまま送ります。
 - 応答キャッシュは、自分が使えないコンテナや他人のファイルの ID が入った応答を返しません。その呼び出しはプロバイダに送り、自分のコンテナで動いた応答を返します。
-- 引用、ツールの引数、`metadata`、JSON Schema の中の文字列は、プロバイダがコンテナやファイルとして使わないので調べません。履歴（`messages`）の中のコード実行の結果に書かれた、作ったファイルの ID も同じです。
+- 引用、ツールの引数、`metadata`、`client_metadata`、JSON Schema の中の文字列は、プロバイダがコンテナやファイルとして使わないので調べません。履歴（`messages`）の中のコード実行の結果に書かれた、作ったファイルの ID も同じです。
 - `allow_unmanaged_response_ids: true` で、記録がないコンテナも許せますが、他人の記録があるものは許しません。`disable_responses_id_security: true` では、記録も確認もしません。
 - プロキシの外で作ったコンテナと、この機能がなかった版が返したコンテナは記録がないので 403 です。
 - 持ち主を調べられないとき（DB の停止など）は、コンテナかファイルの ID を含むリクエストに 503 を返し、プロバイダには送りません。

@@ -392,7 +392,7 @@ func TestItemsOfMessages(t *testing.T) {
 			}
 			_, body := e.gw.last(t)
 			item, _ := body["input"].([]any)[1].(map[string]any)
-			if _, kept := item["id"]; item["type"] != "mcp_call" || item["output"] != "mine" || kept != tt.kept {
+			if id, _ := item["id"].(string); item["type"] != "mcp_call" || item["output"] != "mine" || !strings.HasPrefix(id, "mcp_") || (id == "mcp_1") != tt.kept {
 				t.Errorf("%s: sent %v", tt.who.APIKeyHash, item)
 			}
 		}

@@ -203,3 +203,22 @@ func bedrockInvokeProvider(model string) string {
 	}
 	return ""
 }
+
+// BedrockBaseModel is get_bedrock_base_model: a Bedrock model id without its routing prefixes,
+// ARN, throughput and context suffixes and region.
+func BedrockBaseModel(model string) string { return bedrockBaseModel(model) }
+
+// BedrockStripRoutingPrefix is strip_bedrock_routing_prefix.
+func BedrockStripRoutingPrefix(model string) string { return bedrockStripRoutingPrefix(model) }
+
+// BedrockSplitRegionPath is split_bedrock_region_path: the region of a <region>/<model-id> path
+// and the id ("" for a model without one, then the model without its routing prefixes).
+func BedrockSplitRegionPath(model string) (region, id string) { return bedrockSplitRegionPath(model) }
+
+// BedrockModelOfARN is extract_model_name_from_bedrock_arn: the part after an ARN's last slash.
+func BedrockModelOfARN(model string) string {
+	if strings.Contains(strings.ToLower(model), "arn") {
+		return model[strings.LastIndex(model, "/")+1:]
+	}
+	return model
+}
