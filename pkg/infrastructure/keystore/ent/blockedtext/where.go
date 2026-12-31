@@ -119,6 +119,11 @@ func Model(v string) predicate.BlockedText {
 	return predicate.BlockedText(sql.FieldEQ(FieldModel, v))
 }
 
+// ExpiresAt applies equality check predicate on the "expires_at" field. It's identical to ExpiresAtEQ.
+func ExpiresAt(v time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldEQ(FieldExpiresAt, v))
+}
+
 // SealedText applies equality check predicate on the "sealed_text" field. It's identical to SealedTextEQ.
 func SealedText(v string) predicate.BlockedText {
 	return predicate.BlockedText(sql.FieldEQ(FieldSealedText, v))
@@ -812,6 +817,56 @@ func ModelEqualFold(v string) predicate.BlockedText {
 // ModelContainsFold applies the ContainsFold predicate on the "model" field.
 func ModelContainsFold(v string) predicate.BlockedText {
 	return predicate.BlockedText(sql.FieldContainsFold(FieldModel, v))
+}
+
+// ExpiresAtEQ applies the EQ predicate on the "expires_at" field.
+func ExpiresAtEQ(v time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldEQ(FieldExpiresAt, v))
+}
+
+// ExpiresAtNEQ applies the NEQ predicate on the "expires_at" field.
+func ExpiresAtNEQ(v time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldNEQ(FieldExpiresAt, v))
+}
+
+// ExpiresAtIn applies the In predicate on the "expires_at" field.
+func ExpiresAtIn(vs ...time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldIn(FieldExpiresAt, vs...))
+}
+
+// ExpiresAtNotIn applies the NotIn predicate on the "expires_at" field.
+func ExpiresAtNotIn(vs ...time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldNotIn(FieldExpiresAt, vs...))
+}
+
+// ExpiresAtGT applies the GT predicate on the "expires_at" field.
+func ExpiresAtGT(v time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldGT(FieldExpiresAt, v))
+}
+
+// ExpiresAtGTE applies the GTE predicate on the "expires_at" field.
+func ExpiresAtGTE(v time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldGTE(FieldExpiresAt, v))
+}
+
+// ExpiresAtLT applies the LT predicate on the "expires_at" field.
+func ExpiresAtLT(v time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldLT(FieldExpiresAt, v))
+}
+
+// ExpiresAtLTE applies the LTE predicate on the "expires_at" field.
+func ExpiresAtLTE(v time.Time) predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldLTE(FieldExpiresAt, v))
+}
+
+// ExpiresAtIsNil applies the IsNil predicate on the "expires_at" field.
+func ExpiresAtIsNil() predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldIsNull(FieldExpiresAt))
+}
+
+// ExpiresAtNotNil applies the NotNil predicate on the "expires_at" field.
+func ExpiresAtNotNil() predicate.BlockedText {
+	return predicate.BlockedText(sql.FieldNotNull(FieldExpiresAt))
 }
 
 // SealedTextEQ applies the EQ predicate on the "sealed_text" field.

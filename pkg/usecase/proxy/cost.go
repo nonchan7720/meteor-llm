@@ -243,7 +243,7 @@ func (c *call) charge() {
 		// charged already: by the stream that made it, or by an earlier read
 		return
 	}
-	c.hand(r)
+	c.hand(r, false)
 }
 
 // chargeSettled counts against the call's scopes what its guardrails and the chat calls of its LocalJev
@@ -255,18 +255,18 @@ func (c *call) chargeSettled() {
 		return
 	}
 	c.charged = true
-	c.hand(cost.Record{API: c.api(), Settled: settled, Guardrails: guardrails})
+	c.hand(cost.Record{API: c.api(), Settled: settled, Guardrails: guardrails}, false)
 }
 
-// hand hands r, a response of the call, to the tracker.
-func (c *call) hand(r cost.Record) {
+// hand hands r, a response of the call, to the tracker. early is whether the guardrails of the call may still check it.
+func (c *call) hand(r cost.Record, early bool) {
 	id, session := callback.CallID(c.req), callback.SessionID(c.req, spend.SessionOf(c.in.Header))
 	of := c
 	if c.classifies != nil {
 		// it is counted before the guardrails of the call it is made for are done
-		of = c.classifies
+		of, early = c.classifies, true
 	}
-	if len(of.loggingOnly()) > 0 || of != c && (of.mayRefuse() || callback.Guarded(of.req)) {
+	if len(of.loggingOnly()) > 0 || early && of.mayRefuse() || callback.Guarded(of.req) {
 		// they check the call once this is handed on
 		id, session = callback.SafeCallID(c.req), callback.SafeSessionID(of.req, session)
 	}
@@ -318,7 +318,7 @@ func (c *call) chargeCut(u *callback.CountedUsage) {
 	if r, ok := c.record(countedResponse(c.in.CallType, u)); ok {
 		// the answer is charged with them
 		r.Guardrails = 0
-		c.hand(r)
+		c.hand(r, true)
 	}
 }
 

@@ -3,12 +3,14 @@
 package safego
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // exitCode is that of a process the Go runtime ends for a panic.
@@ -43,7 +45,12 @@ func report(w io.Writer, r any) {
 			_, _ = fmt.Fprintf(w, "a goroutine panicked (%T), and logging it did too (%T)\n", r, again)
 		}
 	}()
-	slog.Error("a goroutine panicked: the process ends", "panic", r, "stack", stack())
+	line := slog.NewRecord(time.Now(), slog.LevelError, "a goroutine panicked: the process ends", 0)
+	line.Add("panic", r, "stack", stack())
+	// not through the logger, whose level may leave out errors: the process would end without a word
+	if err := slog.Default().Handler().Handle(context.Background(), line); err != nil {
+		_, _ = fmt.Fprintf(w, "a goroutine panicked (%T), and logging it failed (%T)\n", r, err)
+	}
 }
 
 // stack is where the goroutine that Guard reports is: its functions and lines, without the arguments debug.Stack prints.

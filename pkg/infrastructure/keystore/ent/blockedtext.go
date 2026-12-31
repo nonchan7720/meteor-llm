@@ -39,6 +39,8 @@ type BlockedText struct {
 	CallType string `json:"call_type,omitempty"`
 	// Model holds the value of the "model" field.
 	Model string `json:"model,omitempty"`
+	// ExpiresAt holds the value of the "expires_at" field.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// SealedText holds the value of the "sealed_text" field.
 	SealedText   string `json:"-"`
 	selectValues sql.SelectValues
@@ -51,7 +53,7 @@ func (*BlockedText) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case blockedtext.FieldID, blockedtext.FieldCallID, blockedtext.FieldKeyHash, blockedtext.FieldKeyAlias, blockedtext.FieldUserID, blockedtext.FieldTeamID, blockedtext.FieldGuardrailName, blockedtext.FieldGuardrailMode, blockedtext.FieldDirection, blockedtext.FieldCallType, blockedtext.FieldModel, blockedtext.FieldSealedText:
 			values[i] = new(sql.NullString)
-		case blockedtext.FieldCreatedAt:
+		case blockedtext.FieldCreatedAt, blockedtext.FieldExpiresAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -140,6 +142,13 @@ func (_m *BlockedText) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Model = value.String
 			}
+		case blockedtext.FieldExpiresAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field expires_at", values[i])
+			} else if value.Valid {
+				_m.ExpiresAt = new(time.Time)
+				*_m.ExpiresAt = value.Time
+			}
 		case blockedtext.FieldSealedText:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field sealed_text", values[i])
@@ -214,6 +223,11 @@ func (_m *BlockedText) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("model=")
 	builder.WriteString(_m.Model)
+	builder.WriteString(", ")
+	if v := _m.ExpiresAt; v != nil {
+		builder.WriteString("expires_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("sealed_text=<sensitive>")
 	builder.WriteByte(')')

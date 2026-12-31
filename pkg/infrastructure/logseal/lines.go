@@ -13,7 +13,7 @@ import (
 )
 
 // sealedValue is an encrypted value with the backslashes and the quote that open the JSON string it is, if any.
-var sealedValue = regexp.MustCompile(`(\\*")?` + prefix + `[0-9a-f]{16}:[A-Za-z0-9_-]+`)
+var sealedValue = regexp.MustCompile(`(\\*")?` + prefix + `[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]+`)
 
 // Lines copies the log r to w line by line, each as soon as it is read, with the values o opens replaced by
 // their texts; the ones it does not open stay, and are counted. A line of JSON stays one: a text is escaped for

@@ -125,12 +125,12 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 | セッション ID・トレース ID（`trace_id`・`session_id`、`x-litellm-session-id`・`x-litellm-trace-id`・`x-<vendor>-session-id`・`x-request-id`・`tracestate` などのヘッダー） | 同じです。`traceparent` と `x-amzn-trace-id` は、決まった形なら残します |
 | `cost_breakdown.service_tier` | 知られた階層の名前だけ残します |
 | `cache_key` | `null`（リクエストのハッシュのため） |
-| `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面が呼び出しの文章を引用しているときは、その部分を `[blocked by guardrail]` にします。短い文章は単語として、長い文章の中の数字を含む語（暗証番号やパスワードなど）は語だけでも探します。検出した箇所（`match`・`regex`）と、Bedrock の自動推論が文章から作った文（`naturalLanguage`・`logic`・`untranslatedPremises`・`untranslatedClaims`）は載せません |
+| `guardrail_information`・`status_fields`・エラー | どのガードレールがなぜ止めたかは残します。文面が呼び出しの文章を引用しているときは、その部分を `[blocked by guardrail]` にします。短い文章は単語として、長い文章の中の数字を含む語（暗証番号やパスワードなど）は語だけでも探します。文章の数が極端に多く、探しきれないときは、残りの文面をすべて `[blocked by guardrail]` にします。検出した箇所（`match`・`regex`）と、Bedrock の自動推論が文章から作った文（`naturalLanguage`・`logic`・`untranslatedPremises`・`untranslatedClaims`）は載せません |
 | `applied_guardrails` | 設定にあるガードレールだけ（リクエストの `guardrails` に書かれた知らない名前は載せません） |
 
 - 応答だけがブロックされたときも、入力を載せません。応答は入力の文章を繰り返すことが多いためです。
 - ブロックより前に失敗した試行（リトライ・フォールバックの前）と、オートルーターの分類の呼び出しのログも同じ扱いです。`during_call`・`post_call`・`logging_only` のガードレールが付く呼び出しでは、これらのログを呼び出しが終わるまで待ってから送ります。
-- `logging_only` のガードレールは呼び出しを止めないので、クライアントには応答がそのまま届き、ログは成功のままです。リクエストと応答のどちらをブロックしても、ログには両方とも載せません。
+- `logging_only` のガードレールは呼び出しを止めないので、クライアントには応答がそのまま届き、ログは成功のままです。リクエストと応答のどちらをブロックしても、ログには両方とも載せません。伏せ字にした文章の数が元と合わず、元の場所に戻せないときも、ブロックと同じ扱いです。
 - `logging_only` のガードレールが内部の不具合（panic）で止まったときは、そのガードレールだけの失敗として記録し、ほかのガードレールの検査は続けます。ログの検査そのものが途中で終わったときは、何が書いてあるか確かめられないので、ブロックした呼び出しと同じログにします。
 - `logging_only` が検査するのは成功した呼び出しだけです。どの試行も失敗した呼び出しは検査しないので、ログには文章が残ります。
 - 伏せ字にした（マスクした）だけの呼び出しは対象外で、伏せ字にした後の文章を載せます。
@@ -140,9 +140,9 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 呼び出し・セッション・トレースの ID はクライアントが自由に決められるので、文章を符号化したり分けたりして書くことができます。そのため、ガードレールがブロックした呼び出しと伏せ字にした呼び出しのログでは、UUID でない ID と、呼び出しの文章と同じ ID を、プロキシが作った UUID に置き換えます。クライアントに返す `x-litellm-call-id` は変わりません。
 
 - 置き換える場所は、上の表の項目のほか、伏せ字にした呼び出しのログに残るメタデータとパラメーター（`session_id`・`trace_id`・`litellm_session_id` のような名前の項目）と、その ID を含むタグ・`end_user`・`User-Agent` です。OTel などのコールバックにも同じものを渡します。
-- セッション ID とトレース ID は、同じ ID なら同じ UUID になります（秘密の鍵による HMAC-SHA256 です）。元の ID は分かりませんが、ブロックされた呼び出しをセッションごとにまとめることはできます。鍵は環境変数 `LITELLM_SALT_KEY` から作ります（下の「[鍵](#鍵)」と同じく scrypt を使います）。未設定か空ならプロセスごとに乱数で作るので、再起動した後と、ほかのインスタンスでは別の UUID になります。master key からは作りません。
+- セッション ID とトレース ID は、同じ ID なら同じ UUID になります（秘密の鍵による HMAC-SHA256 です）。元の ID は分かりませんが、ブロックされた呼び出しをセッションごとにまとめることはできます。鍵は環境変数 `LITELLM_SALT_KEY` から作ります（下の「[鍵](#鍵)」と同じく scrypt を使いますが、どのインスタンスでも同じ鍵になるように、salt は固定です）。未設定か空（空白だけのときも同じ）ならプロセスごとに乱数で作るので、再起動した後と、ほかのインスタンスでは別の UUID になります。master key からは作りません。
 - 呼び出しの ID は、同じ ID の別の呼び出しでも別の UUID になります。
-- [コスト集計のキュー](cost.md#集計のキュー)に送る ID とセッションも同じです。`logging_only` のガードレールが付く呼び出しは、検査が集計の後になるので、ブロックされなくても置き換えます。
+- [コスト集計のキュー](cost.md#集計のキュー)に送る ID とセッションも同じです。`logging_only` のガードレールが付く呼び出しは、検査が集計の後になるので、ブロックされなくても置き換えます。`during_call`・`post_call` のガードレールが付く呼び出しで、途中で切れてフォールバックが引き継いだストリームの分も同じです。
 
 ### ブロックした文章の保存
 
@@ -159,11 +159,12 @@ DB（`general_settings.database_url` か `DATABASE_URL`）があれば、ログ�
 | `guardrail_name`・`guardrail_mode` | 止めたガードレールと、そのとき（`pre_call` / `during_call` / `post_call` / `logging_only`） |
 | `direction` | 入力を止めたら `input`、応答を止めたら `output` |
 | `call_type`・`model` | 呼び出しの種類と、クライアントが指定したモデル |
+| `expires_at` | 削除してよくなる時刻。下の「[保存期間](#保存期間)」 |
 | `sealed_text` | 暗号化した文章 |
 
-暗号化した中身は JSON です。`texts` はガードレールが止めた文章、`request` はリクエストの会話です（長い base64 は大きさに置き換えます）。前のガードレールが伏せ字にした部分は、伏せ字のまま入ります。1 件で保存する文章は 1 MiB までで、超えた分は切り捨てて `"truncated": true` を付けます。
+暗号化した中身は JSON です。`texts` はガードレールが止めた文章、`request` はリクエストの会話です（長い base64 は大きさに置き換えます）。前のガードレールが伏せ字にした部分は、伏せ字のまま入ります。1 件で保存する量は、暗号化する前の JSON で 1 MiB までで、超えた分は切り捨てて `"truncated": true` を付けます。
 
-書き込みはバックグラウンドで行い、応答を待たせません。失敗すると 3 回まで試し、それでも書けなければ文章を含まないエラーをログに出して捨てます。書き込みを待てるのは 1000 件・64 MiB までで、超えた分も同じように捨てます。書けなくても、ブロックした呼び出しを通すことはありません。停止時は、待っている分を書いてから終わります。
+書き込みはバックグラウンドで行い、応答を待たせません。失敗すると 3 回まで試し、それでも書けなければ文章を含まないエラーをログに出して捨てます。書き込みを待てるのは 1000 件・64 MiB までで、超えた分も同じように捨てます。書けなくても、ブロックした呼び出しを通すことはありません。停止時は、待っている分を書いてから終わります。ほかの後始末（コールバックの送信など）に時間がかかっても、この書き込みには 10 秒以上を残します。
 
 #### 保存期間
 
@@ -175,25 +176,26 @@ general_settings:
   maximum_blocked_texts_retention_interval: 1d   # 古い行を消す間隔（既定 1d）
 ```
 
-- 期間は `<数><単位>` で書きます。単位は `s`・`m`・`h`・`d`・`w`・`mo`（暦の月）で、`daily`・`weekly`・`monthly` なども使えます。`maximum_blocked_texts_retention_period: 90` のような単位のない数は日数です（間隔には単位が必要です）。
+- 期間は `<数><単位>` を 1 つだけ書きます（`2w3d` のような組み合わせは起動時にエラーにします）。単位は `s`・`m`・`h`・`d`・`w`・`mo`（暦の月。1/31 の `1mo` 後は 2 月の末日）で、`daily`・`weekly`・`monthly` なども使えます。`maximum_blocked_texts_retention_period: 90` のような単位のない数は日数です（間隔には単位が必要です）。
 - 読めない値、0、空の値は起動時にエラーにします。無期限に残す設定はありません。長く残すときは `3650d` のように書いてください。
-- 起動時と、そのあと間隔ごとに、`created_at` が期間より前の行を古い順に 1000 件ずつ消します。失敗したときは、次の間隔か 10 分後の早いほうでもう一度試します。プロキシを何台動かしても構いません（各プロセスが消しに行きますが、同じ行を消しても害はありません）。
-- 期間を短くすると、次に起動したときに、すでに保存した行も新しい期間で消えます。
+- 削除してよくなる時刻は、書くときに行の `expires_at` に入れます。起動時と、そのあと間隔ごとに、`expires_at` を過ぎた行を、どのプロセスが書いたものでも、早い順に 1000 件ずつ消します。失敗したときは、次の間隔か 10 分後の早いほうでもう一度試します。プロキシを何台動かしても構いません（各プロセスが消しに行きますが、同じ行を消しても害はありません）。
+- 期間は、行を書いたプロセスの設定で決まります。同じ DB を使うプロセスごとに期間が違っても、それぞれが書いた行の期間が守られます。設定を変えても、すでに保存した行の期間は変わりません（早く消すときは、DB で行を削除してください。`expires_at` を書き換えると復号できなくなります）。
 
 #### 鍵
 
-鍵は環境変数 `LITELLM_SALT_KEY` から作ります。未設定か空なら、master key（複数あるときは先頭のもの）から作ります。どちらも、推測されにくい長い乱数にしてください（例: `openssl rand -hex 32`）。
+鍵は環境変数 `LITELLM_SALT_KEY` から作ります。未設定か空（空白だけのときも同じ）なら、master key（複数あるときは先頭のもの）から作ります。どちらも、推測されにくい長い乱数にしてください（例: `openssl rand -hex 32`）。
 
-**鍵を変えると、それまでの行は新しい鍵では読めません。** 古い行を読む必要があるなら、古い `LITELLM_SALT_KEY`（または master key）を保管してください。`sealed_text` の 2 番目の部分（鍵 ID）で、どの鍵の行かを見分けられます。master key を入れ替える運用なら、`LITELLM_SALT_KEY` を設定しておくと影響を受けません。
+**鍵を変えると、それまでの行は新しい鍵では読めません。** 古い行を読む必要があるなら、古い `LITELLM_SALT_KEY`（または master key）を保管してください。どの鍵の行かは行に書いていないので、鍵を順に試します（違う鍵では復号に失敗します）。master key を入れ替える運用なら、`LITELLM_SALT_KEY` を設定しておくと影響を受けません。
 
 #### 暗号の形式
 
-`sealed_text` は `v1.<鍵 ID>.<本体>` です。
+`sealed_text` は `v1.<salt>.<本体>` です。
 
 - 方式は AES-256-GCM です。本体は nonce（12 バイトの乱数）、暗号文、認証タグ（16 バイト）をこの順につなぎ、パディングなしの base64url にしたものです。
-- まず、鍵の元（`LITELLM_SALT_KEY` か master key）から scrypt（salt は `meteor-llm/blocked-texts/v1`、N=32768、r=8、p=3）で 32 バイトの値を作ります。DB を読める人が、鍵 ID や認証タグを使って鍵の元を総当たりで推測するのを遅くするためです。起動時に 1 回だけ計算します（メモリ 32 MiB、0.数秒）。
-- 鍵は、その値から HKDF-SHA256（salt なし、info は `meteor-llm/blocked-texts/v1/aes-256-gcm`）で作る 32 バイトです。鍵 ID は info を `meteor-llm/blocked-texts/v1/key-id` にした 8 バイトの hex です。
-- 追加認証データ（AAD）は、`v1`、鍵 ID、`id`、`call_id`、`created_at`（1970 年からのマイクロ秒）、`key_hash`、`key_alias`、`user_id`、`team_id`、`guardrail_name`、`guardrail_mode`、`direction`、`call_type`、`model` を、それぞれ `<UTF-8 のバイト数>:<値>,` の形でつないだものです。そのため、列を 1 つでも書き換えたり、別の行の `sealed_text` と入れ替えたりすると復号に失敗します。
+- salt は、プロセスが起動するたびに作る 16 バイトの乱数です（同じくパディングなしの base64url）。同じプロセスが書いた行では同じです。
+- まず、鍵の元（`LITELLM_SALT_KEY` か master key）から scrypt（この salt、N=32768、r=8、p=3）で 32 バイトの値を作ります。DB を読める人が、認証タグを使って鍵の元を総当たりで推測するのを遅くするためです。salt が乱数なので、推測の表を先に作っておくこともできません。起動時に 1 回だけ計算します（メモリ 32 MiB、0.数秒）。
+- 鍵は、その値から HKDF-SHA256（salt なし、info は `meteor-llm/blocked-texts/v1/aes-256-gcm`）で作る 32 バイトです。
+- 追加認証データ（AAD）は、`v1`、salt（`sealed_text` にある文字列のまま）、`id`、`call_id`、`created_at`（1970 年からのマイクロ秒）、`key_hash`、`key_alias`、`user_id`、`team_id`、`guardrail_name`、`guardrail_mode`、`direction`、`call_type`、`model`、`expires_at`（`created_at` と同じ形。空の列は空文字列）を、それぞれ `<UTF-8 のバイト数>:<値>,` の形でつないだものです。そのため、列を 1 つでも書き換えたり、別の行の `sealed_text` と入れ替えたりすると復号に失敗します。
 
 DB と鍵があれば、次の Python で復号できます（`cryptography` が必要です）。
 
@@ -208,15 +210,16 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
 def decrypt(secret: str, row: dict) -> str:
-    """row は blocked_texts の 1 行（列名: 値）。created_at はタイムゾーン付きの datetime。"""
-    version, key_id, body = row["sealed_text"].split(".")
-    root = hashlib.scrypt(secret.encode(), salt=b"meteor-llm/blocked-texts/v1", n=32768, r=8, p=3, maxmem=64 << 20, dklen=32)
+    """row は blocked_texts の 1 行（列名: 値）。created_at と expires_at はタイムゾーン付きの datetime（expires_at は None も可）。"""
+    version, salt, body = row["sealed_text"].split(".")
+    unpadded = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    root = hashlib.scrypt(secret.encode(), salt=unpadded(salt), n=32768, r=8, p=3, maxmem=64 << 20, dklen=32)
     key = HKDF(SHA256(), 32, None, b"meteor-llm/blocked-texts/v1/aes-256-gcm").derive(root)
-    at = (row["created_at"] - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)
+    micros = lambda t: str((t - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)) if t else ""
     columns = ["key_hash", "key_alias", "user_id", "team_id", "guardrail_name", "guardrail_mode", "direction", "call_type", "model"]
-    values = [version, key_id, row["id"], row["call_id"], str(at)] + [row[c] for c in columns]
+    values = [version, salt, row["id"], row["call_id"], micros(row["created_at"])] + [row[c] for c in columns] + [micros(row["expires_at"])]
     aad = "".join(f"{len(v.encode())}:{v}," for v in values).encode()
-    data = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+    data = unpadded(body)
     return AESGCM(key).decrypt(data[:12], data[12:], aad).decode()
 ```
 

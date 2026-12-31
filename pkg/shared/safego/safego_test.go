@@ -25,7 +25,8 @@ type logged struct{}
 func (logged) String() string { panic("the secret plan of the log") }
 
 func TestMain(m *testing.M) {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	// no level of the log hides a panic
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError + 4})))
 	switch os.Getenv(asProgram) {
 	case "":
 		os.Exit(m.Run())
