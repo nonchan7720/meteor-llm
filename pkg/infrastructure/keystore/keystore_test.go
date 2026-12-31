@@ -249,6 +249,19 @@ func TestOpenNeverShowsThePassword(t *testing.T) {
 	}
 }
 
+// An @ in the query, which may end a password, is told as the cause.
+func TestOpenTellsOfAnAtInTheQuery(t *testing.T) {
+	for url, told := range map[string]bool{
+		"postgresql://db:5432/litellm?application_name=me@s3cret": true, "mysql://db/litellm?x=me@s3cret": true,
+		"postgresql://db:12/s3cret@db/litellm": false,
+	} {
+		_, err := keystore.Open(t.Context(), url)
+		if err == nil || strings.Contains(err.Error(), "query has an @") != told || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("Open(%q): %v", url, err)
+		}
+	}
+}
+
 func TestOpenRejects(t *testing.T) {
 	for _, url := range []string{"", "redis://localhost", "mysql://", "postgres://"} {
 		if _, err := keystore.Open(context.Background(), url); err == nil {

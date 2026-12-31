@@ -68,7 +68,11 @@ func (h hook) masked(err error) error {
 	}
 	text := err.Error()
 	if masked := h.shown.Mask(text, false); masked != text {
-		return &maskedError{masked, func(target error) bool { return errors.Is(err, target) }}
+		hidden := maskedError{masked, func(target error) bool { return errors.Is(err, target) }}
+		if _, ok := errors.AsType[redis.Error](err); ok {
+			return &maskedAnswer{hidden}
+		}
+		return &hidden
 	}
 	return err
 }
@@ -82,3 +86,9 @@ type maskedError struct {
 
 func (e *maskedError) Error() string        { return e.text }
 func (e *maskedError) Is(target error) bool { return e.is(target) }
+
+// maskedAnswer is a maskedError that a Redis answered with, which go-redis has to know (redis.Error): it sends AUTH only
+// after such an answer to HELLO.
+type maskedAnswer struct{ maskedError }
+
+func (*maskedAnswer) RedisError() {}

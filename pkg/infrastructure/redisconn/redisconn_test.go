@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,8 +59,8 @@ func TestParseURL(t *testing.T) {
 	}
 }
 
-// knowsNothing is a Redis that refuses every command as Redis does one it does not know.
-func knowsNothing(t *testing.T) string {
+// knows is a Redis that answers each of the commands with OK, and refuses any other as Redis does one it does not know.
+func knows(t *testing.T, commands ...string) string {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +77,9 @@ func knowsNothing(t *testing.T) string {
 				in.Scan()
 				args = append(args, "`"+in.Text()+"`")
 			}
-			if n > 0 {
+			if n > 0 && slices.Contains(commands, strings.ToUpper(strings.Join(args, " "))) {
+				_, _ = io.WriteString(c, "+OK\r\n")
+			} else if n > 0 {
 				_, _ = fmt.Fprintf(c, "-ERR unknown command %s, with args beginning with: %s, \r\n", args[0], strings.Join(args[1:], ", "))
 			}
 		}
@@ -96,7 +99,7 @@ func knowsNothing(t *testing.T) string {
 // Nor does the answer of a Redis that does not know AUTH.
 func TestHidePassword(t *testing.T) {
 	t.Parallel()
-	addr := knowsNothing(t)
+	addr := knows(t)
 	for name, connect := range connect {
 		if err := connect(t, "redis://:hunter2@"+addr); err == nil || !strings.Contains(err.Error(), "`REDACTED`") || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", name, err)
@@ -115,6 +118,23 @@ func TestHidePassword(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "`REDACTED`") || strings.Contains(err.Error(), "hunter2") {
 			t.Error(err)
 		}
+	}
+}
+
+// A Redis before 6 knows no HELLO, whose arguments it quotes: the client then sends the password with AUTH.
+func TestHidePasswordOfARedisWithoutHello(t *testing.T) {
+	t.Parallel()
+	addr := knows(t, "`AUTH` `HUNTER2`", "`SET` `K` `V`")
+	c := redis.NewClient(&redis.Options{Addr: addr, Password: "hunter2", MaxRetries: -1})
+	defer func() { _ = c.Close() }()
+	redisconn.HidePassword(c)
+	if err := c.Set(t.Context(), "k", "v", 0).Err(); err != nil {
+		t.Error(err)
+	}
+	// an error of Redis is still one, and shows no more of the one it was
+	err := c.Get(t.Context(), "hunter2").Err()
+	if _, ok := errors.AsType[redis.Error](err); !ok || errors.Unwrap(err) != nil || strings.Contains(fmt.Sprintf("%v %+v %#v", err, err, err), "hunter2") {
+		t.Errorf("%#v", err)
 	}
 }
 
@@ -165,6 +185,9 @@ func TestHidePasswordInErrorsOfTheClient(t *testing.T) {
 		err := c.Get(t.Context(), "k").Err()
 		if !errors.Is(err, io.ErrUnexpectedEOF) || !errors.Is(err, cause) || errors.Unwrap(err) != nil {
 			t.Errorf("%s: %v", password, err)
+		}
+		if _, ok := errors.AsType[redis.Error](err); ok {
+			t.Errorf("%s: %v is no error of Redis", password, err)
 		}
 		if text := fmt.Sprintf("%v %+v %#v", err, err, err); strings.Contains(text, password+": ") {
 			t.Error(text)
