@@ -10,10 +10,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cachereplay"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
@@ -26,6 +28,8 @@ type memStore struct {
 	mu   sync.Mutex
 	m    map[string][]byte
 	ttls map[string]time.Duration
+	// sets are the writes
+	sets int
 }
 
 func (s *memStore) Get(_ context.Context, key string) ([]byte, bool, error) {
@@ -39,6 +43,7 @@ func (s *memStore) Set(_ context.Context, key string, value []byte, ttl time.Dur
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.m[key], s.ttls[key] = value, ttl
+	s.sets++
 	return nil
 }
 
@@ -62,7 +67,7 @@ type cacheEnv struct {
 	store *memStore
 }
 
-func newCacheEnv(t *testing.T, share float64) *cacheEnv {
+func newCacheEnv(t *testing.T, share float64, gs ...guardrail.Guardrail) *cacheEnv {
 	t.Helper()
 	rec := &recorder{}
 	cbs := callback.NewManager(slog.New(slog.DiscardHandler))
@@ -76,7 +81,7 @@ func newCacheEnv(t *testing.T, share float64) *cacheEnv {
 	store := &memStore{m: map[string][]byte{}, ttls: map[string]time.Duration{}}
 	settings := responsecache.Settings{Mode: responsecache.ModeDefaultOn, CallTypes: responsecache.DefaultCallTypes,
 		MaxMessages: responsecache.DefaultMaxMessages, TTL: 30 * time.Second}
-	svc := proxy.New(deployments, gw, nil, cbs, proxy.WithRouter(r), proxy.WithResponseCache(settings, store, share))
+	svc := proxy.New(deployments, gw, gs, cbs, proxy.WithRouter(r), proxy.WithResponseCache(settings, store, share))
 	return &cacheEnv{env: &env{svc: svc, gw: gw, rec: rec, cbs: cbs}, store: store}
 }
 
@@ -265,6 +270,44 @@ func TestResponseCacheStream(t *testing.T) {
 	}
 	if hits != 1 {
 		t.Errorf("logged %d hits, want 1", hits)
+	}
+}
+
+// An answer that a guardrail refused in the events of its stream is not stored.
+func TestResponseCacheRefusedStream(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, refusedStreamIsNotStored)
+}
+
+func refusedStreamIsNotStored(t *testing.T) {
+	refuse := true
+	g := &guard{base: guardrail.Base{Name: "g", Mode: guardrail.Mode{guardrail.PostCall}, DefaultOn: true, MaskResponseContent: true},
+		apply: func(in guardrail.Inputs, _ guardrail.InputType) (guardrail.Inputs, error) {
+			if refuse {
+				return in, &hook.HTTPError{StatusCode: 400, Detail: map[string]any{"error": "refused"}}
+			}
+			return in, nil
+		}}
+	e := newCacheEnv(t, 0, g)
+	e.gw.reply = reply(200, "text/event-stream", anthropicStream)
+	body := `{"model":"claude","stream":true,"max_tokens":8,"messages":[{"role":"user","content":"hi"}]}`
+	call := func() string {
+		return e.callAs(t, hook.CallTypeAnthropicMessages, "/v1/messages", "k", body, nil).Body.String()
+	}
+	// stored waits for the writes under way, which do not hold the call up
+	stored := func() int {
+		synctest.Wait()
+		return e.store.sets
+	}
+	if got := call(); !strings.Contains(got, "guardrail_error") || stored() != 0 {
+		t.Fatalf("stored %d times, answer %s", stored(), got)
+	}
+	refuse = false
+	if got := call(); strings.Contains(got, "guardrail_error") || e.upstreamCalls() != 2 {
+		t.Errorf("%d calls of the provider, answer %s", e.upstreamCalls(), got)
+	}
+	if n := stored(); n != 1 {
+		t.Errorf("the allowed answer was stored %d times", n)
 	}
 }
 

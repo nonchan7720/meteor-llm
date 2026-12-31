@@ -1,8 +1,11 @@
 package apiformat
 
 import (
+	"encoding/base64"
 	"maps"
+	"slices"
 	"sort"
+	"time"
 )
 
 // The OpenAI Chat Completions API (POST /v1/chat/completions).
@@ -85,7 +88,8 @@ func chatAttachments(body map[string]any) []string {
 	return out
 }
 
-// chatResponseSlots: the non-empty string content of each choice's message.
+// chatResponseSlots: each choice's message: its non-empty content (a string, or the texts of its
+// parts) and its refusal.
 func chatResponseSlots(resp map[string]any) []Slot {
 	var slots []Slot
 	for _, c := range asList(resp["choices"]) {
@@ -93,12 +97,34 @@ func chatResponseSlots(resp map[string]any) []Slot {
 		if !ok {
 			continue
 		}
+		add := func(s Slot) {
+			set := s.Set
+			s.Set = func(v string) {
+				set(v)
+				if choice["logprobs"] != nil {
+					// they name the tokens of the original
+					choice["logprobs"] = nil
+				}
+			}
+			slots = append(slots, s)
+		}
 		msg, ok := asMap(choice["message"])
 		if !ok {
 			continue
 		}
 		if s, ok := fieldSlot(msg, "content"); ok && s.Text != "" {
-			slots = append(slots, s)
+			add(s)
+		} else if !ok {
+			for _, p := range asList(msg["content"]) {
+				if part, ok := asMap(p); ok {
+					if s, ok := fieldSlot(part, "text"); ok && s.Text != "" {
+						add(s)
+					}
+				}
+			}
+		}
+		if s, ok := fieldSlot(msg, "refusal"); ok && s.Text != "" {
+			add(s)
 		}
 	}
 	return slots
@@ -141,6 +167,12 @@ type chatChoice struct {
 	finish  any
 	// calls are the tool calls of the message by their index
 	calls map[int]map[string]any
+	// thinking is the text of the thinking block that has not ended
+	thinking string
+	// sound is the spoken answer so far
+	sound []byte
+	// citations are the citations of its provider_specific_fields
+	citations []any
 }
 
 // addChat adds a chunk of a Chat Completions stream: the deltas of its choices are appended to the
@@ -150,7 +182,7 @@ func (a *StreamAssembler) addChat(ev map[string]any) {
 	if a.response == nil {
 		a.response = map[string]any{"object": "chat.completion", "system_fingerprint": nil}
 	}
-	for _, k := range []string{"id", "created", "model", "system_fingerprint"} {
+	for _, k := range []string{"id", "created", "model", "system_fingerprint", "service_tier"} {
 		if v, ok := ev[k]; ok && v != nil && v != "" {
 			a.response[k] = v
 		}
@@ -197,10 +229,17 @@ func (a *StreamAssembler) addChat(ev map[string]any) {
 				if s, ok := v.(string); ok && s != "" {
 					ch.message["role"] = s
 				}
-			default:
-				if v != nil {
-					ch.message[k] = v
+			case "function_call":
+				if f, ok := asMap(v); ok {
+					called, ok := asMap(ch.message[k])
+					if !ok {
+						called = map[string]any{"name": f["name"], "arguments": ""}
+						ch.message[k] = called
+					}
+					appendString(called, "arguments", f["arguments"])
 				}
+			default:
+				ch.addField(k, v, delta)
 			}
 		}
 	}
@@ -217,6 +256,113 @@ func (a *StreamAssembler) chatChoice(index int) *chatChoice {
 		a.chat[index] = ch
 	}
 	return ch
+}
+
+// addField joins a field of delta that is neither text nor a call to the message, as LiteLLM's stream_chunk_builder
+// does. A field it does not know is in no message.
+func (ch *chatChoice) addField(k string, v any, delta map[string]any) {
+	switch k {
+	case "reasoning":
+		if s, ok := v.(string); ok && delta["reasoning_content"] == nil {
+			appendString(ch.message, "reasoning_content", s)
+		}
+	case "thinking_blocks":
+		for _, b := range asList(v) {
+			if block, ok := asMap(b); ok {
+				ch.addThinking(block)
+			}
+		}
+	case "images", "reasoning_items":
+		ch.addEntries(ch.message, k, asList(v)...)
+	case "annotations":
+		for _, a := range asList(v) {
+			if annotation, _ := asMap(a); annotation["type"] == nil || annotation["type"] == "url_citation" {
+				ch.addEntries(ch.message, k, a)
+			} else {
+				ch.addEntries(ch.providerFields(), k, a)
+			}
+		}
+	case "audio":
+		if part, ok := asMap(v); ok {
+			ch.addAudio(part)
+		}
+	case "provider_specific_fields":
+		fields, _ := asMap(v)
+		for name, value := range fields {
+			switch {
+			case name != "citation":
+				ch.providerFields()[name] = value
+			case value != nil:
+				ch.addCitation(value)
+			}
+		}
+	}
+}
+
+func (ch *chatChoice) addEntries(to map[string]any, k string, entries ...any) {
+	if len(entries) > 0 {
+		to[k] = append(asList(to[k]), entries...)
+	}
+}
+
+// providerFields are the message's provider_specific_fields.
+func (ch *chatChoice) providerFields() map[string]any {
+	fields, ok := asMap(ch.message["provider_specific_fields"])
+	if !ok {
+		fields = map[string]any{}
+		ch.message["provider_specific_fields"] = fields
+	}
+	return fields
+}
+
+// addCitation adds the citation of a provider_specific_fields: the citations are a list of lists.
+func (ch *chatChoice) addCitation(v any) {
+	ch.citations = append(ch.citations, v)
+	joined := ch.citations
+	if slices.ContainsFunc(joined, func(v any) bool { _, list := v.([]any); return !list }) {
+		joined = []any{ch.citations}
+	}
+	ch.providerFields()["citations"] = joined
+}
+
+// addThinking adds a part of a thinking block, which ends with its signature. One that has none is no block: its text
+// is the message's reasoning_content.
+func (ch *chatChoice) addThinking(block map[string]any) {
+	if block["type"] == "redacted_thinking" {
+		ch.thinking = ""
+		if data, _ := block["data"].(string); data != "" {
+			ch.addEntries(ch.message, "thinking_blocks", map[string]any{"type": "redacted_thinking", "data": data})
+		}
+		return
+	}
+	text, _ := block["thinking"].(string)
+	ch.thinking += text
+	if signature, _ := block["signature"].(string); signature != "" {
+		ch.addEntries(ch.message, "thinking_blocks", map[string]any{"type": "thinking", "thinking": ch.thinking, "signature": signature})
+		ch.thinking = ""
+	}
+}
+
+// addAudio adds a part of the spoken answer: its data are base64 of their own.
+func (ch *chatChoice) addAudio(part map[string]any) {
+	audio, ok := asMap(ch.message["audio"])
+	if !ok {
+		audio = map[string]any{"id": nil, "data": "", "transcript": "", "expires_at": float64(time.Now().Add(time.Hour).Unix())}
+		ch.message["audio"] = audio
+	}
+	if s, ok := part["data"].(string); ok {
+		b, err := base64.StdEncoding.DecodeString(s)
+		if err == nil {
+			ch.sound = append(ch.sound, b...)
+			audio["data"] = base64.StdEncoding.EncodeToString(ch.sound)
+		}
+	}
+	appendString(audio, "transcript", part["transcript"])
+	for _, k := range []string{"id", "expires_at"} {
+		if part[k] != nil {
+			audio[k] = part[k]
+		}
+	}
 }
 
 func (ch *chatChoice) addToolCall(i int, delta map[string]any) {

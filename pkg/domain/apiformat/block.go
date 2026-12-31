@@ -104,6 +104,20 @@ func BlockStream(callType hook.CallType, resp map[string]any) []byte {
 	return b
 }
 
+// tokens is the count v of a usage, 0 when it is none.
+func tokens(v any) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	}
+	return 0
+}
+
 // chatBlockStream is a chat completion as a Chat Completions stream: a chunk with the message, a
 // chunk with its finish reason and usage, then [DONE].
 func chatBlockStream(resp map[string]any) []byte {

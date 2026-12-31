@@ -15,9 +15,17 @@ func GuardRequest(ctx context.Context, g guardrail.Guardrail, req *hook.Request,
 	return guard(ctx, g, req, guardrail.InputRequest, event, slots, images, RequestAttachments(req.CallType, req.Body))
 }
 
-// GuardResponse runs g over the texts of resp and writes the texts it returns back.
+// GuardResponse runs g over the texts of resp and writes the texts it returns back. What the model
+// thought, of a Responses answer, is scanned on its own after what it answered, as LiteLLM's
+// OpenAIResponsesHandler scans it.
 func GuardResponse(ctx context.Context, g guardrail.Guardrail, req *hook.Request, resp map[string]any, event guardrail.EventHook) error {
-	return guard(ctx, g, req, guardrail.InputResponse, event, ResponseSlots(req.CallType, resp), nil, nil)
+	if err := guard(ctx, g, req, guardrail.InputResponse, event, ResponseSlots(req.CallType, resp), nil, nil); err != nil {
+		return err
+	}
+	if req.CallType != hook.CallTypeResponses {
+		return nil
+	}
+	return guard(ctx, g, req, guardrail.InputResponse, event, distinct(reasoningSlots(resp, nil)), nil, nil)
 }
 
 func guard(ctx context.Context, g guardrail.Guardrail, req *hook.Request, inputType guardrail.InputType, event guardrail.EventHook,

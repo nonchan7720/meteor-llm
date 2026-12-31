@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 )
 
 // System messages of the Chat Completions pivot on the Anthropic wire (AnthropicConfig's
@@ -243,7 +244,7 @@ func messageRenders(msg map[string]any) bool {
 			partType, _ := jsonvalue.Text(part["type"])
 			switch {
 			case partType == "thinking" || partType == "redacted_thinking":
-				if verifiableThinkingBlock(part) {
+				if thinking.Verifiable(part) {
 					return true
 				}
 			case partType == "text" || partType == "server_tool_use" || strings.HasSuffix(partType, "_tool_result"):
@@ -252,7 +253,7 @@ func messageRenders(msg map[string]any) bool {
 		}
 		blocks, _ := jsonvalue.Array(msg["thinking_blocks"])
 		for _, b := range blocks {
-			if block, ok := jsonvalue.Object(b); ok && verifiableThinkingBlock(block) {
+			if block, ok := jsonvalue.Object(b); ok && thinking.Verifiable(block) {
 				return true
 			}
 		}

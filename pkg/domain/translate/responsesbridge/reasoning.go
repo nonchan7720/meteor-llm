@@ -1,89 +1,17 @@
 package responsesbridge
 
 import (
-	"encoding/base64"
-	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 )
 
-// Reasoning items (LiteLLM's reasoning_items.py): Claude's signed thinking blocks travel inside a
-// Responses reasoning item's encrypted_content as a compact JSON array, so the next request can send
-// them back for Anthropic to verify.
+// Reasoning items (LiteLLM's reasoning_items.py): their encrypted_content carries Claude's signed
+// thinking blocks (see package thinking).
 
-const (
-	reasoningItemPrefix = "rs_"
-	wrappedEncPrefix    = "litellm_enc:"
-)
-
-// verifiableThinkingBlock: a thinking block with a signature, or a redacted block with data.
-func verifiableThinkingBlock(block map[string]any) bool {
-	switch block["type"] {
-	case "thinking":
-		return jsonvalue.Truthy(block["signature"])
-	case "redacted_thinking":
-		return jsonvalue.Truthy(block["data"])
-	}
-	return false
-}
-
-// encodeThinkingBlocks keeps the verifiable blocks; ok is false when none is left.
-func encodeThinkingBlocks(blocks []any) (string, bool) {
-	var kept []any
-	for _, b := range blocks {
-		if m, ok := jsonvalue.Object(b); ok && verifiableThinkingBlock(m) {
-			kept = append(kept, m)
-		}
-	}
-	if len(kept) == 0 {
-		return "", false
-	}
-	return pytext.DumpsCompact(kept), true
-}
-
-// decodeThinkingBlocks reads the verifiable blocks back from a JSON array; nil when there are
-// none (an opaque provider blob, a single object, an array of something else).
-func decodeThinkingBlocks(encrypted any) []any {
-	s, ok := jsonvalue.Text(encrypted)
-	if !ok || strings.TrimSpace(s) == "" {
-		return nil
-	}
-	dec := json.NewDecoder(strings.NewReader(s))
-	dec.UseNumber()
-	var members []any
-	if err := dec.Decode(&members); err != nil || dec.More() {
-		return nil
-	}
-	var blocks []any
-	for _, m := range members {
-		if block, ok := jsonvalue.Object(m); ok && verifiableThinkingBlock(block) {
-			blocks = append(blocks, block)
-		}
-	}
-	return blocks
-}
-
-// unwrapEncryptedContent strips the "litellm_enc:{base64 model id};" prefix LiteLLM's routing adds
-// (ResponsesAPIRequestUtils.unwrap_encrypted_content_with_model_id).
-func unwrapEncryptedContent(content string) string {
-	if !strings.HasPrefix(content, wrappedEncPrefix) {
-		return content
-	}
-	meta, original, found := strings.Cut(content, ";")
-	if !found {
-		return content
-	}
-	encoded := strings.TrimPrefix(meta, wrappedEncPrefix)
-	if missing := len(encoded) % 4; missing != 0 {
-		encoded += strings.Repeat("=", 4-missing)
-	}
-	if _, err := base64.StdEncoding.DecodeString(encoded); err != nil {
-		return content
-	}
-	return original
-}
+const reasoningItemPrefix = "rs_"
 
 // reasoningTextFromContent: the plaintext of a reasoning item's content (a non-blank string, or
 // its text blocks stripped and joined by newlines).
@@ -133,7 +61,7 @@ func reasoningItemMessage(item map[string]any) (map[string]any, bool) {
 	}
 	var blocks []any
 	if enc, ok := jsonvalue.Text(item["encrypted_content"]); ok {
-		blocks = decodeThinkingBlocks(unwrapEncryptedContent(enc))
+		blocks = thinking.Decode(thinking.Unwrap(enc))
 	}
 	if text == "" && len(blocks) == 0 {
 		return nil, false
@@ -146,6 +74,48 @@ func reasoningItemMessage(item map[string]any) (map[string]any, bool) {
 		msg["thinking_blocks"] = blocks
 	}
 	return msg, true
+}
+
+// dropUnsignedThinking takes the reasoning out of req, for a Claude model, when it asks the model to go on with a tool call
+// whose thinking a guardrail masked: the masked block is not sent back, as it is not what Anthropic
+// signed, and with a thinking budget Anthropic refuses such a turn without its block. The model then
+// answers without thinking, and is sent none of the thinking before either. Adaptive thinking needs no
+// block.
+func dropUnsignedThinking(req map[string]any, model string) {
+	items, _ := jsonvalue.Array(req["input"])
+	if !goesOnFromMasked(items) || isAdaptiveThinkingModel(model) {
+		return
+	}
+	delete(req, "reasoning")
+	delete(req, "thinking")
+	delete(req, "reasoning_effort")
+	for _, it := range items {
+		if item, ok := jsonvalue.Object(it); ok && item["type"] == "reasoning" {
+			delete(item, "encrypted_content")
+		}
+	}
+}
+
+// goesOnFromMasked is whether items end in a turn whose last thinking, before a tool call, is masked, or one of
+// its blocks. What the user says beside the result of the call is of the same turn.
+func goesOnFromMasked(items []any) bool {
+	calls := false
+	for _, it := range slices.Backward(items) {
+		item, _ := jsonvalue.Object(it)
+		switch item["type"] {
+		case "reasoning":
+			encrypted, _ := jsonvalue.Text(item["encrypted_content"])
+			return calls && thinking.Masked(encrypted)
+		case "function_call", "custom_tool_call":
+			calls = true
+		case nil, "message":
+			switch role := item["role"]; {
+			case role == "assistant" && !calls, role == "user" && calls:
+				return false
+			}
+		}
+	}
+	return false
 }
 
 // mergeReasoningOnlyMessages moves each reasoning-only assistant message onto the assistant

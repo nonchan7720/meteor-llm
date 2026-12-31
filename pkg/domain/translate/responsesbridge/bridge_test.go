@@ -2,12 +2,14 @@ package responsesbridge
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/thinking"
 )
 
 // Tests ported from LiteLLM
@@ -163,11 +165,11 @@ func TestRbPausedTurn(t *testing.T) {
 // assistant turn.
 func TestRbSignedThinkingSurvivesTheModelIDWrap(t *testing.T) {
 	signed := map[string]any{"type": "thinking", "thinking": "Paris first.", "signature": "sig-paris"}
-	encoded, ok := encodeThinkingBlocks([]any{signed})
+	encoded, ok := thinking.Encode([]any{signed})
 	if !ok {
 		t.Fatal("signed block not encoded")
 	}
-	wrapped := wrappedEncPrefix + base64.StdEncoding.EncodeToString([]byte("model_id:anthropic-deployment")) + ";" + encoded
+	wrapped := thinking.WrappedPrefix + base64.StdEncoding.EncodeToString([]byte("model_id:anthropic-deployment")) + ";" + encoded
 	body, err := ToAnthropicRequest(map[string]any{"input": []any{
 		map[string]any{"role": "user", "content": "Capital of France?"},
 		map[string]any{"type": "reasoning", "id": "rs_" + "0b6e8a43-5d4c-4f3e-9c6e-3f1a2b7c9d10", "summary": []any{}, "encrypted_content": wrapped},
@@ -183,6 +185,65 @@ func TestRbSignedThinkingSurvivesTheModelIDWrap(t *testing.T) {
 		{"type": "text", "text": "Paris."}]}`)
 }
 
+// Thinking that a guardrail masked is not sent back to Anthropic, which refuses a block that is not as it signed
+// it. A turn that goes on with a tool cannot think without its block, so it does not think.
+func TestRbMaskedThinkingIsNotSentBack(t *testing.T) {
+	const legacy, adaptive = "claude-haiku-4-5", "claude-opus-4-6"
+	reasoning := func(text string, masked bool) map[string]any {
+		encoded, _ := thinking.Encode([]any{map[string]any{"type": "thinking", "thinking": text, "signature": "sig"}})
+		if masked {
+			encoded = thinking.WithText(encoded, 0, "{NAME}")
+		}
+		return map[string]any{"type": "reasoning", "summary": []any{}, "encrypted_content": encoded}
+	}
+	user := func(text string) map[string]any { return map[string]any{"role": "user", "content": text} }
+	call := func(id string) []any {
+		return []any{map[string]any{"type": "function_call", "call_id": id, "name": "f", "arguments": "{}"},
+			map[string]any{"type": "function_call_output", "call_id": id, "output": "r"}}
+	}
+	turn := func(id string, masked bool) []any {
+		return append([]any{user("q"), reasoning("t", masked)}, call(id)...)
+	}
+	said := []any{map[string]any{"role": "assistant", "content": "done"}}
+	two, _ := thinking.Encode([]any{map[string]any{"type": "thinking", "thinking": "one", "signature": "a"}, map[string]any{"type": "thinking", "thinking": "two", "signature": "b"}})
+	partly := map[string]any{"type": "reasoning", "summary": []any{}, "encrypted_content": thinking.WithText(two, 0, "{NAME}")}
+	for name, c := range map[string]struct {
+		model  string
+		input  []any
+		thinks bool
+		blocks int
+	}{
+		"one block masked":    {legacy, append([]any{user("q"), partly}, call("a")...), false, 0},
+		"signed":              {legacy, turn("a", false), true, 1},
+		"masked":              {legacy, turn("a", true), false, 0},
+		"masked, adaptive":    {adaptive, turn("a", true), true, 0},
+		"masked after signed": {legacy, append(append(turn("a", false), said...), turn("b", true)...), false, 0},
+		"signed after masked": {legacy, append(append(turn("a", true), said...), turn("b", false)...), true, 1},
+		"masked, the result with a word of the user": {legacy, append(turn("a", true), user("more")), false, 0},
+		"masked, answered, then asked again":         {legacy, append(append(turn("a", true), said...), user("more")), true, 0},
+		"masked without tools":                       {legacy, append([]any{user("q"), reasoning("t", true)}, append(said, user("more"))...), true, 0},
+	} {
+		body, err := ToAnthropicRequest(map[string]any{"input": c.input, "reasoning": map[string]any{"effort": "low"},
+			"tools": []any{map[string]any{"type": "function", "name": "f", "parameters": map[string]any{"type": "object"}}}}, c.model, translate.RequestOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pytext.Dumps(body["messages"]); (body["thinking"] != nil) != c.thinks || strings.Count(got, `"type": "thinking"`) != c.blocks || strings.Contains(got, "{NAME}") {
+			t.Errorf("%s: thinking %v, messages %s", name, body["thinking"], got)
+		}
+	}
+	for model, thinks := range map[string]bool{"us.anthropic." + legacy + "-20251001-v1:0": false, "openai.gpt-oss-120b-1:0": true} {
+		for field, effort := range map[string]any{"reasoning": map[string]any{"effort": "low"}, "reasoning_effort": "low"} {
+			for _, masked := range []bool{true, false} {
+				_, chat, err := ToChatRequest(map[string]any{"input": turn("a", masked), field: effort}, "bedrock", model)
+				if want := thinks || !masked; err != nil || (chat["reasoning_effort"] != nil) != want {
+					t.Errorf("%s with %s, masked %v: reasoning_effort %v, %v", model, field, masked, chat["reasoning_effort"], err)
+				}
+			}
+		}
+	}
+}
+
 // test_encoded_thinking_blocks_decode_back_to_the_verifiable_blocks_only and
 // test_decoding_keeps_the_verifiable_blocks_of_a_mixed_array_and_skips_the_rest.
 func TestRbThinkingBlockEncoding(t *testing.T) {
@@ -191,12 +252,12 @@ func TestRbThinkingBlockEncoding(t *testing.T) {
 	redacted := map[string]any{"type": "redacted_thinking", "data": "opaque"}
 	verifiable := `[{"type": "thinking", "thinking": "Paris first.", "signature": "sig-paris"}, {"type": "redacted_thinking", "data": "opaque"}]`
 
-	encoded, ok := encodeThinkingBlocks([]any{signed, unsigned, redacted})
+	encoded, ok := thinking.Encode([]any{signed, unsigned, redacted})
 	if !ok {
 		t.Fatal("nothing encoded")
 	}
-	testEqualJSON(t, decodeThinkingBlocks(encoded), verifiable)
-	if _, ok := encodeThinkingBlocks([]any{unsigned}); ok {
+	testEqualJSON(t, thinking.Decode(encoded), verifiable)
+	if _, ok := thinking.Encode([]any{unsigned}); ok {
 		t.Error("an unsigned block alone was encoded")
 	}
 	for _, opaque := range []string{
@@ -206,12 +267,12 @@ func TestRbThinkingBlockEncoding(t *testing.T) {
 		`["only", "strings", 3]`,
 		pytext.Dumps([]any{unsigned}),
 	} {
-		if got := decodeThinkingBlocks(opaque); got != nil {
-			t.Errorf("decodeThinkingBlocks(%q) = %v, want nil", opaque, got)
+		if got := thinking.Decode(opaque); got != nil {
+			t.Errorf("thinking.Decode(%q) = %v, want nil", opaque, got)
 		}
 	}
 	mixed := pytext.Dumps([]any{signed, "a stray string", int64(7), nil, unsigned, map[string]any{"type": "thinking"}, redacted})
-	testEqualJSON(t, decodeThinkingBlocks(mixed), verifiable)
+	testEqualJSON(t, thinking.Decode(mixed), verifiable)
 }
 
 // A Claude response with signed thinking comes back as a reasoning item whose encrypted_content
