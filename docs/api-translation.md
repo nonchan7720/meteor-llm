@@ -49,4 +49,63 @@ Anthropic に変換したリクエストが beta 機能（構造化出力の `ou
 
 ## レスポンス ID
 
-レスポンス ID は LiteLLM と同じ形式（`resp_` + base64 のデプロイメント情報）に書き換えるので、`/v1/responses/{id}` は元のデプロイメントへ届きます。`previous_response_id` は、LiteLLM と同じく `router_settings.optional_pre_call_checks` に `responses_api_deployment_check` を書いたとき（グループごとには `router_settings.model_group_affinity_config`）だけ、元のデプロイメントへ送ります。元のデプロイメントが要求されたモデルグループにないときや、クールダウン中のときは、グループのほかのデプロイメントへ送ります。チェックがないときは、ほかの呼び出しと同じようにグループの中から選びます（前のレスポンスを持たないデプロイメントに当たることがあります）。どちらの場合も、上流には元のレスポンス ID に戻して送ります。`optional_pre_call_checks` のほかのチェックは読まず、起動時に警告します。
+レスポンス ID には、作ったデプロイメントと持ち主を入れ、LiteLLM と同じ形式で暗号化して返します。`/v1/responses/{id}` は元のデプロイメントへ届きます。`previous_response_id` は、LiteLLM と同じく `router_settings.optional_pre_call_checks` に `responses_api_deployment_check` を書いたとき（グループごとには `router_settings.model_group_affinity_config`）だけ、元のデプロイメントへ送ります。元のデプロイメントが要求されたモデルグループにないときや、クールダウン中のときは、グループのほかのデプロイメントへ送ります。チェックがないときは、ほかの呼び出しと同じようにグループの中から選びます（前のレスポンスを持たないデプロイメントに当たることがあります）。どちらの場合も、上流には元のレスポンス ID に戻して送ります。`optional_pre_call_checks` のほかのチェックは読まず、起動時に警告します。
+
+### 持ち主の確認
+
+保存されたレスポンスを使えるのは、その持ち主だけです（LiteLLM の `ResponsesIDSecurity`）。取得・削除・キャンセル・入力項目の一覧・`previous_response_id` での継続・`prompt_cache_options.comparison_response_id` での比較のどれも、他人の ID なら上流へ送らずに 403 を返します。
+
+| 作ったキー | 使えるキー |
+| --- | --- |
+| `user_id` だけがある | 同じ `user_id` のキー |
+| `user_id` と `team_id` がある | 両方が同じキー |
+| `team_id` だけがある | 同じ `team_id` のキー（`user_id` は問わない） |
+| どちらもない | そのキーだけ |
+
+- master key はすべてのレスポンスを使えます。
+- ID は返すたびに暗号化し直すので、同じレスポンスでも呼び出しごとに違う文字列になります。ただし、レスポンスを取得・キャンセル・削除した応答には、送られてきた ID をそのまま返します。1 つのストリームの中では同じ ID です。ログには、呼び出したキーのために暗号化した ID を残します。
+- このプロキシが暗号化していない ID（プロバイダの ID、改ざんした ID、この機能がなかった版の meteor-llm が返した ID）は、持ち主が分からないので、master key 以外には 403 を返します。
+- 暗号化には環境変数 `LITELLM_SALT_KEY`、なければ `master_key` を使います。同じ鍵とデプロイメントの ID を使う LiteLLM とは、互いの ID を読めます。鍵を変えると、それまでの ID は使えなくなります。`master_key` を複数書いたときは、先頭の鍵で暗号化し、どの鍵の ID も読みます。先頭に新しい鍵を足せば、古い ID を使えるまま鍵を替えられます。
+- `LITELLM_SALT_KEY` も `master_key` もないとき（ローカルでの開発用の設定）は、暗号化も確認もしません。
+- `LITELLM_SALT_KEY` だけがあって `master_key` がないときは、LiteLLM と同じく確認します。呼び出しは master key の扱いにならないので、キーを付けて作ったレスポンスはそのキーだけが使え、キーを付けずに作ったレスポンスは持ち主がないので誰も使えません（403）。
+- `/`・`\`・`?`・`#`・`%`・制御文字を含む ID と、`.`・`..` は、プロバイダの別の API に届くことがあるので、送らずに 400 を返します。LiteLLM は符号化して送り、`.`・`..` だけを断ります。
+
+`general_settings` の設定（どれも LiteLLM と同じ名前）:
+
+| 設定 | 既定 | 内容 |
+| --- | --- | --- |
+| `disable_responses_id_security` | `false` | `true` で ID を暗号化せず、持ち主も確かめません。**どのキーでも他人のレスポンスを読み、消せるようになります** |
+| `allow_unmanaged_response_ids` | `false` | `true` で、このプロキシが暗号化していない ID を誰にでも許します。**プロバイダの ID を知っていれば他人のレスポンスも使えます**。暗号化した ID の持ち主は確かめます |
+| `encryption_algorithm` | `xsalsa20-poly1305` | 新しい ID の暗号方式。`aes-256-gcm` も使えます。どちらの ID も読めます |
+
+LiteLLM との違い:
+
+- LiteLLM は、復号できない ID をそのままの文字列として読むので、持ち主を自分にした平文の ID を書けば他人のレスポンスに届きます。meteor-llm は復号できた ID の持ち主だけを信じ、それ以外は暗号化していない ID として扱います。
+- `LITELLM_SALT_KEY` が空のとき、LiteLLM は空の鍵で暗号化します。meteor-llm は起動時に警告し、`master_key` を使います。
+- 文字列の `"false"` を、LiteLLM は有効と読みます。meteor-llm は無効と読みます。
+- `user_id`・`team_id` に `;`・`user_id:`・`team_id:` のどれかが入っていると（例: `red;west`）、LiteLLM は途中で切って読むので、本人が使えず、別の人（`red`）が使えることがあります。meteor-llm は本人だけに許します。このような `user_id`・`team_id` と、`key:` で始まる `user_id` のキーが作ったレスポンスの ID は、署名の鍵から作った meteor-llm だけの鍵で暗号化するので、LiteLLM では使えません。
+- `extra_body` の中の `previous_response_id` と、リクエストの `fallbacks` などが上書きする `previous_response_id`・`prompt_cache_options` を、LiteLLM は確かめずにプロバイダへ送ります。meteor-llm は本文の `previous_response_id` と同じように確かめます。`extra_body` の中の `conversation` は持ち主が分からないので、暗号化していない ID と同じ扱いです。`extra_body` の中の `extra_body` は送りません。
+
+### 前の応答の発言などを ID で指定する
+
+Responses API の `input` には、保存されたレスポンスの発言・推論・生成した画像などを、中身を書かずに ID だけで指定できます。meteor-llm は、その ID を返した相手だけに許します。持ち主の決め方と比べ方は上の表と同じで、master key はすべて使えます。
+
+`input` の項目に付いた ID はすべて調べます（`extra_body` と、リクエストの `fallbacks` などが上書きする `input` の中も）。次の項目は中身を ID だけで指定するので、他人に返した記録がある ID も、記録がない ID も 403 です。
+
+- `type` が `item_reference` のもの。`type` がないか `null` で、`id` だけのもの。
+- 中身がなく `id` だけのもの。OpenAI は `{"type": "image_generation_call", "id": "ig_..."}` だけで元の画像を使います。
+- `encrypted_content` がない `reasoning`。要約（`summary`）だけでは、OpenAI が保存した推論を使います。
+
+中身を付けて送り返す発言・推論・ツール呼び出しは、記録がない ID でも使えます。他人に返した記録しかない ID は、項目から消して送るので、プロバイダは保存した中身を探せません。ユーザーやチームが変わったキー、作り直したキー（`user_id` なし）でも、中身の付いた履歴をそのまま送り返して会話を続けられます。`encrypted_content` などの中身はそのまま送ります。
+
+MCP の承認（`mcp_approval_response`）は、同じ `input` に承認の依頼（`mcp_approval_request`）があれば送ります。依頼の ID が他人の記録にあるときは、両方の ID を meteor-llm が作った同じ ID に替えます。依頼がなければ、依頼を ID だけで指定することになるので、他人の記録にある ID も、記録がない ID も 403 です。
+
+- 仮想キーの DB（`database_url`）の表 `response_items` に、返した項目の記録を残します。残すのは、署名の鍵から作った鍵による ID のハッシュ（HMAC-SHA256）、持ち主（`user_id` かキーのハッシュ、と `team_id`）、時刻だけです。ID も本文も残しません。
+- `POST /v1/messages` を OpenAI・Azure のデプロイメントに送るときも、変換した `input` を同じように確かめます（MCP の呼び出し `mcp_tool_use` の ID が項目の ID になります）。応答の `mcp_tool_use` の ID も記録します。
+- 記録するのは OpenAI・Azure の Responses API のデプロイメントの応答（ストリームも）、レスポンスの取得とキャンセル、キャッシュから返した応答です。応答ごとに 1 回、クライアントが応答を受け取り終わる前に書きます。`store: false` の応答は、送り返すと中身を ID だけで指定することになるものだけを記録します。
+- `GET /v1/responses/{id}/input_items` が返す項目は記録しません。クライアントが好きな ID を付けて送った項目も含まれるので、記録すると他人の ID を自分のものにできてしまいます。
+- `allow_unmanaged_response_ids: true` で、記録がない ID も許せますが、他人の記録がある ID は許しません。`disable_responses_id_security: true` では、記録も確認もしません。
+- 記録は 30 日で使えなくなり、1 時間ごとに消します。この機能がなかった版の meteor-llm や LiteLLM が返した項目、30 日より前の項目は、中身を付けて送ってください。
+- 記録に失敗しても応答は返し、エラーをログに残します。その項目はあとで 403 になります。持ち主を調べられないとき（DB の停止など）は、ID の付いた項目を含むリクエストに 503 を返し、プロバイダには送りません。
+- ほかの API のデプロイメント（Anthropic など）は項目を保存しないので、確かめません。
+- LiteLLM は、これらの ID を確かめずにプロバイダへ送ります。
