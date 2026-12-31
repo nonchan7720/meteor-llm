@@ -65,6 +65,8 @@ type clientStream struct {
 	chain []*hop
 	// failing is set while the proxy's own event ending the stream on a failure goes out
 	failing bool
+	// flowed is set once an event came to the client, or past the guardrails, before the proxy's own
+	flowed bool
 	// messageStartSent is set once a Messages stream's message_start went out
 	messageStartSent bool
 }
@@ -176,6 +178,8 @@ type hop struct {
 	// opensRead and endsRead are where the provider's event being read stood in its read of the
 	// transport, both true when apart is; opensRun whether the next begins a run of frames (see live)
 	opensRead, endsRead, opensRun, apart bool
+	// lone is set while the last frame held is a keepalive that opened a run its read goes on after
+	lone bool
 	// repeats is set while the Messages stream may still send the message_start the client already
 	// got from a stream before it, which is dropped
 	repeats bool
@@ -198,7 +202,7 @@ func (cs *clientStream) open(resp *llm.UpstreamResponse, at router.Attempting) *
 	_, h.apart = resp.Body.(llm.RelayedBody)
 	h.apart = h.apart || c.bridge != nil
 	h.opensRun = true
-	h.tr = c.streamTranslator(h.pass, cs.ending)
+	h.tr = c.streamTranslator(h.pass)
 	switch {
 	case c.bridge == nil && c.in.CallType == hook.CallTypeResponses:
 		h.asked = c.req.Body
@@ -254,16 +258,21 @@ func (h *hop) pass(ev sse.Event) error {
 		h.failure = h.inBandFailure(data)
 	}
 	h.progress.See(h.ct(), data)
+	if h.lone && isMessageStart(data) {
+		if err := h.release(); err != nil {
+			return err
+		}
+	}
 	if h.repeats {
 		// the client has the message_start of a stream this one took over from: LiteLLM drops this
 		// one's, ahead of which only keepalives may come
 		if isMessageStart(data) {
-			h.repeats = false
+			h.repeats, h.opensRun = false, true
 			return nil
 		}
 		h.repeats = isKeepalive(ev)
 	}
-	if h.holding && !h.progress.Output() {
+	if h.holding && !h.ending && !h.progress.Output() {
 		if h.ct() == hook.CallTypeAnthropicMessages && h.live(ev) {
 			return h.cs.send(h, ev)
 		}
@@ -283,15 +292,25 @@ func (h *hop) live(ev sse.Event) bool {
 		start := isMessageStart([]byte(ev.Data))
 		opens := h.opensRun
 		h.opensRun = start || h.endsRead
-		return start && len(h.held) == 0 || isKeepalive(ev) && opens && h.endsRead
+		alone := isKeepalive(ev) && opens
+		h.lone = alone && !h.endsRead
+		return start && len(h.held) == 0 || alone && h.endsRead
 	}
 	return isPing([]byte(ev.Data)) && (h.result.Fallbacks > 0 || h.opensRead && h.endsRead)
+}
+
+// release sends the last event held, a keepalive that was a run of its own (see lone).
+func (h *hop) release() error {
+	last := len(h.held) - 1
+	ev := h.held[last]
+	h.lone, h.held = false, h.held[:last]
+	return h.cs.send(h, ev)
 }
 
 // flush sends the events held, then ev if any.
 func (h *hop) flush(ev ...sse.Event) error {
 	held := h.held
-	h.held = nil
+	h.held, h.lone = nil, false
 	for _, e := range append(held, ev...) {
 		if err := h.cs.send(h, e); err != nil {
 			return err
@@ -648,6 +667,7 @@ func (cs *clientStream) send(h *hop, ev sse.Event) error {
 	if c.in.CallType == hook.CallTypeAnthropicMessages && isMessageStart([]byte(ev.Data)) {
 		cs.messageStartSent = true
 	}
+	cs.flowed = cs.flowed || !cs.failing
 	if cs.detached {
 		return nil
 	}
@@ -688,7 +708,7 @@ func (cs *clientStream) routed(h *hop) {
 	header := cs.w.Header()
 	chain := cs.chain[:slices.Index(cs.chain, h)+1]
 	if ct := cs.c.in.CallType; len(chain) > 1 && (ct == hook.CallTypeResponses || ct == hook.CallTypeAnthropicMessages) {
-		takeoverHeaders(ct, chain, !cs.failing).set(header)
+		takeoverHeaders(ct, chain, cs.flowed).set(header)
 		return
 	}
 	switch n := cs.fallbacksOf(h); {
@@ -729,7 +749,12 @@ func (cs *clientStream) end(ctx context.Context, h *hop, err error) error {
 	case h.cutEvent == nil && read:
 		// a failure reading the rest ends the stream with an error event (response.failed on the
 		// Responses API), as LiteLLM's does
-		h.tr.fail(re.Status(), re.Error())
+		if h.tr.stream == nil {
+			// the proxy's own event, with the id the client's events named or a plain one
+			_ = cs.send(h, cs.ending.failure(re.Status(), re.Error(), ""))
+		} else {
+			h.tr.fail(re.Status(), re.Error())
+		}
 		err = &hook.ServiceError{Service: string(h.deployment.Provider), StatusCode: re.Status(), Message: re.Error()}
 	default:
 		// the provider's failure of a Responses or Chat Completions stream, or one that could not be

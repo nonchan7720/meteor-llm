@@ -3,7 +3,9 @@ package proxy_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -66,10 +68,15 @@ func TestTakeoverHeadersResponsesRetries(t *testing.T) {
 		{"first-3", `,"num_retries":3`, failFirst, "1 - 3"},
 		{"held", `,"num_retries":2`, failHeld, "2 - 2"},
 		{"no-retry", `,"num_retries":0`, failFirst, "0 0 -"},
+		{"held, guarded", `,"num_retries":2`, failHeld, "2 - 2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			e := routedEnv(t, router.DefaultSettings())
+			if strings.Contains(tc.name, "guarded") {
+				var seen []string
+				e = guardedEnv(t, postCall(&seen, ""))
+			}
 			e.gw.reply = reply(200, "text/event-stream", tc.stream)
 			w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true`+tc.body+`}`)
 			if err != nil {
@@ -139,6 +146,28 @@ func TestFailureEventBeforeAnyResponse(t *testing.T) {
 	created, _ := resp["created_at"].(float64)
 	if _, named := resp["model"]; !strings.HasPrefix(id, "resp_") || len(id) != len("resp_")+32 || int64(created) < before || named {
 		t.Errorf("response %v", resp)
+	}
+}
+
+// A stream whose connection drops before any event, its fallback refused, ends with a failure of the
+// proxy's own: LiteLLM made its id, no deployment did.
+func TestFailureEventOfDroppedStreamHasPlainID(t *testing.T) {
+	t.Parallel()
+	for name, more := range map[string]string{"fallback refused": `"num_retries":0,"fallbacks":["gpt-b"]`, "retry refused": `"num_retries":1`} {
+		e := takeoverEnv(t)
+		e.gw.reply = replies(failingAfter("", &llm.ReadError{Err: io.ErrUnexpectedEOF}), reply(500, "application/json", `{"error":{"message":"down"}}`))
+		w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,`+more+`}`)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := events(t, w.Body.String())
+		if len(got) != 1 || got[0]["type"] != "response.failed" {
+			t.Fatalf("%s: client stream %s", name, w.Body.String())
+		}
+		resp, _ := got[0]["response"].(map[string]any)
+		if id, _ := resp["id"].(string); len(id) != len("resp_")+32 {
+			t.Errorf("%s: id %s", name, id)
+		}
 	}
 }
 
@@ -307,6 +336,64 @@ func TestPingOvertakes(t *testing.T) {
 		}
 	}
 }
+
+const (
+	messageStart = `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":4,"output_tokens":1}}}`
+	textDelta    = `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`
+)
+
+// A stream that fails with only a ping out still ends with its error event: the frames held back are
+// not sent, as another deployment was asked.
+func TestPingThenDropEndsWithError(t *testing.T) {
+	t.Parallel()
+	e := routedEnv(t, router.DefaultSettings())
+	e.gw.reply = replies(failingAfter(sseBody(messageStart, `{"type":"ping"}`), &llm.ReadError{Err: io.ErrUnexpectedEOF}),
+		reply(500, "application/json", messagesDown))
+	w, err := e.create(t, hook.CallTypeAnthropicMessages,
+		`{"model":"claude","max_tokens":5,"stream":true,"messages":[{"role":"user","content":"hi"}],"num_retries":0,"fallbacks":["gpt"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := clientTypes(t, w.Body.String()); got != "ping error" {
+		t.Errorf("client stream %s", got)
+	}
+	if !strings.Contains(w.Body.String(), "unexpected EOF") {
+		t.Errorf("client stream %s", w.Body.String())
+	}
+}
+
+// The message_start a retry repeats stands apart from the frames read with it, though it is dropped: a
+// ping before it goes out at once, and so does one that comes after it.
+func TestPingsAroundRepeatedMessageStart(t *testing.T) {
+	t.Parallel()
+	e := routedEnv(t, router.DefaultSettings())
+	w := httptest.NewRecorder()
+	ping := sseBody(`{"type":"ping"}`)
+	sent := func(want int) io.Reader {
+		return readFunc(func([]byte) (int, error) {
+			if got := strings.Count(w.Body.String(), "event: ping"); got != want {
+				t.Errorf("%d pings went out, want %d", got, want)
+			}
+			return 0, io.EOF
+		})
+	}
+	body := io.MultiReader(strings.NewReader(ping+sseBody(messageStart)), sent(1), strings.NewReader(ping), sent(2), strings.NewReader(sseBody(textDelta)))
+	e.gw.reply = replies(reply(200, "text/event-stream", messagesOverloaded), func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		return &llm.UpstreamResponse{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(body)}, nil
+	})
+	err := e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeAnthropicMessages, Route: "/v1/messages",
+		Body: []byte(strings.Replace(messagesRetried, `"num_retries":1`, `"num_retries":2`, 1))}, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := clientTypes(t, w.Body.String()); got != "message_start ping ping content_block_delta" {
+		t.Errorf("client stream %s", got)
+	}
+}
+
+type readFunc func([]byte) (int, error)
+
+func (f readFunc) Read(b []byte) (int, error) { return f(b) }
 
 // TestMalformedFrameIsSkipped: the Messages stream translated from a Responses stream skips a frame that
 // is not JSON, as LiteLLM's Responses stream does: only a stream that ends without its last event fails.

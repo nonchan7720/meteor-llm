@@ -12,8 +12,8 @@ import (
 )
 
 // streamTranslator hands the provider's events to pass, translated through the call's bridge if any.
-func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream) *streamTranslation {
-	t := &streamTranslation{pass: pass, native: native}
+func (c *call) streamTranslator(pass func(sse.Event) error) *streamTranslation {
+	t := &streamTranslation{pass: pass}
 	if c.bridge != nil {
 		t.stream = c.bridge.stream(c.req.Body, c.bridgeModel(nil), c.deployment.UpstreamModel)
 		t.service = string(c.deployment.Provider)
@@ -29,7 +29,6 @@ func (c *call) streamTranslator(pass func(sse.Event) error, native *nativeStream
 type streamTranslation struct {
 	pass    func(sse.Event) error
 	stream  translate.Stream
-	native  *nativeStream
 	service string
 	// passErr is the first error of sending a translated event
 	passErr error
@@ -75,13 +74,9 @@ func (t *streamTranslation) close() error {
 	return t.passErr
 }
 
-// fail ends the client's stream with the exception of status and message: reading the provider's
-// stream failed.
+// fail ends the client's stream with the exception of status and message, in the translation's own
+// event: reading the provider's stream failed.
 func (t *streamTranslation) fail(status int, message string) {
-	if t.stream == nil {
-		_ = t.pass(t.native.failure(status, message, ""))
-		return
-	}
 	if f, ok := t.stream.(translate.Failer); ok {
 		_ = f.Fail(t.emit, status, message)
 	}
