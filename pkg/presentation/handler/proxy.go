@@ -129,7 +129,12 @@ func (h *LLMProxy) models(w http.ResponseWriter, r *http.Request) {
 	// create_model_info_response: every model created at one time, owned by "openai", with the mode
 	// and context window LiteLLM knows of it (none it does not know)
 	data := []map[string]any{}
-	for _, m := range h.service.ListedModels() {
+	listed, err := h.service.ListedModels(r.Context())
+	if err != nil {
+		writeError(r.Context(), w, apierror.WriteOpenAI, err)
+		return
+	}
+	for _, m := range listed {
 		entry := map[string]any{"id": m.Name, "object": "model", "created": h.ModelsCreated, "owned_by": "openai"}
 		if m.Mode != nil {
 			entry["mode"] = *m.Mode

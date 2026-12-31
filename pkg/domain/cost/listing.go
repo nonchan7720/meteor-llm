@@ -1,6 +1,7 @@
 package cost
 
 import (
+	"context"
 	"maps"
 	"math"
 	"math/big"
@@ -255,6 +256,14 @@ func (c *Catalog) builtinMatch(key, provider string) map[string]any {
 // deployment's model_info replaces the model's (the widest of the group's), and the mode set in
 // the first deployment's replaces any.
 func (c *Catalog) Listing(name string, group []Deployment) Listing {
+	// a wait that nothing ends has no error
+	out, _ := c.ListingFor(context.Background(), name, group)
+	return out
+}
+
+// ListingFor is Listing for a caller that waits no longer than ctx for another's lookup of a model:
+// then its error is ctx's.
+func (c *Catalog) ListingFor(ctx context.Context, name string, group []Deployment) (Listing, error) {
 	var models []string
 	var configuredIn, configuredOut *big.Int
 	for _, d := range group {
@@ -271,10 +280,17 @@ func (c *Catalog) Listing(name string, group []Deployment) Listing {
 		configuredIn = widest(configuredIn, bigLimit(CoerceTokenLimit(d.ModelInfo[fieldMaxInput])))
 		configuredOut = widest(configuredOut, bigLimit(CoerceTokenLimit(d.ModelInfo[fieldMaxOutput])))
 	}
-	listed, listedOK := c.cachedLookup(name, listedJSONDepth)
+	listed, listedOK, err := c.cachedLookupFor(ctx, name, listedJSONDepth)
+	if err != nil {
+		return Listing{}, err
+	}
 	sets := make([][]ModelInfo, 0, len(models))
 	for _, model := range models {
-		sets = append(sets, c.listingInfos(model, name, listed, listedOK))
+		infos, err := c.listingInfos(ctx, model, name, listed, listedOK)
+		if err != nil {
+			return Listing{}, err
+		}
+		sets = append(sets, infos)
 	}
 	var out Listing
 	for _, set := range sets {
@@ -302,12 +318,12 @@ find:
 			out.Mode = &m
 		}
 	}
-	return out
+	return out, nil
 }
 
 // listingInfos is _resolve_listing_model_info: what describes a deployment's model behind the
 // listed name, best first.
-func (c *Catalog) listingInfos(model, name string, listed ModelInfo, listedOK bool) []ModelInfo {
+func (c *Catalog) listingInfos(ctx context.Context, model, name string, listed ModelInfo, listedOK bool) ([]ModelInfo, error) {
 	only := func() []ModelInfo {
 		if listedOK {
 			return []ModelInfo{listed}
@@ -315,18 +331,20 @@ func (c *Catalog) listingInfos(model, name string, listed ModelInfo, listedOK bo
 		return nil
 	}
 	if model == name {
-		return only()
+		return only(), nil
 	}
-	info, ok := c.cachedLookup(model, deploymentJSONDepth)
+	info, ok, err := c.cachedLookupFor(ctx, model, deploymentJSONDepth)
 	switch {
+	case err != nil:
+		return nil, err
 	case !ok:
-		return only()
+		return only(), nil
 	case !listedOK:
-		return []ModelInfo{info}
+		return []ModelInfo{info}, nil
 	case c.Generalized(info) && !c.Generalized(listed):
-		return []ModelInfo{listed, info}
+		return []ModelInfo{listed, info}, nil
 	}
-	return []ModelInfo{info, listed}
+	return []ModelInfo{info, listed}, nil
 }
 
 // firstLimit is _first_token_limit: the first of the infos' limits coerce_token_limit reads.

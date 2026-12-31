@@ -89,6 +89,8 @@ type ModelEntry struct {
 	ModelName     string         `yaml:"model_name"`
 	LiteLLMParams ModelParams    `yaml:"litellm_params"`
 	ModelInfo     map[string]any `yaml:"model_info"`
+	// tierOrder is the order of the keys of litellm_params.complexity_router_config.tiers
+	tierOrder []string
 }
 
 // ModelParams is where a deployment's requests go.
@@ -587,6 +589,7 @@ func parse(b []byte, path string) (*Config, error) {
 	if err := doc.decode(cfg); err != nil {
 		return nil, err
 	}
+	readTierOrders(doc.root, cfg.ModelList)
 	if cfg.GeneralSettings.MasterKey == nil {
 		if v, ok := os.LookupEnv(EnvMasterKey); ok {
 			if cfg.GeneralSettings.MasterKey = splitList(v); len(cfg.GeneralSettings.MasterKey) == 0 {
@@ -705,6 +708,28 @@ func (d *document) resolveEnv(n *yaml.Node) error {
 		}
 	}
 	return nil
+}
+
+// readTierOrders keeps the order of each complexity router's tiers mapping, which a Go map loses
+// and LiteLLM's config (a dict, as PyYAML loads it) keeps. The document's own mappings have that order
+// (see pyyaml).
+func readTierOrders(root *yaml.Node, entries []ModelEntry) {
+	list := field(root, "model_list")
+	if list == nil {
+		return
+	}
+	for i, n := range list.Content {
+		if i >= len(entries) {
+			return
+		}
+		tiers := field(field(field(n, "litellm_params"), "complexity_router_config"), "tiers")
+		if tiers == nil || tiers.Kind != yaml.MappingNode {
+			continue
+		}
+		for k := 0; k+1 < len(tiers.Content); k += 2 {
+			entries[i].tierOrder = append(entries[i].tierOrder, tiers.Content[k].Value)
+		}
+	}
 }
 
 // accessSettings are LiteLLM's general_settings that keep callers out. Ignoring one, as other
@@ -841,6 +866,11 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		})
 		infoBase, _ := m.ModelInfo["base_model"].(string)
 		out[len(out)-1].BaseModel = cmp.Or(infoBase, m.LiteLLMParams.BaseModel)
+		out[len(out)-1].ParamsBaseModel = m.LiteLLMParams.BaseModel
+		pricingProvider, _ := m.ModelInfo["pricing_provider"].(string)
+		paramsProvider, _ := m.LiteLLMParams.Unsupported["custom_llm_provider"].(string)
+		out[len(out)-1].PricingProvider = cmp.Or(pricingProvider, paramsProvider)
+		out[len(out)-1].ParamsProvider = paramsProvider
 		out[len(out)-1].Prices = m.prices()
 		if v, ok := m.ModelInfo["supports_assistant_prefill"].(bool); ok {
 			out[len(out)-1].AssistantPrefill = &v
@@ -851,6 +881,8 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if p == llm.ProviderAutoRouter {
 			if out[len(out)-1].ComplexityRouter, err = m.complexityRouter(); err != nil {
 				errs = append(errs, fmt.Errorf("model_list[%d] (%s): %w", i, m.ModelName, err))
+			} else {
+				out[len(out)-1].ComplexityRouter.TierOrder = m.tierOrder
 			}
 		}
 		if out[len(out)-1].LocalJev, err = m.localJev(p); err != nil {

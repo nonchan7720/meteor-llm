@@ -26,6 +26,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/spend"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/tokens"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/keylock"
 )
 
 // Sink is where the response goes (an http.ResponseWriter that can flush).
@@ -79,8 +80,10 @@ type Proxy struct {
 	modelInfoClient  cost.ServerClient
 	modelInfoServers *cost.ServerSettings
 	// listing makes one listing at a time, as LiteLLM's /v1/models builds its rows (and asks the
-	// servers for them) on its event loop, which nothing else runs on meanwhile
-	listing sync.Mutex
+	// servers for them) on its event loop, which nothing else runs on meanwhile. Its key is ""
+	listing keylock.Map
+	// calls are what the router keeps of the lookups it makes for calls
+	calls callLookups
 	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
 	autoRouters map[string]*autoRouter
 }
@@ -110,7 +113,8 @@ func WithTokenCounter(c *tokens.Counter) Option { return func(s *Proxy) { s.toke
 // and their hooks run on it.
 func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardrail.Guardrail, callbacks *callback.Manager, opts ...Option) *Proxy {
 	s := &Proxy{deployments: deployments, gateway: gateway, guardrails: guardrails, callbacks: callbacks, costs: cost.Default(),
-		background: newRecentSet(chargedBackground)}
+		background: newRecentSet(chargedBackground),
+		calls:      callLookups{judged: map[string]bool{}, deployments: map[string]bool{}}}
 	for _, o := range opts {
 		o(s)
 	}
@@ -121,6 +125,9 @@ func New(deployments *llm.Deployments, gateway llm.Gateway, guardrails []guardra
 		}
 		return c
 	})
+	if s.asksServers() {
+		s.inheritanceLookups()
+	}
 	if s.router == nil {
 		// the default strategy is always valid
 		s.router, _ = router.New(deployments.All(), router.DefaultSettings())
@@ -144,20 +151,28 @@ type ListedModel struct {
 // ListedModels are the model groups clients can ask for, each with the mode and context window
 // LiteLLM's /v1/models lists for it (create_model_info_response): what its model cost map, with
 // every deployment's model_info registered into it as its router registers them, says of the
-// models the group serves and of its name, and its deployments' own model_info.
-func (s *Proxy) ListedModels() []ListedModel {
+// models the group serves and of its name, and its deployments' own model_info. It waits no longer
+// than ctx for another listing, or for a call's lookup of a model, and its error is ctx's then.
+func (s *Proxy) ListedModels(ctx context.Context) ([]ListedModel, error) {
 	groups := map[string][]cost.Deployment{}
 	for _, d := range costDeployments(s.deployments.All()) {
 		groups[d.ModelName] = append(groups[d.ModelName], d)
 	}
 	catalog := s.catalog()
-	s.listing.Lock()
-	defer s.listing.Unlock()
+	unlock, err := s.listing.Lock(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	var out []ListedModel
 	for _, name := range s.deployments.Names() {
-		out = append(out, ListedModel{Name: name, Listing: catalog.Listing(name, groups[name])})
+		listing, err := catalog.ListingFor(ctx, name, groups[name])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ListedModel{Name: name, Listing: listing})
 	}
-	return out
+	return out, nil
 }
 
 // costDeployments are the deployments as LiteLLM's router registers them into its model cost map.

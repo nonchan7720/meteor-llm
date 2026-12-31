@@ -105,6 +105,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		}
 		c.cache.hit, c.cache.store = true, false
 		c.giveItems(ctx, body)
+		c.askCostBase(ctx, c.deployment, true)
 		return true, c.serveCachedStream(ctx, w, body, events)
 	}
 	if c.in.CallType == hook.CallTypeResponses && cachereplay.IsChatCompletion(e.Response) {
@@ -123,6 +124,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 	}
 	c.cache.hit, c.cache.store = true, false
 	c.giveItems(ctx, body)
+	c.askCostBase(ctx, c.deployment, true)
 	return true, c.serveCached(ctx, w, body, raw)
 }
 
@@ -480,9 +482,11 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	}
 }
 
-// fullPrice is what the call's response would have cost had the provider answered it.
+// fullPrice is what the call's response would have cost had the provider answered it, as LiteLLM's
+// proxy prices a hit: under the base model a cached answer has (pricingBase), not the call's
+// litellm_params.base_model. A hit's charge (hitShare) is a share of the price under the call's own.
 func (c *call) fullPrice() (float64, bool) {
-	r, ok := c.recordOf(c.response, true)
+	r, ok := c.recordOf(c.response, true, c.pricingBase(c.deployment, true))
 	if !ok {
 		return 0, false
 	}

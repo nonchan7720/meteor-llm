@@ -265,7 +265,7 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	c := &call{s: s, in: in, req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, Auth: in.Auth, CallID: ids.UUID()}}
 	// the call has an id as any other, but a body that is no JSON object (see fail)
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
-	err := c.parse()
+	err := c.parse(ctx)
 	if c.unreadable {
 		w.Header().Del("x-litellm-call-id")
 		return err

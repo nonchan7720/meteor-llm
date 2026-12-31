@@ -107,12 +107,12 @@ func (c *call) api() cost.API {
 // record is resp, a response of the call in the client's format, as the call is priced: false when
 // nothing of it is (the call was refused before it was sent, or nothing prices calls).
 func (c *call) record(resp map[string]any) (cost.Record, bool) {
-	return c.recordOf(resp, c.cache.hit)
+	return c.recordOf(resp, c.cache.hit, c.pricingBase(c.deployment, false))
 }
 
-// recordOf is record, of a response served from the cache when cached: LiteLLM prices a hit afresh,
-// not by the cost the stored answer was given.
-func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
+// recordOf is record under the base model base ("" for none), of a response served from the cache when
+// cached: LiteLLM prices a hit afresh, not by the cost the stored answer was given.
+func (c *call) recordOf(resp map[string]any, cached bool, base string) (cost.Record, bool) {
 	if resp == nil || c.refused || c.s.costs == nil {
 		return cost.Record{}, false
 	}
@@ -121,11 +121,12 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	}
 	api := c.api()
 	d := c.deployment
-	// the model the deployment serves, else the one the provider says answered (a translated
-	// response names the model asked for), else the one it was sent
+	// the model the deployment serves (the call's base model: see pricingBase), else the one the
+	// provider says answered (a translated response names the model asked for), else the one it
+	// was sent
 	var models []string
-	if d.BaseModel != "" {
-		models = append(models, d.BaseModel)
+	if base != "" {
+		models = append(models, base)
 	}
 	switch model, _ := resp["model"].(string); {
 	case c.answeredModel != "":
@@ -183,9 +184,11 @@ func withUsageCost(resp map[string]any, cost any) map[string]any {
 // answers a call it priced before it answered (one not streamed).
 func (c *call) costHeaders(h http.Header) {
 	priced, ok := c.cost()
-	if !ok {
+	if !ok && !c.cache.hit {
 		return
 	}
+	// a cached answer costs nothing, whether its model has prices or not: LiteLLM's headers say so
+	// of an unpriced one too
 	setHeaders(h, priced.Headers())
 }
 
