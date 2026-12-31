@@ -31,6 +31,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/awsconfig"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // Names are the callback names (s3 is the same logger as s3_v2 here).
@@ -250,7 +251,7 @@ func (l *S3Logger) upload(ctx context.Context, items []element) []element {
 	)
 	for _, e := range items {
 		sem <- struct{}{}
-		wg.Go(func() {
+		wg.Go(safego.Guarded(func() {
 			defer func() { <-sem }()
 			err := l.put(ctx, e)
 			if err == nil {
@@ -263,7 +264,7 @@ func (l *S3Logger) upload(ctx context.Context, items []element) []element {
 				retry = append(retry, e)
 				mu.Unlock()
 			}
-		})
+		}))
 	}
 	wg.Wait()
 	return retry

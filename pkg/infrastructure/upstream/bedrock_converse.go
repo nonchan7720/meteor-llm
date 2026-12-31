@@ -25,6 +25,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/converse"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
 
@@ -139,11 +140,11 @@ func (g *Gateway) sendConverse(ctx context.Context, req llm.UpstreamRequest) (*l
 		}, nil
 	}
 	relayed := newRelayedBody(cancel)
-	go func() {
+	safego.Go(func() {
 		defer cancel()
 		defer func() { _ = resp.Body.Close() }()
 		relayed.end(writeConverseEvents(ctx, relayed, resp, idle))
-	}()
+	})
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
 		Header:     withContentType(resp.Header, "text/event-stream"),

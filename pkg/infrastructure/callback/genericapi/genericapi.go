@@ -26,6 +26,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // Name is the callback name, and the callback_type of a named generic_api callback.
@@ -157,7 +158,7 @@ func (l *GenericAPILogger) send(ctx context.Context, items []*callback.StandardL
 	if l.format == FormatSingle {
 		var wg sync.WaitGroup
 		for i, p := range items {
-			wg.Go(func() {
+			wg.Go(safego.Guarded(func() {
 				b, err := safejson.Dump(p)
 				if err == nil {
 					err = l.post(ctx, b)
@@ -165,7 +166,7 @@ func (l *GenericAPILogger) send(ctx context.Context, items []*callback.StandardL
 				if err != nil {
 					l.logger.Error("sending log failed", "index", i, "error", err)
 				}
-			})
+			}))
 		}
 		wg.Wait()
 		return nil

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // The bounds of a Writer: how many calls wait to be stored, how many bytes they hold in all, how often one is
@@ -51,7 +52,7 @@ func (r Row) size() int {
 func NewWriter(repo Repository, sealer *Sealer, r Retention, logger *slog.Logger) *Writer {
 	w := &Writer{repo: repo, sealer: sealer, retention: r, logger: logger, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	w.ctx, w.cancel = context.WithCancel(context.Background())
-	go w.run()
+	safego.Go(w.run)
 	return w
 }
 

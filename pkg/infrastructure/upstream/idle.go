@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // tallyReader reads a stream's body: it counts the bytes read, keeps the failure reading it (not its
@@ -43,7 +44,7 @@ type idleTimer struct {
 func newIdleTimer(ctx context.Context, timeout time.Duration) (context.Context, *idleTimer) {
 	ctx, cancel := context.WithCancel(ctx)
 	t := &idleTimer{timeout: timeout, cancelFn: cancel}
-	t.timer = time.AfterFunc(timeout, func() { t.fired.Store(true); cancel() })
+	t.timer = time.AfterFunc(timeout, safego.Guarded(func() { t.fired.Store(true); cancel() }))
 	return ctx, t
 }
 

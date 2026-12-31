@@ -3,6 +3,7 @@ package otel
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"regexp"
 	"slices"
@@ -40,8 +41,14 @@ func (c Console) exporter(w io.Writer) (sdktrace.SpanExporter, error) {
 	return sealedExporter{SpanExporter: exp, Console: c}, nil
 }
 
-// ExportSpans prints spans.
-func (e sealedExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+// ExportSpans prints spans. It runs in a goroutine of OpenTelemetry's, whose panic the Go runtime would print with
+// its value: it is an error instead, which goes to the proxy's log.
+func (e sealedExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("printing the spans panicked: %v", r)
+		}
+	}()
 	sealed := make([]sdktrace.ReadOnlySpan, len(spans))
 	for i, s := range spans {
 		sealed[i] = sealedSpan{ReadOnlySpan: s, Console: e.Console}

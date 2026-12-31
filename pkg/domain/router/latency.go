@@ -16,6 +16,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/jsonvalue"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // Latency-based routing's defaults and the penalty of a timeout (LiteLLM's).
@@ -82,7 +83,7 @@ type latencySamples struct {
 func newLatencies() *latencies {
 	return &latencies{
 		groups: map[string]*latencyGroup{}, unwritten: map[string]latencyWrite{}, writing: map[string]bool{},
-		background: func(f func()) { go f() },
+		background: safego.Go,
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/shared/safego"
 )
 
 // LogEvent is what a logging callback receives (LiteLLM passes kwargs, response_obj, start_time,
@@ -138,10 +139,10 @@ func (m *Manager) LogSuccess(ctx context.Context, ev *LogEvent) {
 // is not known, and log has to leave out all of it (see Withhold).
 func (m *Manager) After(ctx context.Context, complete func(context.Context), log func(completed bool)) {
 	ctx = context.WithoutCancel(ctx)
-	m.wg.Go(func() {
+	m.wg.Go(safego.Guarded(func() {
 		completed := m.Try(func() { complete(ctx) })
 		m.Try(func() { log(completed) })
-	})
+	}))
 }
 
 // Try runs f, which reads the texts of a call, and is whether it came to its end. That it panicked goes to the
@@ -197,7 +198,7 @@ func (m *Manager) dispatch(ctx context.Context, ev *LogEvent, event Event) {
 		}
 		name := fmt.Sprintf("%T", e.cb)
 		if ev.Request == nil || ev.Request.CallID == "" {
-			m.wg.Go(func() { m.run(name, send) })
+			m.wg.Go(safego.Guarded(func() { m.run(name, send) }))
 			continue
 		}
 		m.inLine(line{i, ev.Request.CallID, ev.Request.StartTime.UnixNano()}, func() { m.run(name, send) })
@@ -221,13 +222,13 @@ func (m *Manager) inLine(l line, run func()) {
 	m.linesMu.Lock()
 	defer m.linesMu.Unlock()
 	if m.released {
-		m.wg.Go(run)
+		m.wg.Go(safego.Guarded(run))
 		return
 	}
 	waiting, busy := m.lines[l]
 	m.lines[l] = append(waiting, run)
 	if !busy {
-		m.wg.Go(func() { m.work(l) })
+		m.wg.Go(safego.Guarded(func() { m.work(l) }))
 	}
 }
 
@@ -237,7 +238,7 @@ func (m *Manager) work(l line) {
 	defer func() {
 		if !ended {
 			// a callback ended its goroutine (runtime.Goexit): the events after it are still sent
-			m.wg.Go(func() { m.work(l) })
+			m.wg.Go(safego.Guarded(func() { m.work(l) }))
 		}
 	}()
 	for {
@@ -274,10 +275,10 @@ func (m *Manager) release() {
 	for _, waiting := range m.lines {
 		for _, run := range waiting {
 			m.late.Add(1)
-			m.wg.Go(func() {
+			m.wg.Go(safego.Guarded(func() {
 				defer m.late.Done()
 				run()
-			})
+			}))
 		}
 	}
 	clear(m.lines)
@@ -291,7 +292,7 @@ func (m *Manager) Close(ctx context.Context) error {
 	var errs []error
 	done := waited(&m.wg)
 	if deadline, ok := ctx.Deadline(); ok {
-		late := time.AfterFunc(time.Until(deadline)/2, m.release)
+		late := time.AfterFunc(time.Until(deadline)/2, safego.Guarded(m.release))
 		defer late.Stop()
 	}
 	select {
@@ -315,10 +316,10 @@ func (m *Manager) Close(ctx context.Context) error {
 // waited is closed once wg is done.
 func waited(wg *sync.WaitGroup) <-chan struct{} {
 	done := make(chan struct{})
-	go func() {
+	safego.Go(func() {
 		wg.Wait()
 		close(done)
-	}()
+	})
 	return done
 }
 
