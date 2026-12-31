@@ -18,12 +18,13 @@ import (
 //	  anthropic: 0.1             # a fraction of the cost
 //	  global: {percentage: 0.05, fixed_amount: 0.0001}
 //
-// A discount that is not a number is left out; a margin that is neither a number nor an object
-// adds nothing but still counts as its provider's.
+// A discount or a field of a margin may be a string that holds a number, as 1e-1 is in YAML 1.1; a margin
+// itself may not. A discount that is not a number is left out; a margin that is neither a number nor an
+// object adds nothing but still counts as its provider's.
 func (c *Config) CostAdjustments() cost.Adjustments {
 	var a cost.Adjustments
 	eachEntry(&c.LiteLLMSettings.CostDiscountConfig, func(key string, v *yaml.Node) {
-		if f, ok := yamlFloat(v); ok {
+		if f, ok := numberOrText(v); ok {
 			a.Discounts = append(a.Discounts, cost.Discount{Key: key, Fraction: f})
 		}
 	})
@@ -32,7 +33,7 @@ func (c *Config) CostAdjustments() cost.Adjustments {
 		switch v.Kind {
 		case yaml.MappingNode:
 			eachEntry(v, func(field string, fv *yaml.Node) {
-				f, ok := yamlFloat(fv)
+				f, ok := numberOrText(fv)
 				if !ok {
 					return
 				}
@@ -74,6 +75,14 @@ func eachEntry(n *yaml.Node, f func(string, *yaml.Node)) {
 	for _, k := range keys {
 		f(k, values[k])
 	}
+}
+
+// numberOrText is a number, or the one a string holds.
+func numberOrText(n *yaml.Node) (float64, bool) {
+	if n.Kind == yaml.ScalarNode && n.ShortTag() == "!!str" {
+		return number(n.Value)
+	}
+	return yamlFloat(n)
 }
 
 // yamlFloat is a number (or a boolean, which Python multiplies as 1 or 0).

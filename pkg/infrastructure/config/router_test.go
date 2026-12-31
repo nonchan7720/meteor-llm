@@ -135,7 +135,7 @@ router_settings:
 		t.Errorf("unsupported %v", keys)
 	}
 	for _, p := range []string{"0", "1.5", "-1"} {
-		_, err := load(t, "model_list: []\nrouter_settings: {routing_strategy_args: {ttft_percentile: "+p+"}}\n").Router()
+		_, err := load(t, "model_list: []\nrouter_settings: {routing_strategy: latency-based-routing, routing_strategy_args: {ttft_percentile: "+p+"}}\n").Router()
 		if err == nil || !strings.Contains(err.Error(), "ttft_percentile") {
 			t.Errorf("ttft_percentile %s: %v", p, err)
 		}
@@ -145,7 +145,7 @@ router_settings:
 func TestRouterSettingsErrors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ yaml, want string }{
-		{"router_settings: {retry_policy: {Bogus: 1}}", "not a retry policy field"},
+		{"router_settings: {retry_policy: {Bogus: 1}}", "not a field"},
 		{"router_settings: {fallbacks: [{g: x}]}", "expected a list"},
 		{"router_settings: {fallbacks: [{g: [x], h: [y]}]}", "must map one model group"},
 		{"router_settings: {allowed_fails_policy: {Bogus: 1}}", "not a field"},
