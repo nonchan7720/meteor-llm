@@ -93,10 +93,15 @@ type Verdict struct {
 	Unrecorded bool
 }
 
-// AuthorizeNamed returns what the caller may send of what its request names, and a 403 when it names a container
-// that is not known to be its own or a file that was made for others alone. Any other error is the store's.
+// AuthorizeNamed returns what the caller may send of what its request names, a 403 when it names a container
+// that is not known to be its own or a file that was made for others alone, and a 401 when it names a file its key
+// has to list and does not. Any other error is the store's.
 func (s *Security) AuthorizeNamed(ctx context.Context, n Named, auth hook.UserAPIKeyAuth) (v Verdict, err error) {
+	unlisted := s.unlisted(n.Files, auth)
 	if n.empty() || !s.Protects() {
+		if len(unlisted) > 0 {
+			return v, notListedFile(unlisted, auth)
+		}
 		return v, nil
 	}
 	unproven := func(id string) {
@@ -135,10 +140,19 @@ func (s *Security) AuthorizeNamed(ctx context.Context, n Named, auth hook.UserAP
 			return v, notOwnedObject("container", whose)
 		}
 	}
+	unlisted = slices.DeleteFunc(unlisted, func(id string) bool {
+		whose, recorded := of(hashFile, id)
+		return recorded && whose == own
+	})
+	if len(unlisted) > 0 {
+		return v, notListedFile(unlisted, auth)
+	}
 	for _, id := range n.Files {
-		if whose, recorded := of(hashFile, id); !recorded {
+		switch whose, recorded := of(hashFile, id); {
+		case recorded && whose == own:
+		case !recorded || slices.Contains(auth.Files, id):
 			unproven(id)
-		} else if whose != own {
+		default:
 			return v, notOwnedObject("file", whose)
 		}
 	}
@@ -161,6 +175,34 @@ func (s *Security) AuthorizeNamed(ctx context.Context, n Named, auth hook.UserAP
 		}
 	}
 	return v, nil
+}
+
+// unlisted are the files of a request its caller's key does not list, of a key that may name no others: any does while
+// it lists some.
+func (s *Security) unlisted(files []string, auth hook.UserAPIKeyAuth) []string {
+	if s == nil || !auth.VirtualKey || !s.denyFiles && len(auth.Files) == 0 {
+		return nil
+	}
+	var ids []string
+	for _, id := range files {
+		if !slices.Contains(auth.Files, id) && !isURL(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// isURL is whether what stands for the id of a file is where a provider is to fetch one, or the file itself. No id of a
+// provider's has a ":".
+func isURL(id string) bool {
+	scheme, rest, _ := strings.Cut(id, ":")
+	switch strings.ToLower(scheme) {
+	case "http", "https":
+		return strings.HasPrefix(rest, "//")
+	case "data":
+		return strings.Contains(rest, ",")
+	}
+	return false
 }
 
 // own is what owned says of the caller's.

@@ -240,6 +240,23 @@ func TestAuthorizeObjects(t *testing.T) {
 	}
 }
 
+// What cannot be the id of a file at a provider needs no grant.
+func TestFilesByValue(t *testing.T) {
+	t.Parallel()
+	s := security(responseid.Settings{DenyFiles: true})
+	key := hook.UserAPIKeyAuth{APIKeyHash: "k", VirtualKey: true}
+	for id, passes := range map[string]bool{
+		"http://example.com/a.pdf": true, "https://example.com/a.pdf": true, "HTTPS://example.com/a.pdf": true, "Http://example.com/a.pdf": true,
+		"data:application/pdf;base64,JVBERi0=": true, "DATA:text/plain,a": true, "data:,": true,
+		"file_1": false, "file-1": false, "https:file_1": false, "httpsfile_1": false, "data:file_1": false, "data": false, "data_file,1": false,
+		" https://example.com/a.pdf": false, "s3://bucket/a.pdf": false, "file_1,data:": false, "x-https://file_1": false,
+	} {
+		if _, err := s.AuthorizeNamed(t.Context(), responseid.Named{Files: []string{id}}, key); (err == nil) != passes {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
+}
+
 // A file is there until it is deleted: its record says so, and does not expire.
 func TestFileRecords(t *testing.T) {
 	t.Parallel()

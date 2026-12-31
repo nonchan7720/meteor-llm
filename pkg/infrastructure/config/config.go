@@ -305,7 +305,10 @@ type GeneralSettings struct {
 	// VectorStoreDenyByDefault, unless false, has a virtual key name only the vector stores of its
 	// object_permission; false lets one without a list name any.
 	VectorStoreDenyByDefault *Flag `yaml:"vector_store_deny_by_default"`
-	EncryptionAlgorithm      any   `yaml:"encryption_algorithm"`
+	// FileDenyByDefault has a virtual key name only the files its object_permission lists, and those its calls
+	// made. meteor-llm's own setting.
+	FileDenyByDefault   Flag `yaml:"file_deny_by_default"`
+	EncryptionAlgorithm any  `yaml:"encryption_algorithm"`
 	// PermitUnsafeMasterKey starts the server without a safe master key (see CheckMasterKey, which
 	// reads it as it is written).
 	PermitUnsafeMasterKey any            `yaml:"dangerously_permit_weak_or_unset_master_key"`
