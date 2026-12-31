@@ -34,6 +34,9 @@ type keyStep struct {
 	logs int
 	// owners compares whom the response ids the step answers with and logs were made for.
 	owners bool
+	// unproven is whether meteor-llm notes in the ids it answers with and logs that the response goes on from what is
+	// not known to be its caller's (see takeNotes).
+	unproven bool
 }
 
 // keyScenario is steps run in order on each proxy, on a database with no keys.
@@ -83,6 +86,11 @@ func runKeyScenariosOn(t *testing.T, litellmDB, meteorDB *proxy, scenarios []key
 				if want == nil || got == nil {
 					return
 				}
+				if st.owners {
+					for _, wrong := range takeNotes(got, st.unproven) {
+						t.Errorf("%s: %s", st.name, wrong)
+					}
+				}
 				if os.Getenv("COMPAT_DUMP") != "" {
 					w, _ := json.Marshal(want["log"])
 					g, _ := json.Marshal(got["log"])
@@ -98,6 +106,54 @@ func runKeyScenariosOn(t *testing.T, litellmDB, meteorDB *proxy, scenarios []key
 				}
 			}
 		})
+	}
+}
+
+// takeNotes takes out of the ids of meteor-llm's snapshot what LiteLLM's do not say, and skips when it reads one: that
+// the response is unproven. It returns the ids answered with and logged that say so against what is wanted, whose note
+// it leaves for the comparison to find, and where none does though one should.
+func takeNotes(snap map[string]any, unproven bool) (wrong []string) {
+	const plain, noted = "<litellm_proxy:responses_api:response_id:", "<litellm_proxy:responses_api:unproven:response_id:"
+	for _, where := range []string{"answered", "logged"} {
+		ids, _ := lookup(snap, "owners", where).([]any)
+		found := false
+		for i, v := range ids {
+			id, _ := v.(string)
+			switch has := strings.Contains(id, noted); {
+			case !has && !strings.Contains(id, plain):
+			case has != unproven:
+				wrong = append(wrong, fmt.Sprintf("the id %s says unproven: %v, want %v: %s", where, has, unproven, id))
+			case has:
+				found = true
+				ids[i] = strings.ReplaceAll(id, noted, plain)
+			}
+		}
+		if unproven && !found {
+			wrong = append(wrong, "no id "+where+" says that the response is unproven")
+		}
+	}
+	return wrong
+}
+
+// TestTakeNotes: a note is taken where one is wanted alone.
+func TestTakeNotes(t *testing.T) {
+	t.Parallel()
+	const plain = "1 sealed with master<litellm_proxy:responses_api:response_id:x;user_id:u;team_id:>"
+	noted := strings.Replace(plain, ":response_id:", ":unproven:response_id:", 1)
+	for _, c := range []struct {
+		answered, logged string
+		unproven         bool
+		wrong            int
+	}{
+		{plain, plain, false, 0}, {noted, noted, true, 0}, {noted, plain, false, 1}, {noted, noted, false, 2}, {noted, plain, true, 2}, {plain, plain, true, 4},
+		{"1 resp_up_1", "", false, 0}, {"1 resp_up_1", "", true, 2},
+	} {
+		snap := map[string]any{"owners": map[string]any{"answered": []any{c.answered}, "logged": []any{c.logged}}}
+		wrong := takeNotes(snap, c.unproven)
+		text := fmt.Sprint(snap)
+		if len(wrong) != c.wrong || c.wrong == 0 && strings.Contains(text, ":unproven:") || !c.unproven && strings.Contains(c.answered, ":unproven:") != strings.Contains(text, ":unproven:") {
+			t.Errorf("%+v: %q, left %s", c, wrong, text)
+		}
 	}
 }
 
@@ -283,6 +339,25 @@ func TestKeys(t *testing.T) {
 			generate(`{"key_alias":"d7","duration":"1mo"}`),
 			generate(`{"key_alias":"d8","duration":null}`),
 			step(http.MethodGet, "/key/list?key_alias=d1", ""),
+		}},
+		{name: "object-permission", steps: []keyStep{
+			generate(fmt.Sprintf(`{"key":%q,"object_permission":{"vector_stores":["vs_a","vs_b"]}}`, keyAlice)),
+			step(http.MethodGet, "/key/info?key="+keyAlice, ""),
+			step(http.MethodGet, "/key/list?return_full_object=true", ""),
+			step(http.MethodPost, "/key/update", fmt.Sprintf(`{"key":%q,"object_permission":{"vector_stores":["vs_c"]}}`, keyAlice)),
+			step(http.MethodPost, "/key/update", fmt.Sprintf(`{"key":%q,"object_permission":{}}`, keyAlice)),
+			step(http.MethodPost, "/key/update", fmt.Sprintf(`{"key":%q,"object_permission":null,"key_alias":"alice"}`, keyAlice)),
+			step(http.MethodPost, "/key/block", fmt.Sprintf(`{"key":%q}`, keyAlice)),
+			step(http.MethodPost, "/key/update", fmt.Sprintf(`{"key":%q,"object_permission":{"vector_stores":[]}}`, keyAlice)),
+			step(http.MethodPost, "/key/update", fmt.Sprintf(`{"key":%q,"object_permission":{"vector_stores":"vs_a"}}`, keyAlice)),
+			step(http.MethodGet, "/key/info?key="+keyAlice, ""),
+			generate(fmt.Sprintf(`{"key":%q,"object_permission":{"vector_stores":null}}`, keyBob)),
+			step(http.MethodGet, "/key/info?key="+keyBob, ""),
+			step(http.MethodPost, "/key/update", fmt.Sprintf(`{"key":%q,"object_permission":{"vector_stores":["vs_d"]}}`, keyBob)),
+			generate(`{"object_permission":{"vector_stores":["vs_a",1]}}`),
+			generate(`{"object_permission":["vs_a"]}`),
+			// keys here refuse the lists they have nothing for, where LiteLLM keeps them
+			refused(generate(`{"object_permission":{"mcp_servers":["x"]}}`)),
 		}},
 		{name: "update", steps: []keyStep{
 			generate(fmt.Sprintf(`{"key":%q,"key_alias":"alice","duration":"30d"}`, keyAlice)),

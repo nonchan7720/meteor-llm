@@ -141,9 +141,17 @@ type call struct {
 	// routedGroup is the model group an auto router routed the call to ("" for none); rawModelName
 	// answers with the routed model's own name, not the router's
 	routedGroup string
-	// items are the items the client gets, until they are recorded; itemsRefusal is why the call may not
-	// send the items of its input, to a deployment that stores any
-	items        responseid.OutputItems
+	// items is what the client gets of the provider's objects, until it is recorded, unproven the objects the
+	// request names that may be others' (see notes); itemsRefusal is why the call may not send the items of its input, to a
+	// deployment that stores any
+	items responseid.Output
+	notes
+	// ownNotes are the notes of the request itself, once an attempt added its own to them
+	ownNotes *notes
+	// tierFields are the fields of the request an auto router's tier set (see pinTierParams)
+	tierFields map[string]any
+	// standIns are the ids the proxy wrote in place of the containers of earlier calls that are not the caller's
+	standIns     map[string]bool
 	itemsRefusal error
 	rawModelName bool
 }
@@ -188,12 +196,16 @@ func (s *Proxy) Refuse(ctx context.Context, in CallInput, w Sink, refusal error)
 }
 
 func (c *call) run(ctx context.Context, w Sink) error {
-	if err := c.parse(); err != nil {
-		if c.unreadable {
-			return err
-		}
+	err := c.parse()
+	if c.unreadable {
+		return err
+	}
+	if err := c.authorizeGrants(w); err != nil {
+		return err
+	}
+	if err != nil {
 		// LiteLLM's hooks run before it looks the model up and what the call misses
-		return cmp.Or(c.authorizeResponses(ctx), err)
+		return cmp.Or(c.authorize(ctx), err)
 	}
 	if c.sys == nil {
 		// a System One call names its deployment once it is prepared for it
@@ -318,6 +330,7 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if c.itemsRefusal != nil && d.StoresResponses() {
 		return nil, router.Final(c.itemsRefusal)
 	}
+	c.startNotes(ctx)
 	c.betas = nil
 	if d.Provider == llm.ProviderLocalJev {
 		// the call's own checks run while its chat calls answer it (they run none of their own). Their
@@ -443,8 +456,10 @@ func (c *call) routerCall(ctx context.Context) (router.Call, error) {
 		if err != nil {
 			return call, badRequest(name + ": " + err.Error())
 		}
-		if err := l.EachParams(func(params map[string]any) error { return c.authorizeHop(ctx, params) }); err != nil {
-			return call, err
+		if _, operators := c.tierFields[name]; !operators {
+			if err := l.EachTarget(func(t *router.Target) error { return c.authorizeHop(ctx, t) }); err != nil {
+				return call, err
+			}
 		}
 		*dst = &l
 	}
@@ -640,7 +655,7 @@ func (c *call) runPreCall(ctx context.Context) error {
 		}
 	}
 	// LiteLLM's own hooks run after those of the config
-	return c.authorizeResponses(ctx)
+	return c.authorize(ctx)
 }
 
 // dropsParams is whether the call is sent without the parameters the provider has no equivalent
@@ -662,10 +677,6 @@ func (c *call) dropsParamsWith(params map[string]any) bool {
 	return c.deployment.DropParams.For(requested, llm.IsCodingAgent(c.in.Header.Get("User-Agent")))
 }
 
-// storedObjects are the fields that name an object the provider stores. The body's chose the deployment
-// (parse): only that one is sent, not one of an extra_body or of a fallback.
-var storedObjects = []string{"previous_response_id", "conversation"}
-
 // upstreamBody is the request as the provider gets it; params override the client's (a fallback
 // hop's).
 func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte, error) {
@@ -680,19 +691,11 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 			body = c.continuation.Prefilled(body)
 		}
 	}
-	stored := maps.Clone(body)
 	maps.Copy(body, params)
-	for _, k := range storedObjects {
-		// a fallback may leave the client's out, not name another
-		if v, ok := stored[k]; params[k] != nil && ok {
-			body[k] = v
-		} else if params[k] != nil {
-			delete(body, k)
-		}
-	}
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
 	}
+	operators, clients := c.fieldsOf(ctx, body, params)
 	if c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
 		// no parameter of LiteLLM's
 		delete(body, "conversation")
@@ -707,6 +710,14 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 	// what says where the call goes, and with which credentials, is the deployment's (see useWith)
 	llm.WithoutCallParams(body)
 	extra := c.extraBody(body)
+	if _, own := clients["extra_body"]; own && c.in.CallType != hook.CallTypeResponses {
+		// a Responses call's was checked with the call (authorize, authorizeHop)
+		checked, err := c.authorizeExtra(extra)
+		if err != nil {
+			return nil, router.Final(err)
+		}
+		extra = checked
+	}
 	c.ownPriced = map[string]any{}
 	for _, k := range pricedFields {
 		for _, own := range []map[string]any{params, extra} {
@@ -743,27 +754,36 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 			body["stream"] = true
 		}
 	}
+	rewritten := c.bridge != nil
 	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
 		// what Azure's Responses API refuses, as LiteLLM leaves it out
 		azure, err := azureresponses.Request(body, model, c.dropsParams())
 		if err != nil {
 			return nil, err
 		}
-		body = azure
+		body, rewritten = azure, true
 	}
 	maps.Copy(body, extra)
 	if c.upstreamPath() == upstreamPath(hook.CallTypeResponses) {
-		if c.bridge != nil {
-			// what the call names of the responses and items stored is only known now, with its extra_body
-			if err := c.s.responseIDs.AuthorizeComparison(body, c.req.Auth); err != nil {
-				return nil, router.Final(err)
-			}
-			if err := c.authorizeItems(ctx, body); err != nil {
-				return nil, router.Final(err)
-			}
-		}
 		c.comparesUpstream(body)
 	}
+	// what was made of the client's body can name what the body did not say it does: an item by the id of its own, a
+	// file by a URL, or what a tool keeps in a field that is raised. Converse has no containers, files and vector
+	// stores, and the arguments of a call are any names there.
+	if c.upstreamPath() == llm.BedrockConversePath {
+		return json.Marshal(body)
+	}
+	given := textsOf(operators)
+	if rewritten {
+		if err := c.s.vectorStores.Authorize(body, c.req.Auth, c.dropsParamsWith(params), false, given); err != nil {
+			return nil, router.Final(err)
+		}
+		responses := c.upstreamPath() == upstreamPath(hook.CallTypeResponses)
+		if items, err := c.authorizeNamed(ctx, body, responses, given); cmp.Or(err, items) != nil {
+			return nil, router.Final(cmp.Or(err, items))
+		}
+	}
+	c.noteOperators(operators, clients, body, given)
 	return json.Marshal(body)
 }
 
@@ -775,14 +795,14 @@ var pricedFields = []string{"service_tier", "tools", "web_search_options"}
 // Chat Completions call's own fields that are no OpenAI parameter are laid over them there. The guardrails
 // read its content as they do the body's (apiformat.GuardRequest). Left out on purpose, where LiteLLM
 // sends all but a Chat Completions call's model, are what the proxy decides or checks on the body alone:
-// the credentials (llm.IsCredentialField), the model, the stored objects, whether the answer is streamed
+// the credentials (llm.IsCredentialField), the model, whether the answer is streamed
 // and with its usage, what is meant for the proxy (proxyOnlyFields), and an extra_body within it, which no
 // guardrail reads.
 func (c *call) extraBody(body map[string]any) map[string]any {
 	extra := maps.Clone(nativeparams.ExtraBody(body))
 	delete(body, "extra_body")
 	maps.DeleteFunc(extra, func(k string, _ any) bool {
-		return llm.IsCredentialField(k) || slices.Contains(storedObjects, k) || slices.Contains(proxyOnlyFields, k) ||
+		return llm.IsCredentialField(k) || slices.Contains(proxyOnlyFields, k) ||
 			slices.Contains([]string{"model", "stream", "stream_options", "extra_body"}, k)
 	})
 	switch c.deployment.API(c.in.CallType) {
@@ -1383,6 +1403,10 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	}
 	if in.Err != nil {
 		p.Stream = false
+	}
+	if c.refused {
+		// LiteLLM logs it before it reads what else the body says
+		p.Metadata.RequesterMetadata, p.BuiltInToolsParams.FileSearch = nil, nil
 	}
 	return p
 }

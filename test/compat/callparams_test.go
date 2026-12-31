@@ -38,9 +38,9 @@ func TestCallParams(t *testing.T) {
 		{name: "secret/tools", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own",` + ownInput + `,"tools":[{"type":"mcp","server_label":"docs",` +
 			`"server_url":"https://mcp.example.com/sse?token=url-secret-token","require_approval":"never","authorization":"mcp-secret-token","headers":{"X-Team":"mcp-secret-header"}}]}`},
 			replies: []reply{jsonReply(openAIText)}, logs: 1},
-		// an extra_body is laid over the request, but for what the proxy routed and checked the call by
+		// an extra_body is laid over the request, but for what the proxy routed the call by
 		{name: "secret/extra-body", req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-own",` + ownInput + `,"max_output_tokens":20,` +
-			`"extra_body":{"max_output_tokens":30,"model":"other","previous_response_id":"resp_theirs","conversation":"conv_theirs","extra_body":{"zed":1}}}`},
+			`"extra_body":{"max_output_tokens":30,"model":"other","previous_response_id":"resp_1","conversation":"conv_1","extra_body":{"zed":1}}}`},
 			replies: []reply{jsonReply(openAIText)}, logs: 1},
 	})
 }

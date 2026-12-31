@@ -515,6 +515,23 @@ func TestNormalizedError(t *testing.T) {
 	}
 }
 
+// A call for a vector store its key was not granted is a 401 logged as a refused permission, with the tool named.
+func TestVectorStoreDenied(t *testing.T) {
+	t.Parallel()
+	p := callback.NewPayload(callback.PayloadInput{
+		Request: &hook.Request{CallType: hook.CallTypeResponses, Body: map[string]any{"tools": []any{
+			map[string]any{"type": "function"}, map[string]any{"type": "file_search", "vector_store_ids": []any{"vs_1"}}}}},
+		Err: &hook.ProxyError{StatusCode: 401, Message: "no", Type: "key_vector_store_access_denied"},
+	})
+	if got := p.ErrorInformation.NormalizedError; got != "403_PERMISSION_DENIED" {
+		t.Errorf("normalized error %q", got)
+	}
+	got, err := json.Marshal(p.BuiltInToolsParams)
+	if want := `{"web_search_options":null,"file_search":{"type":"file_search","vector_store_ids":["vs_1"]}}`; err != nil || string(got) != want {
+		t.Errorf("%s, %v", got, err)
+	}
+}
+
 // A Messages call LiteLLM serves through Chat Completions (Bedrock Converse) logs the chat usage, whose
 // total is the one the provider reported, not the sum of the Messages usage.
 func TestNewPayloadReportedTotal(t *testing.T) {

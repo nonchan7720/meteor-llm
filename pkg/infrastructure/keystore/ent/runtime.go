@@ -192,23 +192,23 @@ func init() {
 	// virtualkey.TeamIDValidator is a validator for the "team_id" field. It is called by the builders before save.
 	virtualkey.TeamIDValidator = virtualkeyDescTeamID.Validators[0].(func(string) error)
 	// virtualkeyDescCreatedAt is the schema descriptor for created_at field.
-	virtualkeyDescCreatedAt := virtualkeyFields[8].Descriptor()
+	virtualkeyDescCreatedAt := virtualkeyFields[10].Descriptor()
 	// virtualkey.DefaultCreatedAt holds the default value on creation for the created_at field.
 	virtualkey.DefaultCreatedAt = virtualkeyDescCreatedAt.Default.(func() time.Time)
 	// virtualkeyDescUpdatedAt is the schema descriptor for updated_at field.
-	virtualkeyDescUpdatedAt := virtualkeyFields[9].Descriptor()
+	virtualkeyDescUpdatedAt := virtualkeyFields[11].Descriptor()
 	// virtualkey.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	virtualkey.DefaultUpdatedAt = virtualkeyDescUpdatedAt.Default.(func() time.Time)
 	// virtualkey.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	virtualkey.UpdateDefaultUpdatedAt = virtualkeyDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// virtualkeyDescCreatedBy is the schema descriptor for created_by field.
-	virtualkeyDescCreatedBy := virtualkeyFields[10].Descriptor()
+	virtualkeyDescCreatedBy := virtualkeyFields[12].Descriptor()
 	// virtualkey.DefaultCreatedBy holds the default value on creation for the created_by field.
 	virtualkey.DefaultCreatedBy = virtualkeyDescCreatedBy.Default.(string)
 	// virtualkey.CreatedByValidator is a validator for the "created_by" field. It is called by the builders before save.
 	virtualkey.CreatedByValidator = virtualkeyDescCreatedBy.Validators[0].(func(string) error)
 	// virtualkeyDescUpdatedBy is the schema descriptor for updated_by field.
-	virtualkeyDescUpdatedBy := virtualkeyFields[11].Descriptor()
+	virtualkeyDescUpdatedBy := virtualkeyFields[13].Descriptor()
 	// virtualkey.DefaultUpdatedBy holds the default value on creation for the updated_by field.
 	virtualkey.DefaultUpdatedBy = virtualkeyDescUpdatedBy.Default.(string)
 	// virtualkey.UpdatedByValidator is a validator for the "updated_by" field. It is called by the builders before save.

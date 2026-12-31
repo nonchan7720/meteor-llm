@@ -63,8 +63,8 @@ type StandardLoggingPayload struct {
 	BuiltInToolsParams  BuiltInToolsParams          `json:"standard_built_in_tools_params"`
 }
 
-// BuiltInToolsParams are the provider's built-in tools of the call (StandardBuiltInToolsParams):
-// none are tracked, so both are always null.
+// BuiltInToolsParams are the provider's built-in tools of the call (StandardBuiltInToolsParams): its first
+// file_search tool. Its web search is not tracked, so it is always null.
 type BuiltInToolsParams struct {
 	WebSearchOptions any `json:"web_search_options"`
 	FileSearch       any `json:"file_search"`

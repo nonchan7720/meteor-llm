@@ -190,6 +190,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 		},
 		HiddenParams: HiddenParams{ModelID: in.ModelID, APIBase: OptionalString(in.APIBase), LiteLLMOverheadTimeMs: new(float64)},
 	}
+	p.BuiltInToolsParams.FileSearch = fileSearch(req.Body)
 	if in.Provider != "" {
 		// a call no deployment was picked for has no model of LiteLLM's
 		p.HiddenParams.LiteLLMModelName = OptionalString(model)
@@ -290,7 +291,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 			ErrorClass:      errClass,
 			LLMProvider:     new(provider),
 			ErrorMessage:    message,
-			NormalizedError: OptionalString(NormalizedError(status, class, message)),
+			NormalizedError: OptionalString(cmp.Or(normalizedByType(in.Err), NormalizedError(status, class, message))),
 		}
 		if errClass == "ReadError" || errClass == "ReadTimeout" {
 			// httpx's, reading a provider's stream: LiteLLM does not map it to a provider's failure
@@ -572,6 +573,26 @@ var classTable = map[string]string{
 	"BadGatewayError":             "500_PROVIDER_INTERNAL_ERROR",
 	"BadRequestError":             "400_INVALID_REQUEST",
 	"UnprocessableEntityError":    "400_INVALID_REQUEST",
+}
+
+// normalizedByType is the code of a refusal whose type tells more than its status: a 401 for an object the key was
+// not granted (_PROXY_ERROR_TYPE_MAP).
+func normalizedByType(err error) string {
+	if pe, ok := errors.AsType[*hook.ProxyError](err); ok && pe.Type == "key_vector_store_access_denied" {
+		return normalizedByStatus[http.StatusForbidden]
+	}
+	return ""
+}
+
+// fileSearch is the first file_search tool of a request, nil without one.
+func fileSearch(body map[string]any) any {
+	tools, _ := body["tools"].([]any)
+	for _, v := range tools {
+		if tool, _ := v.(map[string]any); tool["type"] == "file_search" {
+			return tool
+		}
+	}
+	return nil
 }
 
 // NormalizedError is the failure's stable code, for dashboards to group failures by, as LiteLLM's

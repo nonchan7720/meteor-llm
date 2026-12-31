@@ -208,11 +208,11 @@ func TestExtraBodyMasked(t *testing.T) {
 	}
 }
 
-// The deployment's model and the stored objects the body names are what the call was routed and checked
-// for: neither an extra_body nor a fallback names others.
+// The deployment's model is what the call was routed to: an extra_body names no other. The response it, or a
+// fallback, continues is sent, once it is checked (TestIDsLaidOverTheRequest).
 func TestExtraBodyRoutesNothing(t *testing.T) {
 	t.Parallel()
-	const theirs = `"previous_response_id":"resp_theirs","conversation":"conv_theirs"`
+	const stored = `"previous_response_id":"resp_1","conversation":"conv_1"`
 	own := llm.EncodeResponseID("openai", "gpt-dep-2", "resp_own")
 	for name, tc := range map[string]struct {
 		ct     hook.CallType
@@ -220,15 +220,15 @@ func TestExtraBodyRoutesNothing(t *testing.T) {
 		failed bool
 		want   map[string]any
 	}{
-		"Responses": {hook.CallTypeResponses, `"input":"x","extra_body":{"model":"other","zed":1,"extra_body":{"input":"y"},` + theirs + `}`, false,
-			map[string]any{"model": "gpt-4o", "input": "x", "zed": 1.0}},
-		"with one of its own": {hook.CallTypeResponses, `"input":"x","previous_response_id":"` + own + `","extra_body":{"model":"other",` + theirs + `}`, false,
-			map[string]any{"model": "gpt-4o-2", "input": "x", "previous_response_id": "resp_own"}},
-		"Chat": {hook.CallTypeCompletion, `"messages":[],"extra_body":{"model":"other","zed":1,` + theirs + `}`, false,
-			map[string]any{"model": "gpt-4o", "messages": []any{}, "zed": 1.0}},
+		"Responses": {hook.CallTypeResponses, `"input":"x","extra_body":{"model":"other","zed":1,"extra_body":{"input":"y"},` + stored + `}`, false,
+			map[string]any{"model": "gpt-4o", "input": "x", "zed": 1.0, "previous_response_id": "resp_1", "conversation": "conv_1"}},
+		"with one of its own": {hook.CallTypeResponses, `"input":"x","previous_response_id":"` + own + `","extra_body":{"model":"other",` + stored + `}`, false,
+			map[string]any{"model": "gpt-4o", "input": "x", "previous_response_id": "resp_1", "conversation": "conv_1"}},
+		"Chat": {hook.CallTypeCompletion, `"messages":[],"extra_body":{"model":"other","zed":1,` + stored + `}`, false,
+			map[string]any{"model": "gpt-4o", "messages": []any{}, "zed": 1.0, "previous_response_id": "resp_1", "conversation": "conv_1"}},
 		"as a string": {hook.CallTypeResponses, `"input":"x","extra_body":"{\"input\":\"y\"}"`, false, map[string]any{"model": "gpt-4o", "input": "x"}},
-		"fallback": {hook.CallTypeResponses, `"input":"x","fallbacks":[{"model":"gpt","temperature":0,` + theirs + `}]`, true,
-			map[string]any{"model": "gpt-4o", "input": "x", "temperature": 0.0}},
+		"fallback": {hook.CallTypeResponses, `"input":"x","fallbacks":[{"model":"gpt","temperature":0,` + stored + `}]`, true,
+			map[string]any{"model": "gpt-4o", "input": "x", "temperature": 0.0, "previous_response_id": "resp_1"}},
 		"fallback without the body's": {hook.CallTypeResponses, `"input":"x","previous_response_id":"` + own + `","fallbacks":[{"model":"gpt","api_key":"k","previous_response_id":null}]`, true,
 			map[string]any{"model": "gpt-4o", "input": "x"}},
 	} {
@@ -420,26 +420,35 @@ func TestExtraBodyOfATranslatedCall(t *testing.T) {
 		`{"input":[{"id":"msg_1"}]}`,
 		`{"prompt_cache_options":{"comparison_response_id":"` + id + `"}}`,
 		`{"prompt_cache_options":{"comparison_response_id":"resp_up"}}`,
+		`{"previous_response_id":"` + id + `"}`,
+		`{"previous_response_id":"resp_up"}`,
+		`{"conversation":"conv_1"}`,
 	} {
 		if err := ask(e, bobKey, extra); !isForbidden(err) || e.sent() != before {
 			t.Errorf("another's %s: %v after %d calls", extra, err, e.sent()-before)
 		}
 		before = e.sent()
 	}
-	if err := ask(e, bobKey, `{"input":[{"type":"message","role":"assistant","id":"msg_1","content":"a"}],"previous_response_id":"`+id+`","conversation":"conv_1"}`); err != nil {
+	if err := ask(e, bobKey, `{"input":[{"type":"message","role":"assistant","id":"msg_1","content":"a"}]}`); err != nil {
 		t.Fatal(err)
 	}
 	_, sent := e.gw.last(t)
-	if item, _ := sent["input"].([]any)[0].(map[string]any); item["id"] != nil || item["content"] != "a" || sent["previous_response_id"] != nil || sent["conversation"] != nil {
+	if item, _ := sent["input"].([]any)[0].(map[string]any); item["id"] != nil || item["content"] != "a" {
 		t.Errorf("another's item with its content: sent %v", sent)
 	}
-	if err := ask(e, aliceKey, `{"input":[{"type":"item_reference","id":"msg_1"}],"prompt_cache_options":{"comparison_response_id":"`+id+`"}}`); err != nil {
+	if err := ask(e, aliceKey, `{"input":[{"type":"item_reference","id":"msg_1"}],"previous_response_id":"`+id+`","prompt_cache_options":{"comparison_response_id":"`+id+`"}}`); err != nil {
 		t.Fatal(err)
 	}
 	_, sent = e.gw.last(t)
 	options, _ := sent["prompt_cache_options"].(map[string]any)
-	if item, _ := sent["input"].([]any)[0].(map[string]any); item["id"] != "msg_1" || options["comparison_response_id"] != "resp_up" {
+	if item, _ := sent["input"].([]any)[0].(map[string]any); item["id"] != "msg_1" || options["comparison_response_id"] != "resp_up" || sent["previous_response_id"] != "resp_up" {
 		t.Errorf("one's own: sent %v", sent)
+	}
+	if err := ask(e, adminKey, `{"conversation":"conv_1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent = e.gw.last(t); sent["conversation"] != "conv_1" {
+		t.Errorf("the admin's: sent %v", sent)
 	}
 }
 

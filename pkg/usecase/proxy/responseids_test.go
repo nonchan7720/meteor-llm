@@ -266,8 +266,8 @@ func TestComparisonOfExtraBody(t *testing.T) {
 	}
 }
 
-// An id in extra_body, or in what a fallback of the client's overrides, is checked as the request's own is. The
-// request's own alone is sent of the response it continues (storedObjects), and nothing that could hide one.
+// An id in extra_body, or in what a fallback of the client's overrides, is checked as the request's own is, and
+// what could hide one is not sent.
 func TestIDsLaidOverTheRequest(t *testing.T) {
 	t.Parallel()
 	e := newOwnedEnv(t, nil)
@@ -298,8 +298,8 @@ func TestIDsLaidOverTheRequest(t *testing.T) {
 	}
 
 	for body, want := range map[string]string{
-		`{"extra_body":{"previous_response_id":"%","a":1}}`:                                                  `{"a":1}`,
-		`{"previous_response_id":"%","extra_body":{"previous_response_id":null}}`:                            `{"previous_response_id":"resp_up"}`,
+		`{"extra_body":{"previous_response_id":"%","a":1}}`:                                                  `{"previous_response_id":"resp_up","a":1}`,
+		`{"previous_response_id":"%","extra_body":{"previous_response_id":null}}`:                            `{"previous_response_id":null}`,
 		`{"extra_body":{"a":1,"extra_body":{"previous_response_id":"resp_up"}}}`:                             `{"a":1}`,
 		`{"extra_body":{"extra_body":"{\"previous_response_id\":\"resp_up\"}"}}`:                             `{}`,
 		`{"extra_body":"{\"previous_response_id\":\"resp_up\"}"}`:                                            `{}`,
@@ -322,8 +322,8 @@ func TestIDsLaidOverTheRequest(t *testing.T) {
 	}
 }
 
-// A fallback names no response the request does not, and brings back nothing extra_body kept from being checked.
-func TestFallbackNamesNoResponse(t *testing.T) {
+// A fallback goes with the response it names, and brings back nothing extra_body kept from being checked.
+func TestFallbackContinuesOwnResponse(t *testing.T) {
 	t.Parallel()
 	e := newOwnedEnv(t, nil)
 	mine := e.made(t, bobKey)
@@ -334,7 +334,7 @@ func TestFallbackNamesNoResponse(t *testing.T) {
 		t.Fatal("no error")
 	}
 	_, sent := e.gw.last(t)
-	if sent["previous_response_id"] != nil || sent["a"] != 1.0 || sent["prompt_cache_options"] != nil {
+	if sent["previous_response_id"] != "resp_up" || sent["a"] != 1.0 || sent["prompt_cache_options"] != nil {
 		t.Errorf("the fallback sent %v", sent)
 	}
 }

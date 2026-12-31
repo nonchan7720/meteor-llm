@@ -28,6 +28,10 @@ type VirtualKey struct {
 	TeamID string `json:"team_id,omitempty"`
 	// Metadata holds the value of the "metadata" field.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
+	// VectorStores holds the value of the "vector_stores" field.
+	VectorStores []string `json:"vector_stores,omitempty"`
+	// Files holds the value of the "files" field.
+	Files []string `json:"files,omitempty"`
 	// ExpiresAt holds the value of the "expires_at" field.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// Blocked holds the value of the "blocked" field.
@@ -48,7 +52,7 @@ func (*VirtualKey) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case virtualkey.FieldMetadata:
+		case virtualkey.FieldMetadata, virtualkey.FieldVectorStores, virtualkey.FieldFiles:
 			values[i] = new([]byte)
 		case virtualkey.FieldBlocked:
 			values[i] = new(sql.NullBool)
@@ -108,6 +112,22 @@ func (_m *VirtualKey) assignValues(columns []string, values []any) error {
 			} else if value != nil && len(*value) > 0 {
 				if err := json.Unmarshal(*value, &_m.Metadata); err != nil {
 					return fmt.Errorf("unmarshal field metadata: %w", err)
+				}
+			}
+		case virtualkey.FieldVectorStores:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field vector_stores", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.VectorStores); err != nil {
+					return fmt.Errorf("unmarshal field vector_stores: %w", err)
+				}
+			}
+		case virtualkey.FieldFiles:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field files", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Files); err != nil {
+					return fmt.Errorf("unmarshal field files: %w", err)
 				}
 			}
 		case virtualkey.FieldExpiresAt:
@@ -200,6 +220,12 @@ func (_m *VirtualKey) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("metadata=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Metadata))
+	builder.WriteString(", ")
+	builder.WriteString("vector_stores=")
+	builder.WriteString(fmt.Sprintf("%v", _m.VectorStores))
+	builder.WriteString(", ")
+	builder.WriteString("files=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Files))
 	builder.WriteString(", ")
 	if v := _m.ExpiresAt; v != nil {
 		builder.WriteString("expires_at=")
