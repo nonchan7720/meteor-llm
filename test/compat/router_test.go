@@ -6,10 +6,15 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 )
 
 // openAIError500 is a provider failing on its side.
 const openAIError500 = `{"error":{"message":"The server had an error while processing your request.","type":"server_error","param":null,"code":null}}`
+
+// openAINoPrevious is the Responses API refusing a previous_response_id it does not have.
+const openAINoPrevious = `{"error":{"message":"Previous response with id 'resp_elsewhere' not found.","type":"invalid_request_error","param":"previous_response_id","code":"previous_response_not_found"}}`
 
 // anthropicError500 is the Messages API failing on the provider's side.
 const anthropicError500 = `{"type":"error","error":{"type":"api_error","message":"Internal server error"}}`
@@ -104,6 +109,37 @@ func TestRouter(t *testing.T) {
 			name: "cooldown/no-deployments",
 			req:  clientRequest{Path: "/v1/responses", Body: `{"model":"router-cool","input":"hi"}`},
 			logs: 1,
+		},
+		{
+			// a rate limit cools down the deployment a previous response is on
+			name: "pin/cool",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-pin","input":"hi","num_retries":0,"previous_response_id":"` +
+				llm.EncodeResponseID("openai", "router-pin-a", "resp_prev") + `"}`},
+			replies: []reply{errorReply(http.StatusTooManyRequests, openAIError429, map[string]string{"retry-after": "30"})},
+			logs:    1,
+		},
+		{
+			// the call is kept on the previous response's deployment only while it is healthy: cooling
+			// down, the call goes to another deployment of the group
+			name: "pin/cooling",
+			req: clientRequest{Path: "/v1/responses", Body: `{"model":"router-pin","input":"hi","num_retries":0,"previous_response_id":"` +
+				llm.EncodeResponseID("openai", "router-pin-a", "resp_prev") + `"}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
+		},
+		{
+			// the previous response is not on the deployment: that is no failure of the deployment's
+			name:    "previous/not-found",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-previous","input":"hi","num_retries":0,"previous_response_id":"resp_elsewhere"}`},
+			replies: []reply{errorReply(http.StatusNotFound, openAINoPrevious, nil)},
+			logs:    1,
+		},
+		{
+			// so it does not cool down, as it would by any other 404
+			name:    "previous/still-healthy",
+			req:     clientRequest{Path: "/v1/responses", Body: `{"model":"router-previous","input":"hi","num_retries":0}`},
+			replies: []reply{jsonReply(openAIText)},
+			logs:    1,
 		},
 		{
 			// a deployment of weight 0 is never picked while another has weight
