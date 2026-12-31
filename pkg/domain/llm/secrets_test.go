@@ -50,6 +50,7 @@ func TestRedactURL(t *testing.T) {
 		{"https://user-token:x@host/v1", "user-token", "REDACTED"},
 		{"https://a-token-with-a-long-text:x-oauth-basic@host/v1", "a-token-with-a-long-text", "REDACTED"},
 		{"https://host/v1;token=abcdefgh/x", "abcdefgh", "REDACTED"},
+		{"https://host/v1?max_tokens=12345678&token=23456789", "12345678 23456789", "12345678 REDACTED"},
 		{"https://host/v1?abcdefgh&v=production", "abcdefgh in production", "REDACTED in production"},
 		{"https://host/v1#abcdefgh", "https://host/v1/chat#abcdefgh", "https://host/v1/chat#REDACTED"},
 		{"https://host/a@b", "https://host/a@b/chat", "https://host/a@b/chat"},
@@ -75,10 +76,13 @@ func TestRedactHeaders(t *testing.T) {
 		"X-Auth":              "Bearer SECRET-auth",
 		"proxy-authorization": "Basic SECRET-basic",
 		"X-Amz-Signature":     "SECRET-signature",
+		// numbers of tokens are none, a token that is a number is one
+		"X-Max-Tokens": "12345678", "x-token-count": "23456789", "Output-Token-Limit": "34567890",
+		"X-Token": "45678901", "X-Auth-Token-Limit": "56789012", "X-Token-Usage": "SECRET-usage",
 	}}
 	const (
-		text = `session=SECRET-cookie, dark-mode, SECRET=quoted, SECRET key-with-space, SECRET-auth, SECRET-basic, SECRET-signature; Basic auth`
-		want = `session=REDACTED, REDACTED, REDACTED, REDACTED, REDACTED, REDACTED, REDACTED; Basic auth`
+		text = `session=SECRET-cookie, dark-mode, SECRET=quoted, SECRET key-with-space, SECRET-auth, SECRET-basic, SECRET-signature; Basic auth 12345678 23456789 34567890, 45678901 56789012 SECRET-usage`
+		want = `session=REDACTED, REDACTED, REDACTED, REDACTED, REDACTED, REDACTED, REDACTED; Basic auth 12345678 23456789 34567890, REDACTED REDACTED REDACTED`
 	)
 	if got := d.Redact(text); got != want {
 		t.Errorf("%s\nwant %s", got, want)

@@ -69,7 +69,7 @@ func (d Deployment) secrets() []string {
 // headerSecrets are the credentials in v, the value of a header: all of it when the header is named for one,
 // but for the scheme of an authorization, and each value of a cookie.
 func headerSecrets(name, v string) []string {
-	if !IsCredentialField(name) && !isCredentialHeader(name) {
+	if !IsCredentialField(name) && !isCredentialHeader(name) || isTokenCount(name, v) {
 		return nil
 	}
 	v = strings.TrimSpace(v)
@@ -134,7 +134,7 @@ func urlSecrets(base string) []string {
 	parts = append(parts, strings.FieldsFunc(u.EscapedPath(), func(r rune) bool { return r == '/' || r == ';' })...)
 	for _, part := range parts {
 		name, raw, _ := strings.Cut(part, "=")
-		if !IsSecretQuery(name) {
+		if !IsSecretQuery(name) || isTokenCount(name, raw) {
 			continue
 		}
 		out = append(out, raw)
@@ -163,6 +163,19 @@ func IsSecretQuery(name string) bool {
 		name = s
 	}
 	return secretQuery.MatchString(name)
+}
+
+// A number is one of tokens, as that of an X-Max-Tokens is, and no token, when the name of its header or
+// parameter says what is counted or limited, and nothing else of a credential.
+var (
+	number     = regexp.MustCompile(`^\s*[0-9]+\s*$`)
+	tokenWord  = regexp.MustCompile(`(?i)tokens?`)
+	countWords = regexp.MustCompile(`(?i)(^|[-_])(max|min|num|number|total|count|limit|budget|usage|used|remaining|input|output|prompt|completion|reasoning|thinking|cached)([-_]|$)`)
+)
+
+func isTokenCount(name, v string) bool {
+	rest := tokenWord.ReplaceAllString(name, "")
+	return rest != name && number.MatchString(v) && countWords.MatchString(rest) && !IsCredentialField(name) && !isCredentialHeader(rest)
 }
 
 // isCredentialHeader is whether the header of this name may carry a credential.

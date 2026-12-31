@@ -443,6 +443,28 @@ func TestExtraBodyOfATranslatedCall(t *testing.T) {
 	}
 }
 
+// A cut stream is continued with the extra_body it was made with, as LiteLLM's router does it: its output
+// limit is lowered as the body's own is, and its input replaces the one that says what to continue.
+func TestExtraBodyOfAContinuedStream(t *testing.T) {
+	t.Parallel()
+	for extra, want := range map[string]map[string]any{
+		`{"max_output_tokens":50,"zed":1}`: {"items": 3, "max_output_tokens": 45.0, "zed": 1.0},
+		`{"input":"other"}`:                {"items": 0, "max_output_tokens": 95.0, "zed": nil},
+	} {
+		e := countedEnv(t)
+		e.gw.reply = replies(reply(200, "text/event-stream", sseBody(slices.Concat(responsesStart, responsesText, []string{responsesServerError})...)),
+			reply(200, "text/event-stream", responsesBackup))
+		if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"hi","stream":true,"num_retries":0,"fallbacks":["gpt-b"],"max_output_tokens":100,"extra_body":`+extra+`}`); err != nil {
+			t.Fatal(err)
+		}
+		req, body := e.gw.last(t)
+		items, _ := body["input"].([]any)
+		if got := map[string]any{"items": len(items), "max_output_tokens": body["max_output_tokens"], "zed": body["zed"]}; req.Deployment.ID != "gpt-b-dep" || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: continued on %s with %s", extra, req.Deployment.ID, req.Body)
+		}
+	}
+}
+
 // However a call ends, no log of it and no spend record holds a credential the client wrote in its body, in
 // its extra_body or on a fallback, or the administrator on a fallback of the config.
 func TestOwnCredentialsAreInNoLog(t *testing.T) {
