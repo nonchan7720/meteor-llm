@@ -95,9 +95,7 @@ func (o *options) loadConfig(logger *slog.Logger) (*config.Config, error) {
 	if secret == "" {
 		logger.Warn("neither LITELLM_SALT_KEY nor a master key is set: the texts of the calls are left out of the log, as there is no key to encrypt them with")
 	}
-	if keys := cfg.UnsupportedKeys(); len(keys) > 0 {
-		logger.Warn("config settings this proxy does not support are ignored", "count", len(keys), "names", keys)
-	}
+	warnOfUnsupported(logger, cfg.UnsupportedKeys())
 	warning, err = cfg.CheckMasterKey()
 	if err != nil {
 		return nil, err
@@ -177,4 +175,11 @@ func Execute(ctx context.Context) int {
 		return 1
 	}
 	return 0
+}
+
+// warnOfUnsupported logs the names of the settings that are ignored, encrypted: a key may be written in the place of one.
+func warnOfUnsupported(logger *slog.Logger, names []string) {
+	if len(names) > 0 {
+		logger.Warn("config settings this proxy does not support are ignored", "count", len(names), "names", names)
+	}
 }

@@ -3,7 +3,6 @@ package config_test
 import (
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -106,7 +105,7 @@ func TestResponseCacheErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Warnings) != 2 || !slices.ContainsFunc(got.Warnings, func(w string) bool { return strings.Contains(w, "similarity_threshold") }) {
-		t.Errorf("warnings = %v", got.Warnings)
+	if len(got.Warnings) != 1 || !slices.Equal(got.LeftOut, []string{"litellm_settings.cache_params.similarity_threshold"}) {
+		t.Errorf("warnings = %v, left out %v", got.Warnings, got.LeftOut)
 	}
 }

@@ -23,8 +23,8 @@ type Redis struct {
 	// coordination Redis LiteLLM would take instead): the proxy warns and keeps its state in the
 	// process, as LiteLLM never fails to start for an inferred Redis.
 	Unusable error
-	// Warnings are the settings left out (cache_kwargs meteor-llm has no equivalent of).
-	Warnings []string
+	// LeftOut are the settings meteor-llm has no equivalent of, of cache_kwargs. A key may be written in the place of one.
+	LeftOut []string
 }
 
 // defaultRedisPort is redis-py's.
@@ -177,7 +177,7 @@ func redisBool(v any) bool {
 
 // cacheKwargs sets the RedisCache arguments of router_settings.cache_kwargs meteor-llm connects
 // with. A cluster or Sentinel is an error; any other argument (connection tuning such as
-// max_connections) is left out with a warning.
+// max_connections) is left out, which LeftOut tells.
 func cacheKwargs(r *Redis, kw map[string]any) error {
 	o := &r.Options
 	var errs []error
@@ -199,23 +199,24 @@ func cacheKwargs(r *Redis, kw map[string]any) error {
 		case "socket_timeout":
 			f, ok := redisNumber(v)
 			if !ok {
-				err = fmt.Errorf("%s %v is not a number", name, v)
+				err = fmt.Errorf("%s is not a number", name)
 			}
 			o.Timeout = time.Duration(f * float64(time.Second))
 		case "startup_nodes", "sentinel_nodes", "service_name", "sentinel_password":
 			err = fmt.Errorf("%s: a Redis cluster or Sentinel is not supported", name)
 		default:
-			r.Warnings = append(r.Warnings, name+" is not supported: left out")
+			r.LeftOut = append(r.LeftOut, name)
 		}
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
+// redisText is a string. No error of these settings quotes a value: it may be a password that YAML reads as a number.
 func redisText(name string, v any) (string, error) {
 	s, ok := v.(string)
 	if !ok {
-		return "", fmt.Errorf("%s %v is not a string", name, v)
+		return "", fmt.Errorf("%s is not a string: write it in quotes", name)
 	}
 	return s, nil
 }
@@ -237,7 +238,7 @@ func redisNumber(v any) (float64, bool) {
 func redisInt(name string, v any) (int, error) {
 	f, ok := redisNumber(v)
 	if !ok || f != float64(int(f)) {
-		return 0, fmt.Errorf("%s %v is not a whole number", name, v)
+		return 0, fmt.Errorf("%s is not a whole number", name)
 	}
 	return int(f), nil
 }

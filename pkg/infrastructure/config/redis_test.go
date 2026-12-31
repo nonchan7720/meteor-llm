@@ -51,7 +51,7 @@ func TestRedis(t *testing.T) {
 			&config.Redis{Options: redisstore.Options{Addr: "r:1", TLS: true}}},
 		// connection tuning meteor-llm has no equivalent of is left out, with a warning
 		{"other cache_kwargs", `{redis_host: r, redis_port: 1, cache_kwargs: {max_connections: 3}}`, nil,
-			&config.Redis{Options: redisstore.Options{Addr: "r:1"}, Warnings: []string{"router_settings.cache_kwargs.max_connections is not supported: left out"}}},
+			&config.Redis{Options: redisstore.Options{Addr: "r:1"}, LeftOut: []string{"router_settings.cache_kwargs.max_connections"}}},
 		{"env host", ``, map[string]string{"REDIS_HOST": "e", "REDIS_PASSWORD": "p", "REDIS_SSL": "True"},
 			&config.Redis{Options: redisstore.Options{Addr: "e:6379", Password: "p", TLS: true}, Inferred: true}},
 		{"env url", ``, map[string]string{"REDIS_URL": "redis://e:7/1"},

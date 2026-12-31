@@ -110,9 +110,7 @@ func sharedState(ctx context.Context, cfg *config.Config, logger *slog.Logger) (
 	if err != nil || rc == nil {
 		return nil, err
 	}
-	for _, w := range rc.Warnings {
-		logger.Warn(w)
-	}
+	warnOfUnsupported(logger, rc.LeftOut)
 	// LiteLLM never fails to start for a Redis only the environment names: it stays in memory
 	inMemory := func(err error) (*redisstore.Store, error) {
 		logger.Warn("the REDIS_* variables name a Redis this proxy cannot use: the router keeps its state in this process", "err", err)
@@ -166,6 +164,7 @@ func responseCache(cfg *config.Config, logger *slog.Logger) (proxy.Option, func(
 	for _, w := range rc.Warnings {
 		logger.Warn(w)
 	}
+	warnOfUnsupported(logger, rc.LeftOut)
 	if rc.Redis == nil {
 		logger.Info("responses are cached in this process")
 		return proxy.WithResponseCache(rc.Settings, cachestore.NewMemory(rc.DefaultTTL), share), noClose, nil

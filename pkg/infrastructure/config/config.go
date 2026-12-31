@@ -552,7 +552,7 @@ func Load(path string) (*Config, error) {
 func Parse(b []byte) (*Config, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(b, &root); err != nil {
-		return nil, secrets{}.hide(err)
+		return nil, noSecrets().hide(err)
 	}
 	hide := secretsOf(&root)
 	cfg, err := parse(&root)
@@ -676,7 +676,7 @@ func resolveEnv(n *yaml.Node) error {
 		name := strings.TrimPrefix(n.Value, envPrefix)
 		v, ok := os.LookupEnv(name)
 		if !ok {
-			return fmt.Errorf("line %d: environment variable %s is not set", n.Line, name)
+			return unset(n.Line, name)
 		}
 		n.Value = v
 		n.Style = yaml.DoubleQuotedStyle
@@ -810,7 +810,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if v := m.LiteLLMParams.DropParams; v != nil {
 			on, ok := llm.ParseFlag(v)
 			if !ok {
-				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params %v: not true or false", i, m.ModelName, v))
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params: not true or false", i, m.ModelName))
 			}
 			drop.Default = on
 		}
@@ -913,7 +913,7 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 	if v := c.LiteLLMSettings.DropParams; v != nil {
 		on, ok := llm.ParseFlag(v)
 		if !ok {
-			return llm.DropParams{}, fmt.Errorf("litellm_settings.drop_params %v: not true or false", v)
+			return llm.DropParams{}, errors.New("litellm_settings.drop_params: not true or false")
 		}
 		return llm.DropParams{Always: on, NoAgentDefault: !on}, nil
 	}
