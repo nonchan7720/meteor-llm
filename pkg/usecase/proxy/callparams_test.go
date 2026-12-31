@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
@@ -395,5 +396,49 @@ func TestSpendRecordOfOwnParameters(t *testing.T) {
 	if s := string(b); err != nil || strings.Contains(s, "SECRET") || !strings.Contains(s, `"api_base":"https://EU.api.openai.com"`) ||
 		!strings.Contains(s, `"service_tier":"priority"`) || !strings.Contains(s, `"search_context_size":"high"`) {
 		t.Errorf("published %s %v", s, err)
+	}
+}
+
+// The extra_body of a call another API's request is translated from is laid over the translation, so it is
+// checked there: it reaches no stored item or response of another caller's.
+func TestExtraBodyOfATranslatedCall(t *testing.T) {
+	t.Parallel()
+	const messages = `{"model":"gpt","max_tokens":9,"messages":[{"role":"user","content":"x"}],"extra_body":`
+	ask := func(e *ownedEnv, who hook.UserAPIKeyAuth, extra string) error {
+		return e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeAnthropicMessages, Route: "/v1/messages",
+			Body: []byte(messages + extra + "}"), Header: http.Header{}, Auth: who}, httptest.NewRecorder())
+	}
+	e, _ := newItemsEnv(t)
+	w, err := e.as(aliceKey, itemsRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := decode(t, w.Body.Bytes())["id"].(string)
+	before := e.sent()
+	for _, extra := range []string{
+		`{"input":[{"type":"item_reference","id":"msg_1"}]}`,
+		`{"input":[{"id":"msg_1"}]}`,
+		`{"prompt_cache_options":{"comparison_response_id":"` + id + `"}}`,
+		`{"prompt_cache_options":{"comparison_response_id":"resp_up"}}`,
+	} {
+		if err := ask(e, bobKey, extra); !isForbidden(err) || e.sent() != before {
+			t.Errorf("another's %s: %v after %d calls", extra, err, e.sent()-before)
+		}
+		before = e.sent()
+	}
+	if err := ask(e, bobKey, `{"input":[{"type":"message","role":"assistant","id":"msg_1","content":"a"}],"previous_response_id":"`+id+`","conversation":"conv_1"}`); err != nil {
+		t.Fatal(err)
+	}
+	_, sent := e.gw.last(t)
+	if item, _ := sent["input"].([]any)[0].(map[string]any); item["id"] != nil || item["content"] != "a" || sent["previous_response_id"] != nil || sent["conversation"] != nil {
+		t.Errorf("another's item with its content: sent %v", sent)
+	}
+	if err := ask(e, aliceKey, `{"input":[{"type":"item_reference","id":"msg_1"}],"prompt_cache_options":{"comparison_response_id":"`+id+`"}}`); err != nil {
+		t.Fatal(err)
+	}
+	_, sent = e.gw.last(t)
+	options, _ := sent["prompt_cache_options"].(map[string]any)
+	if item, _ := sent["input"].([]any)[0].(map[string]any); item["id"] != "msg_1" || options["comparison_response_id"] != "resp_up" {
+		t.Errorf("one's own: sent %v", sent)
 	}
 }

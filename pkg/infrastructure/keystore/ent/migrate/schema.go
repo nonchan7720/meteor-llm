@@ -74,6 +74,32 @@ var (
 			},
 		},
 	}
+	// ResponseItemsColumns holds the columns for the "response_items" table.
+	ResponseItemsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "item_hash", Type: field.TypeString, Size: 64},
+		{Name: "owner", Type: field.TypeString, Size: 300, Default: ""},
+		{Name: "team_id", Type: field.TypeString, Size: 255, Default: ""},
+		{Name: "created_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},
+	}
+	// ResponseItemsTable holds the schema information for the "response_items" table.
+	ResponseItemsTable = &schema.Table{
+		Name:       "response_items",
+		Columns:    ResponseItemsColumns,
+		PrimaryKey: []*schema.Column{ResponseItemsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "responseitem_item_hash_owner_team_id",
+				Unique:  true,
+				Columns: []*schema.Column{ResponseItemsColumns[1], ResponseItemsColumns[2], ResponseItemsColumns[3]},
+			},
+			{
+				Name:    "responseitem_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{ResponseItemsColumns[4]},
+			},
+		},
+	}
 	// APIKeysColumns holds the columns for the "api_keys" table.
 	APIKeysColumns = []*schema.Column{
 		{Name: "token", Type: field.TypeString, Size: 64},
@@ -117,6 +143,7 @@ var (
 		CostBatchesTable,
 		CostLimitsTable,
 		CostSpendsTable,
+		ResponseItemsTable,
 		APIKeysTable,
 	}
 )
@@ -130,6 +157,9 @@ func init() {
 	}
 	CostSpendsTable.Annotation = &entsql.Annotation{
 		Table: "cost_spends",
+	}
+	ResponseItemsTable.Annotation = &entsql.Annotation{
+		Table: "response_items",
 	}
 	APIKeysTable.Annotation = &entsql.Annotation{
 		Table: "api_keys",
