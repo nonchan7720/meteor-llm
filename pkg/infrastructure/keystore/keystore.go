@@ -313,6 +313,12 @@ func (s *Store) Create(ctx context.Context, k apikey.Key) error {
 	if k.Metadata != nil {
 		q.SetMetadata(k.Metadata)
 	}
+	if v := k.ObjectPermission.VectorStores; v != nil {
+		q.SetVectorStores(v)
+	}
+	if v := k.ObjectPermission.Files; v != nil {
+		q.SetFiles(v)
+	}
 	return storeError(q.Exec(ctx))
 }
 
@@ -357,6 +363,12 @@ func (s *Store) Update(ctx context.Context, token string, c apikey.Change) (apik
 	}
 	if c.Metadata != nil {
 		q.SetMetadata(c.Metadata)
+	}
+	if v := c.ObjectPermission.VectorStores; v != nil {
+		q.SetVectorStores(v)
+	}
+	if v := c.ObjectPermission.Files; v != nil {
+		q.SetFiles(v)
 	}
 	row, err := q.Save(ctx)
 	if err != nil {
@@ -483,17 +495,18 @@ func orderBy(o apikey.Order) []entvirtualkey.OrderOption {
 
 func toKey(row *ent.VirtualKey) apikey.Key {
 	k := apikey.Key{
-		Token:     row.ID,
-		KeyName:   row.KeyName,
-		UserID:    row.UserID,
-		TeamID:    row.TeamID,
-		Metadata:  row.Metadata,
-		ExpiresAt: utc(row.ExpiresAt),
-		Blocked:   row.Blocked,
-		CreatedAt: row.CreatedAt.UTC(),
-		UpdatedAt: row.UpdatedAt.UTC(),
-		CreatedBy: row.CreatedBy,
-		UpdatedBy: row.UpdatedBy,
+		Token:            row.ID,
+		KeyName:          row.KeyName,
+		UserID:           row.UserID,
+		TeamID:           row.TeamID,
+		Metadata:         row.Metadata,
+		ObjectPermission: apikey.ObjectPermission{VectorStores: row.VectorStores, Files: row.Files},
+		ExpiresAt:        utc(row.ExpiresAt),
+		Blocked:          row.Blocked,
+		CreatedAt:        row.CreatedAt.UTC(),
+		UpdatedAt:        row.UpdatedAt.UTC(),
+		CreatedBy:        row.CreatedBy,
+		UpdatedBy:        row.UpdatedBy,
 	}
 	if row.KeyAlias != nil {
 		k.KeyAlias = *row.KeyAlias

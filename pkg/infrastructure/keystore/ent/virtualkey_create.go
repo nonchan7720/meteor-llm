@@ -82,6 +82,18 @@ func (_c *VirtualKeyCreate) SetMetadata(v map[string]interface{}) *VirtualKeyCre
 	return _c
 }
 
+// SetVectorStores sets the "vector_stores" field.
+func (_c *VirtualKeyCreate) SetVectorStores(v []string) *VirtualKeyCreate {
+	_c.mutation.SetVectorStores(v)
+	return _c
+}
+
+// SetFiles sets the "files" field.
+func (_c *VirtualKeyCreate) SetFiles(v []string) *VirtualKeyCreate {
+	_c.mutation.SetFiles(v)
+	return _c
+}
+
 // SetExpiresAt sets the "expires_at" field.
 func (_c *VirtualKeyCreate) SetExpiresAt(v time.Time) *VirtualKeyCreate {
 	_c.mutation.SetExpiresAt(v)
@@ -349,6 +361,14 @@ func (_c *VirtualKeyCreate) createSpec() (*VirtualKey, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Metadata(); ok {
 		_spec.SetField(virtualkey.FieldMetadata, field.TypeJSON, value)
 		_node.Metadata = value
+	}
+	if value, ok := _c.mutation.VectorStores(); ok {
+		_spec.SetField(virtualkey.FieldVectorStores, field.TypeJSON, value)
+		_node.VectorStores = value
+	}
+	if value, ok := _c.mutation.Files(); ok {
+		_spec.SetField(virtualkey.FieldFiles, field.TypeJSON, value)
+		_node.Files = value
 	}
 	if value, ok := _c.mutation.ExpiresAt(); ok {
 		_spec.SetField(virtualkey.FieldExpiresAt, field.TypeTime, value)

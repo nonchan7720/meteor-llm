@@ -32,11 +32,26 @@ func unmanagedItem() error {
 		"in the config.yaml file.")
 }
 
-// unownedItem refuses an item given to callers with no identity.
-func unownedItem() error { return forbidden("An item of the input has no associated owner") }
-
-// notOwnedItem refuses an item given to another user or team (whose).
+// notOwnedItem refuses an item given to others (whose, see Item.whose).
 func notOwnedItem(whose string) error {
-	return forbidden("An item of the input is not associated with the " + whose + ", who this key belongs to. To disable this security " +
-		"feature, set general_settings::disable_responses_id_security to True in the config.yaml file.")
+	if whose == noOne {
+		return forbidden("An item of the input has no associated owner")
+	}
+	return forbidden("An item of the input is not associated with the " + whose + ", who this key belongs to. " + securityOff)
+}
+
+const securityOff = "To disable this security feature, set general_settings::disable_responses_id_security to True in the config.yaml file."
+
+// unmanagedContainer refuses a container the proxy has no record of.
+func unmanagedContainer() error {
+	return forbidden("The request names a container this proxy has no record of, so the proxy cannot tell who owns it. To let keys use " +
+		"containers this proxy has no record of, set general_settings::allow_unmanaged_response_ids to True in the config.yaml file.")
+}
+
+// notOwnedObject refuses a container or a file (kind) of others (whose, see Item.whose).
+func notOwnedObject(kind, whose string) error {
+	if whose == noOne {
+		return forbidden("A " + kind + " the request names has no associated owner")
+	}
+	return forbidden("A " + kind + " the request names is not associated with the " + whose + ", who this key belongs to. " + securityOff)
 }

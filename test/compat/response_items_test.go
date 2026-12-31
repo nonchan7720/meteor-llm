@@ -87,3 +87,78 @@ func TestItemsOfOthers(t *testing.T) {
 		}
 	}
 }
+
+// TestContainersOfOthers: a container another key was given, or one there is no record of, is refused by meteor-llm,
+// as its owner decided, and so is a file a call of another key made: whoever knows its id reads it. LiteLLM passes
+// all of them on. The container of a call in the input, which the next one would run in, goes out as an id the
+// provider does not have.
+func TestContainersOfOthers(t *testing.T) {
+	inLane(t, &keysLane)
+	const maker, other = "sk-compat-objects-0001", "sk-compat-objects-0002"
+	interpreted := strings.Replace(openAIText, `"output":[`, `"output":[{"type":"code_interpreter_call","id":"ci_1","status":"completed","code":"1","container_id":"cntr_made","outputs":null},`, 1)
+	executed := strings.Replace(strings.Replace(anthropicText, `"content":[`, `"content":[{"type":"bash_code_execution_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"bash_code_execution_result",`+
+		`"stdout":"","stderr":"","return_code":0,"content":[{"type":"bash_code_execution_output","file_id":"file_made"}]}},`, 1), `"type":"message"`, `"type":"message","container":{"id":"container_made","expires_at":"2030-01-01T00:00:00Z"}`, 1)
+	responses := func(fields string) string {
+		return fmt.Sprintf(`{"model":%q,"input":"Say hello"%s}`, ownedGroup, fields)
+	}
+	messages := func(fields, content string) string {
+		return fmt.Sprintf(`{"model":"claude-native","max_tokens":64%s,"messages":[{"role":"user","content":%s}]}`, fields, content)
+	}
+	for _, p := range []*proxy{litellmDB, meteorDB} {
+		send := func(key, path, body string, r reply) (clientResponse, []received) {
+			p.upstream.script(r)
+			resp, err := p.do(t.Context(), asKey("", http.MethodPost, key, path, body).req)
+			if err != nil {
+				t.Fatalf("%s: %v", p.name, err)
+			}
+			return resp, p.upstream.requests()
+		}
+		for _, key := range []string{maker, other} {
+			if resp, err := p.do(t.Context(), ownerKey(key, "", "").req); err != nil || resp.Status != http.StatusOK {
+				t.Fatalf("%s: key: %v %d %s", p.name, err, resp.Status, resp.Body)
+			}
+		}
+		for path, made := range map[string][2]string{"/v1/responses": {responses(""), interpreted}, "/v1/messages": {messages("", `"Say hello"`), executed}} {
+			// LiteLLM wraps the id of a code interpreter's container for its containers API, and sends one it is given on as it is
+			resp, _ := send(maker, path, made[0], jsonReply(made[1]))
+			if resp.Status != http.StatusOK || p == meteorDB && !strings.Contains(string(resp.Body), "_made") {
+				t.Fatalf("%s: %d %s", p.name, resp.Status, resp.Body)
+			}
+		}
+		for _, tt := range []struct {
+			key, path, body string
+			status          int
+		}{
+			{maker, "/v1/responses", responses(`,"tools":[{"type":"code_interpreter","container":"cntr_made"}]`), http.StatusOK},
+			{other, "/v1/responses", responses(`,"tools":[{"type":"code_interpreter","container":"cntr_made"}]`), http.StatusForbidden},
+			{other, "/v1/responses", responses(`,"tools":[{"type":"code_interpreter","container":"cntr_nobodys"}]`), http.StatusForbidden},
+			{other, "/v1/responses", responses(`,"tools":[{"type":"code_interpreter","container":{"type":"auto"}}]`), http.StatusOK},
+			{other, "/v1/responses", strings.Replace(responses(""), `"Say hello"`, `[{"type":"code_interpreter_call","id":"ci_9","status":"completed","code":"1","container_id":"cntr_made","outputs":null},{"role":"user","content":"And now?"}]`, 1), http.StatusOK},
+			{maker, "/v1/messages", messages(`,"container":"container_made"`, `"Say hello"`), http.StatusOK},
+			{other, "/v1/messages", messages(`,"container":"container_made"`, `"Say hello"`), http.StatusForbidden},
+			{other, "/v1/messages", messages(`,"container":{"id":"container_nobodys"}`, `"Say hello"`), http.StatusForbidden},
+			{maker, "/v1/messages", messages("", `[{"type":"container_upload","file_id":"file_made"}]`), http.StatusOK},
+			{other, "/v1/messages", messages("", `[{"type":"container_upload","file_id":"file_made"}]`), http.StatusForbidden},
+			{other, "/v1/messages", messages("", `[{"type":"container_upload","file_id":"file_uploaded"}]`), http.StatusOK},
+		} {
+			want, sent, answer := tt.status, 1, openAIText
+			if p == litellmDB {
+				want = http.StatusOK
+			}
+			if want != http.StatusOK {
+				sent = 0
+			}
+			if tt.path == "/v1/messages" {
+				answer = anthropicText
+			}
+			resp, reqs := send(tt.key, tt.path, tt.body, jsonReply(answer))
+			if resp.Status != want || len(reqs) != sent {
+				t.Errorf("%s: %s sends %s: %d after %d calls, want %d: %s", p.name, tt.key, tt.body, resp.Status, len(reqs), want, resp.Body)
+				continue
+			}
+			if named := strings.Contains(tt.body, "_made"); sent == 1 && strings.Contains(string(reqs[0].Body), "_made") != (named && (tt.key == maker || p == litellmDB)) {
+				t.Errorf("%s: %s sends %s: the provider gets %s", p.name, tt.key, tt.body, reqs[0].Body)
+			}
+		}
+	}
+}

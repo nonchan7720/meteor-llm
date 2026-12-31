@@ -16,6 +16,8 @@ type Target struct {
 	// Params are the request parameters the hop overrides; they carry over to the later targets
 	// of the chain.
 	Params map[string]any
+	// Tag is what the caller of the router keeps with the target (see EachTarget and Attempting).
+	Tag any
 }
 
 // id is what makes two targets the same attempt: a group alone, or the target as written.
@@ -86,18 +88,20 @@ func ParseFallbacks(list []any) (FallbackList, error) {
 	return out, nil
 }
 
-// EachParams calls f with the parameters each target overrides, which f may change, up to its first error.
-func (l FallbackList) EachParams(f func(params map[string]any) error) error {
+// EachTarget calls f with each target that overrides parameters, which f may change, up to its first error.
+func (l FallbackList) EachTarget(f func(*Target) error) error {
 	chains := [][]Target{l.chain}
 	for _, e := range l.entries {
 		chains = append(chains, e.chain)
 	}
-	for _, t := range slices.Concat(chains...) {
-		if len(t.Params) == 0 {
-			continue
-		}
-		if err := f(t.Params); err != nil {
-			return err
+	for _, chain := range chains {
+		for i := range chain {
+			if len(chain[i].Params) == 0 {
+				continue
+			}
+			if err := f(&chain[i]); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

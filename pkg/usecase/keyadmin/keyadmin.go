@@ -64,6 +64,8 @@ type GenerateInput struct {
 	UserID   string
 	TeamID   string
 	Metadata map[string]any
+	// ObjectPermission is what the key may name of the providers' objects.
+	ObjectPermission apikey.ObjectPermission
 	// Duration is how long the key works ("30d", ...); nil for ever.
 	Duration *string
 	Blocked  *bool
@@ -109,17 +111,18 @@ func (s *Service) Generate(ctx context.Context, in GenerateInput) (Generated, er
 	}
 	now := s.now()
 	k := apikey.Key{
-		Token:     apikey.Hash(secret),
-		KeyName:   apikey.Abbreviate(secret),
-		KeyAlias:  in.KeyAlias,
-		UserID:    in.UserID,
-		TeamID:    in.TeamID,
-		Metadata:  maps.Clone(in.Metadata),
-		Blocked:   in.Blocked,
-		CreatedAt: now,
-		UpdatedAt: now,
-		CreatedBy: in.By,
-		UpdatedBy: in.By,
+		Token:            apikey.Hash(secret),
+		KeyName:          apikey.Abbreviate(secret),
+		KeyAlias:         in.KeyAlias,
+		UserID:           in.UserID,
+		TeamID:           in.TeamID,
+		Metadata:         maps.Clone(in.Metadata),
+		ObjectPermission: in.ObjectPermission,
+		Blocked:          in.Blocked,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+		CreatedBy:        in.By,
+		UpdatedBy:        in.By,
 	}
 	if in.Duration != nil {
 		expires, err := apikey.ExpiresAfter(now, *in.Duration)
@@ -203,6 +206,8 @@ type UpdateInput struct {
 	UserID      *string
 	TeamID      *string
 	Metadata    map[string]any
+	// ObjectPermission replaces those of its lists that are not nil.
+	ObjectPermission apikey.ObjectPermission
 	// Duration restarts the key's life from now ("" leaves it as it is); ClearDuration makes it never
 	// expire.
 	Duration      *string
@@ -230,7 +235,7 @@ func (s *Service) Update(ctx context.Context, in UpdateInput) (apikey.Key, error
 		return apikey.Key{}, err
 	}
 	now := s.now()
-	c := apikey.Change{UserID: in.UserID, TeamID: in.TeamID, Metadata: in.Metadata, Blocked: in.Blocked, UpdatedAt: now, UpdatedBy: in.By}
+	c := apikey.Change{UserID: in.UserID, TeamID: in.TeamID, Metadata: in.Metadata, ObjectPermission: in.ObjectPermission, Blocked: in.Blocked, UpdatedAt: now, UpdatedBy: in.By}
 	if in.NewKeyAlias != nil && *in.NewKeyAlias != k.KeyAlias {
 		if err := validAlias(*in.NewKeyAlias); err != nil {
 			return apikey.Key{}, err

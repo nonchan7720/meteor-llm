@@ -37,6 +37,9 @@ func (VirtualKey) Fields() []ent.Field {
 		field.String("user_id").MaxRuneLen(255).Default(""),
 		field.String("team_id").MaxRuneLen(255).Default(""),
 		field.JSON("metadata", map[string]any{}).Optional(),
+		// the lists of apikey.ObjectPermission: columns of their own, so that a write to one keeps the other
+		field.JSON("vector_stores", []string{}).Optional(),
+		field.JSON("files", []string{}).Optional(),
 		field.Time("expires_at").Optional().Nillable().SchemaType(precise),
 		// nil for a key never blocked or unblocked (LiteLLM shows null)
 		field.Bool("blocked").Optional().Nillable(),

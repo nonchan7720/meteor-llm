@@ -1,6 +1,7 @@
 package responseid_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,11 +55,11 @@ func refs(ids ...string) []responseid.InputItem {
 
 func authorizeItems(t *testing.T, s *responseid.Security, items []responseid.InputItem, who hook.UserAPIKeyAuth) error {
 	t.Helper()
-	others, err := s.AuthorizeItems(t.Context(), items, who)
-	if len(others) != 0 {
-		t.Errorf("others' %v", others)
+	v, err := s.AuthorizeNamed(t.Context(), responseid.Named{Items: items}, who)
+	if len(v.Others) != 0 {
+		t.Errorf("others' %v", v.Others)
 	}
-	return err
+	return cmp.Or(err, v.Items)
 }
 
 func TestAuthorizeItems(t *testing.T) {
@@ -87,7 +88,7 @@ func TestAuthorizeItems(t *testing.T) {
 			store := &memItems{}
 			s := security(responseid.Settings{Items: store})
 			ids := []string{"msg_1", "rs_1", "msg_1"}
-			if err := s.RecordItems(t.Context(), ids, tt.maker); err != nil || len(store.items) != 2 {
+			if err := s.RecordItems(t.Context(), ids, nil, tt.maker); err != nil || len(store.items) != 2 {
 				t.Fatalf("%v, stored %+v", err, store.items)
 			}
 			for _, i := range store.items {
@@ -116,7 +117,7 @@ func TestItemOfSeveral(t *testing.T) {
 	for _, first := range []hook.UserAPIKeyAuth{alice, bob} {
 		s := security(responseid.Settings{Items: &memItems{}})
 		for _, who := range []hook.UserAPIKeyAuth{first, alice, bob} {
-			if err := s.RecordItems(t.Context(), []string{"msg_1"}, who); err != nil {
+			if err := s.RecordItems(t.Context(), []string{"msg_1"}, nil, who); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -129,7 +130,7 @@ func TestItemOfSeveral(t *testing.T) {
 func TestItemsAcrossKeysAndTime(t *testing.T) {
 	t.Parallel()
 	store := &memItems{}
-	if err := security(responseid.Settings{Items: store}).RecordItems(t.Context(), []string{"msg_1"}, alice); err != nil {
+	if err := security(responseid.Settings{Items: store}).RecordItems(t.Context(), []string{"msg_1"}, nil, alice); err != nil {
 		t.Fatal(err)
 	}
 	rotated := security(responseid.Settings{Items: store, SigningKeys: []string{"new", masterKey}})
@@ -143,7 +144,7 @@ func TestItemsAcrossKeysAndTime(t *testing.T) {
 func TestItemsWithoutStore(t *testing.T) {
 	t.Parallel()
 	s := security(responseid.Settings{})
-	if s.RecordsItems() || s.RecordItems(t.Context(), []string{"msg_1"}, alice) != nil {
+	if s.RecordsItems() || s.RecordItems(t.Context(), []string{"msg_1"}, nil, alice) != nil {
 		t.Error("recorded nowhere")
 	}
 	refused(t, authorizeItems(t, s, refs("msg_1"), alice), noRecord)
@@ -224,11 +225,11 @@ func TestItemsWithContent(t *testing.T) {
 		refused(t, authorizeItems(t, s, whole, bob), "")
 		refused(t, authorizeItems(t, s, answer, bob), map[bool]string{false: noRecord}[allow])
 		refused(t, authorizeItems(t, s, mixed, bob), map[bool]string{false: noRecord}[allow])
-		if err := s.RecordItems(t.Context(), []string{"msg_1"}, alice); err != nil {
+		if err := s.RecordItems(t.Context(), []string{"msg_1"}, nil, alice); err != nil {
 			t.Fatal(err)
 		}
-		if others, err := s.AuthorizeItems(t.Context(), append(whole, responseid.InputItem{ID: "msg_2"}), bob); err != nil || !maps.Equal(others, map[string]bool{"msg_1": true}) {
-			t.Errorf("%v, %v", others, err)
+		if v, err := s.AuthorizeNamed(t.Context(), responseid.Named{Items: append(whole, responseid.InputItem{ID: "msg_2"})}, bob); cmp.Or(err, v.Items) != nil || !maps.Equal(v.Others, map[string]bool{"msg_1": true}) {
+			t.Errorf("%+v, %v", v, err)
 		}
 		refused(t, authorizeItems(t, s, mixed, bob), itemOfUser)
 		refused(t, authorizeItems(t, s, answer, bob), itemOfUser)
@@ -250,17 +251,17 @@ func TestWithoutIDs(t *testing.T) {
 	s := security(responseid.Settings{Items: &memItems{}})
 	const in = `[{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"a"}]},{"type":"message","id":"msg_2","content":"b"},` +
 		`{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"e"},{"role":"user","content":"msg_1"},"msg_1",` +
-		`{"type":"mcp_call","id":"mcp_1","name":"n","approval_request_id":"mcpr_1"},{"type":"function_call_output","call_id":"msg_1","output":""}]`
+		`{"type":"function_call","id":"fc_1","call_id":"c","name":"n","arguments":"{}"},{"type":"function_call_output","call_id":"msg_1","output":""}]`
 	const want = `[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"a"}]},{"type":"message","id":"msg_2","content":"b"},` +
 		`{"type":"reasoning","summary":[],"encrypted_content":"e"},{"role":"user","content":"msg_1"},"msg_1",` +
-		`{"type":"mcp_call","name":"n"},{"type":"function_call_output","call_id":"msg_1","output":""}]`
+		`{"type":"function_call","call_id":"c","name":"n","arguments":"{}"},{"type":"function_call_output","call_id":"msg_1","output":""}]`
 	parse := func(text string) (v any) {
 		if err := json.Unmarshal([]byte(text), &v); err != nil {
 			t.Fatal(err)
 		}
 		return v
 	}
-	others := map[string]bool{"msg_1": true, "rs_1": true, "mcp_1": true, "mcpr_1": true}
+	others := map[string]bool{"msg_1": true, "rs_1": true, "fc_1": true, "mcpr_1": true}
 	input := parse(in)
 	if got := s.WithoutIDs(input, others); !reflect.DeepEqual(got, parse(want)) {
 		t.Errorf("%v", got)
@@ -280,14 +281,36 @@ func TestWithoutIDs(t *testing.T) {
 	}
 	got, _ := s.WithoutIDs(approval, others).([]any)
 	id, _ := got[0].(map[string]any)["id"].(string)
-	if !strings.HasPrefix(id, "mcpr_") || len(id) < 32 || id != got[1].(map[string]any)["approval_request_id"] || !reflect.DeepEqual(any(got), s.WithoutIDs(approval, others)) {
+	if !strings.HasPrefix(id, "mcpr_") || len(id) < 32 || len(id) > 64 || id != got[1].(map[string]any)["approval_request_id"] || !reflect.DeepEqual(any(got), s.WithoutIDs(approval, others)) {
 		t.Errorf("%v", got)
 	}
 }
 
-func TestOutputItems(t *testing.T) {
+// An item of a type that must have an id gets one of the proxy's, of the type its own was.
+func TestWithoutIDsWhereOneIsRequired(t *testing.T) {
 	t.Parallel()
-	o := &responseid.OutputItems{}
+	s := security(responseid.Settings{Items: &memItems{}})
+	for kind, id := range map[string]string{
+		"mcp_call": "mcp_1", "mcp_list_tools": "mcpl_1", "code_interpreter_call": "ci_1", "file_search_call": "fs_1", "web_search_call": "ws_1",
+		"computer_call": "cu_1", "image_generation_call": "ig_1", "local_shell_call": "lsh_1",
+	} {
+		item := map[string]any{"type": kind, "id": id, "approval_request_id": "mcpr_1", "status": "completed"}
+		others := map[string]bool{id: true, "mcpr_1": true}
+		got, _ := s.WithoutIDs([]any{item}, others).([]any)[0].(map[string]any)
+		sent, _ := got["id"].(string)
+		prefix, _, _ := strings.Cut(id, "_")
+		if !strings.HasPrefix(sent, prefix+"_") || sent == id || len(sent) < 32 || len(sent) > 64 || got["approval_request_id"] != nil || got["status"] != "completed" {
+			t.Errorf("%s: %v", kind, got)
+		}
+		if again, _ := s.WithoutIDs([]any{item}, others).([]any)[0].(map[string]any); again["id"] != sent {
+			t.Errorf("%s: %v, then %v", kind, sent, again["id"])
+		}
+	}
+}
+
+func TestOutput(t *testing.T) {
+	t.Parallel()
+	o := &responseid.Output{}
 	message := map[string]any{"type": "message", "id": "msg_1", "content": "hi"}
 	reasoning := map[string]any{"type": "reasoning", "id": "rs_1"}
 	add := func() {
@@ -296,12 +319,15 @@ func TestOutputItems(t *testing.T) {
 		}
 	}
 	add()
-	if got := o.Take(); len(got) != 2 || o.Take() != nil {
+	if got, _, _ := o.Take(); len(got) != 2 {
 		t.Errorf("took %q", got)
+	}
+	if ids, containers, files := o.Take(); ids != nil || containers != nil || files != nil {
+		t.Errorf("took %q, %q again", ids, files)
 	}
 	o.Unstored = true
 	add()
-	if got := o.Take(); !slices.Equal(got, []string{"rs_1"}) {
+	if got, _, _ := o.Take(); !slices.Equal(got, []string{"rs_1"}) {
 		t.Errorf("took %q of an answer the provider does not store", got)
 	}
 }
