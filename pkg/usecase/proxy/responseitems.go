@@ -76,10 +76,11 @@ func isRefusal(err error) bool {
 }
 
 // mayGet is whether the caller may be given an answer another call got: it may not when the answer names a container
-// it could not use, or a file made for others. The call is sent to a provider then, for what is its own.
+// it could not use, or a file made for others. The call is sent to a provider then, for what is its own. Without the
+// security of the ids nothing is recorded, and the answer may be anyone's.
 func (c *call) mayGet(ctx context.Context, body map[string]any) bool {
 	made := c.madeBy(body)
-	if len(made.Containers)+len(made.Files) == 0 {
+	if !c.s.responseIDs.Protects() || len(made.Containers)+len(made.Files) == 0 {
 		return true
 	}
 	named := responseid.Named{Files: made.Files}
