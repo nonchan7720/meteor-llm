@@ -394,6 +394,26 @@ func MetadataNotNil() predicate.VirtualKey {
 	return predicate.VirtualKey(sql.FieldNotNull(FieldMetadata))
 }
 
+// VectorStoresIsNil applies the IsNil predicate on the "vector_stores" field.
+func VectorStoresIsNil() predicate.VirtualKey {
+	return predicate.VirtualKey(sql.FieldIsNull(FieldVectorStores))
+}
+
+// VectorStoresNotNil applies the NotNil predicate on the "vector_stores" field.
+func VectorStoresNotNil() predicate.VirtualKey {
+	return predicate.VirtualKey(sql.FieldNotNull(FieldVectorStores))
+}
+
+// FilesIsNil applies the IsNil predicate on the "files" field.
+func FilesIsNil() predicate.VirtualKey {
+	return predicate.VirtualKey(sql.FieldIsNull(FieldFiles))
+}
+
+// FilesNotNil applies the NotNil predicate on the "files" field.
+func FilesNotNil() predicate.VirtualKey {
+	return predicate.VirtualKey(sql.FieldNotNull(FieldFiles))
+}
+
 // ExpiresAtEQ applies the EQ predicate on the "expires_at" field.
 func ExpiresAtEQ(v time.Time) predicate.VirtualKey {
 	return predicate.VirtualKey(sql.FieldEQ(FieldExpiresAt, v))

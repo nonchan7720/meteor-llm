@@ -31,7 +31,7 @@ func TestItems(t *testing.T) {
 				}
 				return m
 			}
-			if err := s.AddItems(ctx, []responseid.Item{item("b", "user:u1", "red", 0), item("a", "user:u1", "", 3*time.Hour), item("a", "key:k", "", 0), item("c", "", "", 0)}); err != nil {
+			if err := s.AddItems(ctx, []responseid.Item{item("b", "user:u1", "red", 0), item("a", "user:u1", "", 3*time.Hour), item("a", "key:k", "", 0), item("c", "", "", 3*time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			got, err := s.Items(ctx, []string{"a", "b", "none"}, now.Add(-time.Hour))
@@ -39,8 +39,12 @@ func TestItems(t *testing.T) {
 				t.Errorf("%v, %+v", err, got)
 			}
 			// given again, it is kept from then on
-			if err := s.AddItems(ctx, []responseid.Item{item("a", "user:u1", "", 0)}); err != nil {
+			if err := s.AddItems(ctx, []responseid.Item{item("a", "user:u1", "", 0), item("c", "", "", 0)}); err != nil {
 				t.Fatal(err)
+			}
+			// neither a user nor a team: one row all the same
+			if got, err = s.Items(ctx, []string{"c"}, now.Add(-4*time.Hour)); err != nil || len(got) != 1 || !got[0].At.Equal(now) {
+				t.Errorf("%v, %+v", err, got)
 			}
 			if got, err = s.Items(ctx, []string{"a"}, now.Add(-time.Hour)); err != nil || len(got) != 2 {
 				t.Errorf("%v, %+v", err, got)
@@ -57,8 +61,16 @@ func TestItems(t *testing.T) {
 			if err := s.AddItems(ctx, []responseid.Item{item("old", "user:u1", "", 5*time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
+			// the record of a file is kept for good
+			file := item(responseid.FilePrefix+"old", "user:u1", "", 5*time.Hour)
+			if err := s.AddItems(ctx, []responseid.Item{file}); err != nil {
+				t.Fatal(err)
+			}
 			if n, err := s.DeleteItems(ctx, now.Add(-4*time.Hour)); err != nil || n != 1 {
 				t.Errorf("deleted %d, %v", n, err)
+			}
+			if got, err = s.Items(ctx, []string{file.Hash, "old"}, now); err != nil || !maps.Equal(hashes(got), hashes([]responseid.Item{file})) {
+				t.Errorf("%v, %+v", err, got)
 			}
 			if got, err = s.Items(ctx, nil, now); err != nil || got != nil {
 				t.Errorf("%v, %+v", err, got)

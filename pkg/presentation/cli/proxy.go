@@ -107,7 +107,7 @@ func proxyHandler(ctx context.Context, cfg *config.Config, logger *slog.Logger, 
 	llmProxy := handler.NewLLMProxy(a.auth, proxy.New(llm.NewDeployments(deployments), gateway, a.guardrails, a.callbacks, proxy.WithRouter(routes),
 		proxy.WithTokenCounter(tokens.NewCounter(tokenizer.Cl100k)), proxy.WithSpend(a.spend, cfg.SpendHeaders()),
 		proxy.WithCostAdjustments(cfg.CostAdjustments()), proxy.WithCostMap(cfg.CostMap()), modelInfo, cacheOpt,
-		proxy.WithResponseIDSecurity(responseid.New(responseIDs))))
+		proxy.WithResponseIDSecurity(responseid.New(responseIDs)), proxy.WithVectorStores(cfg.VectorStores())))
 	llmProxy.ModelsCreated = config.ModelCreatedAt()
 	llmProxy.Register(a.mux)
 	var keys *keyadmin.Service

@@ -265,10 +265,15 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	c := &call{s: s, in: in, req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, Auth: in.Auth, CallID: ids.UUID()}}
 	// the call has an id as any other, but a body that is no JSON object (see fail)
 	w.Header().Set("x-litellm-call-id", c.req.CallID)
-	if err := c.parse(ctx); err != nil {
-		if c.unreadable {
-			w.Header().Del("x-litellm-call-id")
-		}
+	err := c.parse(ctx)
+	if c.unreadable {
+		w.Header().Del("x-litellm-call-id")
+		return err
+	}
+	if err := c.authorizeGrants(w); err != nil {
+		return err
+	}
+	if err != nil {
 		return err
 	}
 	if err := c.use(c.deployment); err != nil {
@@ -276,6 +281,9 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	}
 	if c.bridge != nil {
 		return badRequest(fmt.Sprintf("model=%s is an %s deployment, which cannot count tokens of a Messages request", c.req.Model, c.deployment.Provider))
+	}
+	if err := c.authorize(ctx); err != nil {
+		return err
 	}
 	body, err := c.upstreamBody(ctx, nil)
 	if err != nil {

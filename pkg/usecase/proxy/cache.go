@@ -87,8 +87,20 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		return false, nil
 	}
 	if c.req.Stream {
+		own := c.notes
+		if c.in.CallType == hook.CallTypeResponses && !cachereplay.IsChatCompletion(e.Response) {
+			// before the events are made: their id says that no record is of a container the answer names
+			if body, ok := decodeBody(e.Response); !ok || !c.mayGet(ctx, body) {
+				return false, nil
+			}
+		}
 		events, body, ok := c.replay(e.Response)
 		if !ok {
+			c.notes = own
+			return false, nil
+		}
+		if c.in.CallType == hook.CallTypeAnthropicMessages && !c.mayGet(ctx, body) {
+			c.response = nil
 			return false, nil
 		}
 		c.cache.hit, c.cache.store = true, false
@@ -101,7 +113,7 @@ func (c *call) lookUp(ctx context.Context, w Sink) (served bool, err error) {
 		return false, nil
 	}
 	body, ok := decodeBody(e.Response)
-	if !ok || !hasOutput(c.in.CallType, body) {
+	if !ok || !hasOutput(c.in.CallType, body) || !c.mayGet(ctx, body) {
 		return false, nil
 	}
 	raw = e.Response

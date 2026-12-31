@@ -107,7 +107,8 @@ func (a *Authenticator) Authenticate(ctx context.Context, c Credential) (hook.Us
 				ExpiryTime(*k.ExpiresAt), ExpiryTime(now.Truncate(time.Microsecond))),
 			Type: "expired_key", Param: "sk-..." + token[len(token)-4:]}
 	}
-	return hook.UserAPIKeyAuth{APIKeyHash: token, KeyAlias: k.KeyAlias, UserID: k.UserID, TeamID: k.TeamID, KeyMetadata: k.Metadata}, nil
+	return hook.UserAPIKeyAuth{APIKeyHash: token, VirtualKey: true, KeyAlias: k.KeyAlias, UserID: k.UserID, TeamID: k.TeamID, KeyMetadata: k.Metadata,
+		VectorStores: k.ObjectPermission.VectorStores, Files: k.ObjectPermission.Files}, nil
 }
 
 // notVirtualKey is LiteLLM's refusal of a key that is neither the master key nor a virtual key.

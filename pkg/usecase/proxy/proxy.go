@@ -71,6 +71,8 @@ type Proxy struct {
 	cache *responseCache
 	// responseIDs protects the ids of the stored responses, nil for no protection
 	responseIDs *responseid.Security
+	// vectorStores decides which vector stores a request may name
+	vectorStores responseid.VectorStores
 	// catalog is the model cost map as /v1/models reads it, with the deployments registered
 	catalog func() *cost.Catalog
 	// modelInfoClient asks the providers' servers the catalog asks, as modelInfoServers say (nil

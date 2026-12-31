@@ -44,10 +44,15 @@ type UserAPIKeyAuth struct {
 	UserID     string
 	TeamID     string
 	EndUserID  string
+	// VirtualKey is whether the caller presented a virtual key: neither a master key, nor any where none is needed.
+	VirtualKey bool
 	// UserRole is RoleProxyAdmin for a master key, else empty.
 	UserRole string
 	// KeyMetadata is the virtual key's metadata (nil for the master key or no key).
 	KeyMetadata map[string]any
+	// VectorStores and Files are the ids of those the virtual key may name (its object_permission).
+	VectorStores []string
+	Files        []string
 }
 
 // RoleProxyAdmin is the role of a master key (LiteLLM's LitellmUserRoles.PROXY_ADMIN).

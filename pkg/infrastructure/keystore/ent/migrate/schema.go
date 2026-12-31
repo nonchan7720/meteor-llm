@@ -108,6 +108,8 @@ var (
 		{Name: "user_id", Type: field.TypeString, Size: 255, Default: ""},
 		{Name: "team_id", Type: field.TypeString, Size: 255, Default: ""},
 		{Name: "metadata", Type: field.TypeJSON, Nullable: true},
+		{Name: "vector_stores", Type: field.TypeJSON, Nullable: true},
+		{Name: "files", Type: field.TypeJSON, Nullable: true},
 		{Name: "expires_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"mysql": "datetime(6)"}},
 		{Name: "blocked", Type: field.TypeBool, Nullable: true},
 		{Name: "created_at", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(6)"}},

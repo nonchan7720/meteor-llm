@@ -80,7 +80,7 @@ func (h *Keys) generate(w http.ResponseWriter, r *http.Request, who hook.UserAPI
 	}
 	in := keyadmin.GenerateInput{
 		Secret: body.str("key"), KeyAlias: body.str("key_alias"), UserID: body.str("user_id"), TeamID: body.str("team_id"),
-		Metadata: body.object("metadata"), Blocked: body.boolean("blocked"), By: who.UserID,
+		Metadata: body.object("metadata"), ObjectPermission: body.permission(true), Blocked: body.boolean("blocked"), By: who.UserID,
 	}
 	if body.m["duration"] != nil {
 		in.Duration = new(body.str("duration"))
@@ -92,8 +92,8 @@ func (h *Keys) generate(w http.ResponseWriter, r *http.Request, who hook.UserAPI
 	out := keyJSON(got.Key, zulu)
 	out["key"] = got.Secret
 	out["token_id"] = got.Key.Token
-	// LiteLLM answers the duration it has turned into expires as null
-	out["duration"] = nil
+	// LiteLLM answers these as null: the duration it has turned into expires, the permission into a record
+	out["duration"], out[permissionField] = nil, nil
 	apierror.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
@@ -103,7 +103,10 @@ func (h *Keys) update(w http.ResponseWriter, r *http.Request, who hook.UserAPIKe
 	if err != nil {
 		return err
 	}
-	in := keyadmin.UpdateInput{Key: body.str("key"), Metadata: body.object("metadata"), Blocked: body.boolean("blocked"), By: who.UserID,
+	if v, set := body.object(permissionField)[vectorStoresField]; set && v == nil {
+		return keyBadRequest(permissionField + "." + vectorStoresField + " must be a list: send [] to empty it")
+	}
+	in := keyadmin.UpdateInput{Key: body.str("key"), Metadata: body.object("metadata"), ObjectPermission: body.permission(false), Blocked: body.boolean("blocked"), By: who.UserID,
 		UserID: body.optionalStr("user_id"), TeamID: body.optionalStr("team_id")}
 	alias := body.str("key_alias")
 	switch {
@@ -200,7 +203,10 @@ func (h *Keys) block(blocked bool) keyRoute {
 		if err != nil {
 			return err
 		}
-		apierror.WriteJSON(w, http.StatusOK, keyJSON(k, zulu))
+		out := keyJSON(k, zulu)
+		// as LiteLLM's answer, which does not read it
+		out[permissionField] = nil
+		apierror.WriteJSON(w, http.StatusOK, out)
 		return nil
 	}
 }
@@ -228,6 +234,11 @@ func keyJSON(k apikey.Key, style timeStyle) map[string]any {
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
+	var permission any
+	if p := k.ObjectPermission; p.Set() {
+		// LiteLLM shows a list that is not set as an empty one
+		permission = map[string]any{vectorStoresField: append([]string{}, p.VectorStores...)}
+	}
 	return map[string]any{
 		"token":      k.Token,
 		"key_name":   k.KeyName,
@@ -241,6 +252,8 @@ func keyJSON(k apikey.Key, style timeStyle) map[string]any {
 		"updated_at": timeJSON(&k.UpdatedAt, style),
 		"created_by": nullable(k.CreatedBy),
 		"updated_by": nullable(k.UpdatedBy),
+
+		permissionField: permission,
 	}
 }
 
