@@ -167,7 +167,7 @@ func TestCostQueue(t *testing.T) {
 		{name: "kafka", queue: "    type: kafka\n    brokers: a:9092,b:9092\n    tls: true\n", consumes: true},
 		{name: "kafka without brokers", queue: "    type: kafka\n", err: "brokers"},
 		{name: "unknown type", queue: "    type: rabbitmq\n", err: "rabbitmq"},
-		{name: "unknown key", queue: "    type: redis\n    redis_url: redis://r\n    strem: s\n", err: "strem"},
+		{name: "unknown key", queue: "    type: redis\n    redis_url: redis://r\n    strem: s\n", err: "line 7: field (hidden) not found"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg, err := config.Load(write(t, db+c.queue))

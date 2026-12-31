@@ -195,7 +195,7 @@ func countsOf(name string, v any, fields []string) (map[string]int, error) {
 		}
 		n, ok := number(raw)
 		if !ok || n != math.Trunc(n) {
-			return nil, fmt.Errorf("%s.%s: %v is not a whole number", name, k, raw)
+			return nil, fmt.Errorf("%s.%s is not a whole number", name, k)
 		}
 		out[k] = int(n)
 	}
@@ -213,7 +213,7 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 			}
 			f, ok := number(v)
 			if !ok {
-				errs = append(errs, fmt.Errorf("%s %v: not a number", name, v))
+				errs = append(errs, fmt.Errorf("%s: not a number", name))
 			}
 			return f, ok
 		}
@@ -229,7 +229,7 @@ func (m ModelEntry) routing() (llm.Routing, error) {
 	}
 	if o, ok := num("order", p.Order, info["order"]); ok {
 		if o != math.Trunc(o) {
-			errs = append(errs, fmt.Errorf("order %v: not a whole number", o))
+			errs = append(errs, errors.New("order: not a whole number"))
 		}
 		n := int(o)
 		r.Order = &n

@@ -22,8 +22,10 @@ type ResponseCache struct {
 	// DefaultTTL is how long an entry lives when neither the request nor ttl names how long: the
 	// in-process store's (default_in_memory_ttl) or Redis' (default_redis_ttl); 0 for the store's own.
 	DefaultTTL time.Duration
-	// Warnings are the settings left out.
+	// Warnings are about the settings of a Redis cache that another has no use for.
 	Warnings []string
+	// LeftOut are the settings meteor-llm has no equivalent of. A key may be written in the place of one.
+	LeftOut []string
 }
 
 // cacheTypes are the cache types LiteLLM knows (LiteLLMCacheType), and whether meteor-llm has them.
@@ -60,7 +62,7 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 		supported, known := cacheTypes[s]
 		switch {
 		case !ok || !known:
-			return nil, fmt.Errorf("litellm_settings.cache_params.type %v: not a cache type", v)
+			return nil, errors.New("litellm_settings.cache_params.type: not a cache type")
 		case !supported:
 			return nil, fmt.Errorf("litellm_settings.cache_params.type %s is not supported (local and redis are)", s)
 		}
@@ -82,7 +84,7 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 			case responsecache.ModeDefaultOn, responsecache.ModeDefaultOff:
 				s.Mode = m
 			default:
-				fail(fmt.Errorf("%s %v: not default_on or default_off", name, v))
+				fail(fmt.Errorf("%s: not default_on or default_off", name))
 			}
 		case "ttl":
 			d, err := cacheSeconds(name, v)
@@ -115,7 +117,7 @@ func (c *Config) ResponseCache(env func(string) (string, bool)) (*ResponseCache,
 			fail(fmt.Errorf("%s: a Redis cluster is not supported", name))
 		default:
 			if !slices.Contains(cacheRedisKeys, k) {
-				rc.Warnings = append(rc.Warnings, name+" is not supported: left out")
+				rc.LeftOut = append(rc.LeftOut, name)
 			}
 		}
 	}
@@ -202,7 +204,7 @@ func cacheRedis(params map[string]any, env func(string) (string, bool)) (*rediss
 	if v, ok := params["socket_timeout"]; ok && v != nil {
 		f, ok := redisNumber(v)
 		if !ok {
-			errs = append(errs, fmt.Errorf("litellm_settings.cache_params.socket_timeout %v is not a number", v))
+			errs = append(errs, errors.New("litellm_settings.cache_params.socket_timeout is not a number"))
 		}
 		o.Timeout = time.Duration(f * float64(time.Second))
 	}
@@ -244,7 +246,7 @@ func cacheRedis(params map[string]any, env func(string) (string, bool)) (*rediss
 func cacheSeconds(name string, v any) (time.Duration, error) {
 	f, ok := redisNumber(v)
 	if !ok || f <= 0 {
-		return 0, fmt.Errorf("%s %v is not a positive number of seconds", name, v)
+		return 0, fmt.Errorf("%s is not a positive number of seconds", name)
 	}
 	return time.Duration(f * float64(time.Second)), nil
 }
@@ -253,13 +255,13 @@ func cacheSeconds(name string, v any) (time.Duration, error) {
 func cacheList(name string, v any) ([]string, error) {
 	items, ok := v.([]any)
 	if !ok {
-		return nil, fmt.Errorf("%s %v is not a list", name, v)
+		return nil, fmt.Errorf("%s is not a list", name)
 	}
 	out := make([]string, 0, len(items))
 	for _, item := range items {
 		s, ok := item.(string)
 		if !ok {
-			return nil, fmt.Errorf("%s: %v is not a call type", name, item)
+			return nil, fmt.Errorf("%s: an item is not a call type", name)
 		}
 		out = append(out, s)
 	}

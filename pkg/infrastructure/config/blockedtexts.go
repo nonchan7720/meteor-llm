@@ -114,11 +114,11 @@ func retention(name string, v any, unset string, days bool) (duration string, en
 		duration = n
 	case int:
 		if !days {
-			return "", end, fmt.Errorf("general_settings.%s: %d has no unit (write %q for days)", name, n, strconv.Itoa(n)+"d")
+			return "", end, fmt.Errorf("general_settings.%s is a number without a unit, such as the d of %q", name, unset)
 		}
 		duration = strconv.Itoa(n) + "d"
 	default:
-		return "", end, fmt.Errorf("general_settings.%s: %v is not a duration such as %q", name, v, unset)
+		return "", end, fmt.Errorf("general_settings.%s is not a duration such as %q", name, unset)
 	}
 	if !durationForm.MatchString(duration) {
 		return "", end, fmt.Errorf("general_settings.%s: %q is not a duration such as %q", name, duration, unset)

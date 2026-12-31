@@ -58,6 +58,8 @@ const envPrefix = "os.environ/"
 type Config struct {
 	// costMap is the model cost map of general_settings.cost_map, read by Parse; nil for the bundled
 	costMap *cost.Map
+	// secrets are the values its errors must not quote
+	secrets secrets
 	// permitUnsafeMasterKey is the setting that starts the server without a safe master key.
 	permitUnsafeMasterKey bool
 
@@ -546,20 +548,30 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
-// Parse reads a config from YAML.
+// Parse reads a config from YAML. Its errors quote no secret (see secrets).
 func Parse(b []byte) (*Config, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(b, &root); err != nil {
-		return nil, err
+		return nil, noSecrets().hide(err)
 	}
-	permitUnsafe := permitsUnsafeMasterKey(&root)
-	if err := resolveEnv(&root); err != nil {
+	hide := secretsOf(&root)
+	cfg, err := parse(&root)
+	if err != nil {
+		return nil, (&Config{secrets: hide}).HideSecrets(err)
+	}
+	cfg.secrets = hide
+	return cfg, nil
+}
+
+func parse(root *yaml.Node) (*Config, error) {
+	permitUnsafe := permitsUnsafeMasterKey(root)
+	if err := resolveEnv(root); err != nil {
 		return nil, err
 	}
 	cfg := &Config{}
 	if root.Kind != 0 {
 		// re-encode the resolved tree so the decoder can check for unknown fields
-		resolved, err := yaml.Marshal(&root)
+		resolved, err := yaml.Marshal(root)
 		if err != nil {
 			return nil, err
 		}
@@ -664,7 +676,7 @@ func resolveEnv(n *yaml.Node) error {
 		name := strings.TrimPrefix(n.Value, envPrefix)
 		v, ok := os.LookupEnv(name)
 		if !ok {
-			return fmt.Errorf("line %d: environment variable %s is not set", n.Line, name)
+			return unset(n.Line, name)
 		}
 		n.Value = v
 		n.Style = yaml.DoubleQuotedStyle
@@ -798,7 +810,7 @@ func (c *Config) Deployments() ([]llm.Deployment, error) {
 		if v := m.LiteLLMParams.DropParams; v != nil {
 			on, ok := llm.ParseFlag(v)
 			if !ok {
-				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params %v: not true or false", i, m.ModelName, v))
+				errs = append(errs, fmt.Errorf("model_list[%d] (%s): drop_params: not true or false", i, m.ModelName))
 			}
 			drop.Default = on
 		}
@@ -901,7 +913,7 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 	if v := c.LiteLLMSettings.DropParams; v != nil {
 		on, ok := llm.ParseFlag(v)
 		if !ok {
-			return llm.DropParams{}, fmt.Errorf("litellm_settings.drop_params %v: not true or false", v)
+			return llm.DropParams{}, errors.New("litellm_settings.drop_params: not true or false")
 		}
 		return llm.DropParams{Always: on, NoAgentDefault: !on}, nil
 	}
