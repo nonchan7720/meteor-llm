@@ -737,9 +737,33 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 // guardrail may have masked the request by then, which the answer repeats.
 func (c *call) asked() map[string]any {
 	body := maps.Clone(c.req.Body)
-	maps.Copy(body, c.hopParams)
+	for k, v := range c.hopParams {
+		if c.answerTakes(k, v) {
+			body[k] = v
+		}
+	}
 	c.dropNulls(body)
 	return body
+}
+
+// answerTakes is whether the answer is made with the param k that a fallback sets. Whether a stream shows its
+// usage is the client's to say. An answer of the Responses API repeats the request, but guardrails do not
+// change the texts of a fallback's params: with any at work, it takes no more than numbers and flags of them.
+func (c *call) answerTakes(k string, v any) bool {
+	if k == "stream_options" {
+		return false
+	}
+	if c.in.CallType != hook.CallTypeResponses || !c.checksRequest() {
+		return true
+	}
+	_, flag := v.(bool)
+	return flag || jsonvalue.IsNumber(v)
+}
+
+// checksRequest is whether a guardrail or a callback may change the request.
+func (c *call) checksRequest() bool {
+	return len(c.s.guardrailsFor(c.req, guardrail.PreCall)) > 0 || len(c.moderations()) > 0 ||
+		len(callback.HooksOf[hook.PreCallHook](c.s.callbacks)) > 0
 }
 
 // dropNulls leaves out what is null in the request body, but where the translation of the call refuses one

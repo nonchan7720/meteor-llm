@@ -168,3 +168,67 @@ func TestAnswerRepeatsTheMaskedRequest(t *testing.T) {
 		})
 	}
 }
+
+// The texts of a fallback's params pass no guardrail, so an answer that repeats the request shows none.
+func TestAnswerLeavesOutTextsOfAFallback(t *testing.T) {
+	t.Parallel()
+	for name, mode := range map[string]guardrail.EventHook{"pre_call": guardrail.PreCall, "during_call": guardrail.DuringCall} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := &guard{base: guardrail.Base{Name: "d", DefaultOn: true, Mode: guardrail.Mode{mode}}, apply: upper}
+			e := newEnv(t, g)
+			e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+				if req.Deployment.Provider != llm.ProviderAnthropic {
+					return reply(500, "application/json", `{"error":{"message":"down"}}`)(ctx, req)
+				}
+				return reply(200, "application/json", `{"id":"msg_1","type":"message","role":"assistant","model":"claude-x","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)(ctx, req)
+			}
+			w, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","instructions":"my secret","input":"hi","fallbacks":[{"gpt":[{"model":"claude","instructions":"my secret","temperature":0.5}]}]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := w.Body.String()
+			if strings.Contains(got, "my secret") || !strings.Contains(got, "MY SECRET") || !strings.Contains(got, `"temperature":0.5`) {
+				t.Errorf("answered %s", got)
+			}
+			e.flush(t)
+			if logged, _ := json.Marshal(e.rec.successes[0].Response); strings.Contains(string(logged), "my secret") {
+				t.Errorf("logged %s", logged)
+			}
+		})
+	}
+}
+
+// Whether a stream shows its usage is the client's to say, whatever a fallback sets.
+func TestFallbackLeavesTheClientsUsageChunk(t *testing.T) {
+	t.Parallel()
+	const stream = "event: messageStart\ndata: {\"role\":\"assistant\"}\n\n" +
+		"event: contentBlockDelta\ndata: {\"contentBlockIndex\":0,\"delta\":{\"text\":\"hello\"}}\n\n" +
+		"event: messageStop\ndata: {\"stopReason\":\"end_turn\"}\n\n" +
+		"event: metadata\ndata: {\"usage\":{\"inputTokens\":1,\"outputTokens\":1,\"totalTokens\":2}}\n\n"
+	for name, tt := range map[string]struct {
+		client, fallback string
+		want             bool
+	}{
+		"only the fallback asks": {"", `"stream_options":{"include_usage":true}`, false},
+		"only the client asks":   {`"stream_options":{"include_usage":true},`, `"stream_options":{"include_usage":false}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+				if req.Deployment.Provider != llm.ProviderBedrock {
+					return reply(500, "application/json", `{"error":{"message":"down"}}`)(ctx, req)
+				}
+				return reply(200, "text/event-stream", stream)(ctx, req)
+			}
+			w, err := e.create(t, hook.CallTypeCompletion, `{"model":"gpt","stream":true,`+tt.client+chatHi+`,"fallbacks":[{"gpt":[{"model":"bedrock-nova",`+tt.fallback+`}]}]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := w.Body.String(); !strings.Contains(got, "hello") || strings.Contains(got, `"usage":{`) != tt.want {
+				t.Errorf("answered %s", got)
+			}
+		})
+	}
+}
