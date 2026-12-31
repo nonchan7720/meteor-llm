@@ -139,10 +139,7 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 		resp = withUsageCost(resp, c.upstreamCost)
 	}
 	if c.sys != nil {
-		var ok bool
-		if resp, ok = c.systemOnePriced(resp); !ok {
-			return cost.Record{}, false
-		}
+		resp = c.systemOnePriced(resp)
 	}
 	req := c.req.Body
 	if c.continued != nil {
@@ -150,6 +147,7 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	}
 	r := cost.Record{
 		API: api, Provider: string(d.Provider), Models: models, Request: req, Response: resp, APIBase: c.apiBase(),
+		Unpriced: c.sys != nil && c.sys.usage != nil && c.sys.usage.Unpriced,
 	}
 	if len(d.Prices) > 0 {
 		r.Deployment, r.Prices = d.ID, d.Prices

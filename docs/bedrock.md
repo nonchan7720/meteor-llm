@@ -57,6 +57,8 @@ Bedrock でも `timeout` は他のプロバイダと同じく、応答ヘッダ�
 
 400 を返します。`count_tokens`、`invoke/` 経路の Claude 以外のモデル（Titan・Llama など。LiteLLM はモデルごとの InvokeModel 形式に変換します。どのプロバイダの形式か分からないモデル、たとえば `invoke/` に付けたアプリケーション推論プロファイルの ARN は、LiteLLM と同じく 404 です）と `invoke/` 経路への Responses API、Bedrock の OpenAI 互換の Responses API（`openai.gpt-oss` など、LiteLLM が bedrock-runtime の `/openai/v1/responses` に送るモデル）、Claude Platform（`claude_platform/`）と bedrock-mantle（`mantle/`）、Converse の `guardrailConfig`、URL で渡した画像・文書・動画（`http(s)://` は LiteLLM がダウンロードして埋め込みますが、meteor-llm は外部へ取りに行きません。base64 で渡してください。`s3://` も未対応です）。
 
+`invoke/` に推論プロファイルの ARN を付けたデプロイメントは、Messages API では使えますが、Chat Completions API で呼ぶと 404 になり、LiteLLM と同じくデプロイメント全体がクールダウンします。その間は Messages API の呼び出しも 429 になります。同じモデルグループを両方の API で使う場合は、Converse の経路（`invoke/` を付けない）にするか、そのデプロイメントに `cooldown_time: 0` を設定してください。
+
 ### Converse での LiteLLM との違い
 
 ストリームに対応しないモデルで LiteLLM が行う疑似ストリーム（fake stream）はせず、ConverseStream を呼びます。`/v1/models` のコンテキスト長は LiteLLM のモデル情報を移植していないため返しません。Messages API では `context_management` のポリフィル、`message_start` の入力トークンの見積もり、advisor ツールと MCP ゲートウェイのツールを移植していません。一覧は `pkg/domain/translate/converse/doc.go`・`pkg/domain/translate/messageschat/doc.go`・`test/compat/known_test.go` にあります。

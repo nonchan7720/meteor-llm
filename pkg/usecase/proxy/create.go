@@ -1027,10 +1027,10 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		c.logSuccess(ctx)
 		return nil
 	}
-	if raw, err = c.postCall(ctx, w, body, raw, changed); err != nil {
+	if raw, err = c.postCall(ctx, w, body, raw, changed); err != nil || raw == nil {
 		return err
 	}
-	if c.sys != nil && c.sys.unwritable {
+	if c.sys != nil && decisions.Unwritable(body) {
 		c.unhandled(w)
 		c.logSuccess(ctx)
 		return nil

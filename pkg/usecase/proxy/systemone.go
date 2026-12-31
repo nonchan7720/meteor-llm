@@ -47,8 +47,6 @@ type systemOne struct {
 	provider   string
 	// usage is the served answer's, nil without one
 	usage *decisions.Usage
-	// unwritable: LiteLLM's proxy fails to write the answer (decisions.Response.Unwritable)
-	unwritable bool
 }
 
 // parseSystemOne reads a System One body, which parse decoded: the fields only a deployment sets
@@ -225,7 +223,7 @@ func (c *call) readSystemOne(ctx context.Context, resp *llm.UpstreamResponse) (*
 	if err != nil {
 		return nil, c.systemOneFailure(err)
 	}
-	c.sys.usage, c.sys.unwritable = parsed.Usage, parsed.Unwritable
+	c.sys.usage = parsed.Usage
 	// the client gets the answer LiteLLM gives (ORJSONResponse), none of the provider's headers
 	return &llm.UpstreamResponse{
 		StatusCode: http.StatusOK,
@@ -246,11 +244,11 @@ func (c *call) systemOneFailure(err error) error {
 }
 
 // systemOnePriced is resp, the client's answer, with the usage LiteLLM prices it by (_decisions_usage):
-// the prompt's cached tokens beside the others. It is false when LiteLLM cannot price them.
-func (c *call) systemOnePriced(resp map[string]any) (map[string]any, bool) {
+// the prompt's cached tokens beside the others.
+func (c *call) systemOnePriced(resp map[string]any) map[string]any {
 	usage, ok := resp["usage"].(map[string]any)
 	if !ok || c.sys.usage == nil {
-		return resp, true
+		return resp
 	}
 	usage = maps.Clone(usage)
 	// LiteLLM takes a negative count from the input too, which adds to its tokens
@@ -266,7 +264,7 @@ func (c *call) systemOnePriced(resp map[string]any) (map[string]any, bool) {
 	}
 	resp = maps.Clone(resp)
 	resp["usage"] = usage
-	return resp, !c.sys.usage.Unpriced
+	return resp
 }
 
 // cappedSub is a - b of a negative b, at most the largest int64.
@@ -314,7 +312,7 @@ func (c *call) systemOneLog(p *callback.StandardLoggingPayload) {
 	case c.sys.body != nil:
 		p.Messages = []any{map[string]any{"role": "user", "content": c.sys.body.LogContent()}}
 	}
-	if p.Status == callback.StatusSuccess && (c.sys.usage == nil || c.sys.usage.Unpriced) {
+	if p.Status == callback.StatusSuccess && (c.sys.usage == nil || c.sys.usage.Unpriced && !c.costed) {
 		// LiteLLM does not price an answer without usage, nor count it
 		p.CostBreakdown = nil
 		if c.sys.usage == nil {

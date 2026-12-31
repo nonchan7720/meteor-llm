@@ -341,7 +341,7 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 	}
 	c.response, c.whole = body, true
 	raw, err := c.postCall(ctx, w, body, raw, changed)
-	if err != nil {
+	if err != nil || raw == nil {
 		return err
 	}
 	h := w.Header()
@@ -358,7 +358,7 @@ func (c *call) serveCached(ctx context.Context, w Sink, body map[string]any, raw
 }
 
 // postCall runs the post-call guardrails and hooks on the response, and returns what the client
-// gets: raw unless they changed it, or changed is set.
+// gets: raw unless they changed it, or changed is set; nil when a block has answered the client in its place.
 func (c *call) postCall(ctx context.Context, w Sink, body map[string]any, raw []byte, changed bool) ([]byte, error) {
 	postCall := c.s.guardrailsFor(c.req, guardrail.PostCall)
 	for _, g := range postCall {

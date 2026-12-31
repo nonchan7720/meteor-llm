@@ -398,8 +398,10 @@ func infinite(v any) (float64, bool) {
 	return 0, false
 }
 
-// tooLong reports whether v has an integer orjson does not write: one below int64 or above uint64.
-func tooLong(v any) bool {
+// Unwritable reports whether v, a client's body or a value of it, has an integer beyond 64 bits (below int64
+// or above uint64): orjson fails to write it, so LiteLLM's proxy, which logged and billed the call by then,
+// answers 500.
+func Unwritable(v any) bool {
 	switch x := v.(type) {
 	case json.Number:
 		if !isInt(x) {
@@ -409,9 +411,15 @@ func tooLong(v any) bool {
 		_, unsigned := strconv.ParseUint(string(x), 10, 64)
 		return signed != nil && unsigned != nil
 	case []any:
-		return slices.ContainsFunc(x, tooLong)
+		return slices.ContainsFunc(x, Unwritable)
 	case object:
-		return slices.ContainsFunc(x, func(m member) bool { return tooLong(m.val) })
+		return slices.ContainsFunc(x, func(m member) bool { return Unwritable(m.val) })
+	case map[string]any:
+		for _, m := range x {
+			if Unwritable(m) {
+				return true
+			}
+		}
 	}
 	return false
 }

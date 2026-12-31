@@ -11,7 +11,7 @@
 //	call, err := req.Prepare()            // what the deployment does not take
 //	data, err := call.UpstreamBody()       // fails as httpx does, unsent
 //	// POST data with RequestHeaders(call.Headers(), key)
-//	resp, err := call.ParseResponse(reply) // the client's body, resp.Body, or a 500 (resp.Unwritable)
+//	resp, err := call.ParseResponse(reply) // the client's body, resp.Body, or a 500 (Unwritable)
 //
 // LiteLLM logs one message for the call once it is routed, {"role": "user", "content":
 // body.LogContent()}, and the tokens of resp.Usage.Tokens(); the requests CheckBeforeRouting

@@ -15,9 +15,6 @@ type Response struct {
 	// Body is the client's response, as LiteLLM's proxy writes it (ORJSONResponse): model, answers
 	// and usage, then the provider's other members.
 	Body []byte
-	// Unwritable is set when Body has an integer beyond 64 bits: orjson fails to write it, so LiteLLM's
-	// proxy, which logged and billed the call by then, answers 500.
-	Unwritable bool
 	// Model is the model the provider says it used, nil when it says none.
 	Model *string
 	// Usage is the provider's usage, nil when it reports none.
@@ -30,8 +27,8 @@ type Usage struct {
 	// CachedTokens and CacheWriteTokens are the prompt's tokens read from and written to the cache:
 	// the call is priced by them, and the client's body has none of them.
 	CachedTokens, CacheWriteTokens int64
-	// Unpriced is set when either is above uint64: LiteLLM's cost calculator fails on it, so the call
-	// has no cost.
+	// Unpriced is set when the call bills more tokens of a kind than a uint64 has: LiteLLM's cost
+	// calculator fails on them, so the call has no cost but one the provider states.
 	Unpriced bool
 	// Cost is the cost the provider reports in usage.cost, when it is a number (a boolean too, which
 	// Python takes for an int): LiteLLM charges it instead of the model's price.
@@ -149,7 +146,7 @@ func (c *Call) ParseResponse(data []byte) (*Response, error) {
 			out = append(out, m)
 		}
 	}
-	return &Response{Body: orjsonStyle.encode(out), Unwritable: tooLong(out), Model: model, Usage: usage}, nil
+	return &Response{Body: orjsonStyle.encode(out), Model: model, Usage: usage}, nil
 }
 
 // normalizeLegends is _normalize_systemone_response: a score answer's legend given as an array of
@@ -354,6 +351,21 @@ func capped(n *big.Int) int64 {
 	return math.MaxInt64
 }
 
+// unpriced reports whether LiteLLM's cost calculator fails on the prompt's tokens (_billed_prompt_tokens):
+// one of the counts it bills is above uint64. The text it bills is what the cache leaves of the input, which a
+// negative count adds to, but the cached tokens on their own when they are negative and the input covers the
+// tokens written.
+func unpriced(input, cached, written *big.Int) bool {
+	counts := []*big.Int{cached, written}
+	text := new(big.Int).Sub(input, written)
+	if cached.Sign() < 0 && written.Cmp(input) <= 0 {
+		counts = append(counts, new(big.Int).Neg(cached), text)
+	} else {
+		counts = append(counts, text.Sub(text, cached))
+	}
+	return slices.ContainsFunc(counts, func(n *big.Int) bool { return n.Sign() > 0 && !n.IsUint64() })
+}
+
 // checkUsage is DecisionsUsage: four token counts (0 when absent), of which cached_tokens and
 // cache_write_tokens are not written back, then the provider's other members.
 func checkUsage(is *issues, v any) (*Usage, any) {
@@ -380,10 +392,7 @@ func checkUsage(is *issues, v any) (*Usage, any) {
 		return nil, nil
 	}
 	u := &Usage{InputTokens: counts[0].Int64(), OutputTokens: counts[1].Int64(),
-		CachedTokens: capped(counts[2]), CacheWriteTokens: capped(counts[3])}
-	for _, n := range counts[2:] {
-		u.Unpriced = u.Unpriced || n.Sign() > 0 && !n.IsUint64()
-	}
+		CachedTokens: capped(counts[2]), CacheWriteTokens: capped(counts[3]), Unpriced: unpriced(counts[0], counts[2], counts[3])}
 	out := object{{"input_tokens", u.InputTokens}, {"output_tokens", u.OutputTokens}}
 	for _, m := range o {
 		if slices.Contains(usageFields, m.key) {

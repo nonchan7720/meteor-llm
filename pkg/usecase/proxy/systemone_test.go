@@ -195,6 +195,83 @@ func TestSystemOneUnwritable(t *testing.T) {
 	}
 }
 
+// The answer the proxy fails to write is the one the hooks leave: a block takes its place, and
+// what a hook takes out or puts in counts.
+func TestSystemOneUnwritableAfterHooks(t *testing.T) {
+	t.Parallel()
+	const long = `{"model":"jev-latest","answers":{"q":{"type":"noul","noul":0.9}},"usage":{"input_tokens":1000,"output_tokens":3},"id":18446744073709551616}`
+	for _, tc := range []struct {
+		name  string
+		reply string
+		hook  any
+		want  string
+		code  int
+	}{
+		{name: "blocked by a hook", reply: long, hook: editing(func(map[string]any) error { return &hook.ModifyResponseError{Message: "blocked"} }), want: "blocked", code: 200},
+		{name: "taken out", reply: long, hook: editing(func(b map[string]any) error { delete(b, "id"); return nil }), want: `"noul":0.9`, code: 200},
+		{name: "put in", reply: strings.Replace(long, `,"id":18446744073709551616`, "", 1),
+			hook: editing(func(b map[string]any) error { b["x"] = []any{json.Number("-9223372036854775809")}; return nil }), want: "Internal server error", code: 500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(&scripted{replies: []scriptedReply{{200, tc.reply}}})
+			t.Cleanup(srv.Close)
+			e := systemOneEnv(t, srv, router.DefaultSettings(),
+				llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+			if tc.hook != nil {
+				e.cbs.Add(tc.hook, callback.EventBoth)
+			}
+			w, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev","state":"text","questions":{"q":{"type":"noul","instructions":"yes?"}}}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := w.Body.String(); w.Code != tc.code || !json.Valid(w.Body.Bytes()) || !strings.Contains(got, tc.want) {
+				t.Errorf("%d %s", w.Code, got)
+			}
+		})
+	}
+}
+
+// editing is a post-call hook that edits a response, or refuses it.
+type editing func(map[string]any) error
+
+func (e editing) PostCallSuccess(_ context.Context, _ *hook.Request, body map[string]any) error {
+	return e(body)
+}
+
+// A cost the provider states is charged whatever its tokens are.
+func TestSystemOneReportedCost(t *testing.T) {
+	t.Parallel()
+	for usage, want := range map[string]float64{
+		`"cached_tokens":18446744073709551616`:                0,
+		`"cached_tokens":-1180591620717411303424`:             0,
+		`"cached_tokens":18446744073709551616,"cost":0.5`:     0.5,
+		`"cached_tokens":-1180591620717411303424,"cost":0.25`: 0.25,
+		`"cached_tokens":18446744073709551616,"cost":-1`:      0,
+		`"cached_tokens":18446744073709551616,"cost":true`:    0,
+		`"cached_tokens":-1180591620717411303424,"cost":0`:    0,
+		`"cached_tokens":5,"cost":0.5`:                        0.5,
+	} {
+		srv := httptest.NewServer(&scripted{replies: []scriptedReply{{200, `{"model":"jev-latest","answers":{"q":{"type":"noul","noul":0.9}},"usage":{"input_tokens":1000,"output_tokens":3,` + usage + `}}`}}})
+		t.Cleanup(srv.Close)
+		e := systemOneEnv(t, srv, router.DefaultSettings(),
+			llm.Deployment{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key"})
+		if _, err := e.create(t, hook.CallTypeSystemOne, `{"model":"jev","state":"text","questions":{"q":{"type":"noul","instructions":"yes?"}}}`); err != nil {
+			t.Fatal(err)
+		}
+		e.flush(t)
+		if len(e.rec.successes) != 1 || e.rec.successes[0].Payload.ResponseCost != want {
+			t.Errorf("%s: %+v, want %v", usage, e.rec.successes, want)
+			continue
+		}
+		// a call with no price has no breakdown; one the calculator fails on is all output
+		priced := strings.HasSuffix(usage, `"cost":0.5`) || strings.HasSuffix(usage, `"cost":0.25`) || strings.HasSuffix(usage, `"cost":0`)
+		b := e.rec.successes[0].Payload.CostBreakdown
+		if (b != nil) != priced || b != nil && !strings.Contains(usage, ":5,") && (b.InputCost != 0 || b.OutputCost != want) {
+			t.Errorf("%s: breakdown %+v", usage, b)
+		}
+	}
+}
+
 // openAIChat is OpenAI's chat completion answering with content.
 func openAIChat(content string, prompt, completion int) string {
 	c, _ := json.Marshal(content)

@@ -40,6 +40,8 @@ type Input struct {
 	// of a Bedrock deployment (its regional row prices the call, and its discount may be keyed on it).
 	APIBase string
 	Region  string
+	// Unpriced is set when no row prices the usage (see Record).
+	Unpriced bool
 	// Adjustments are the discounts and margins the cost takes.
 	Adjustments Adjustments
 }
@@ -172,7 +174,7 @@ func (m *Map) Price(in Input) (Priced, bool) {
 		p.Adjusted = in.Adjustments.Adjust(reported, key)
 		p.Cost, p.Original = p.Adjusted.Cost, reported
 		p.Output = p.Cost
-		if row != nil {
+		if row != nil && !in.Unpriced {
 			c := row.Price(b.Usage, call)
 			if total := c.Prompt + c.Completion; total > 0 {
 				p.Input = p.Cost * (c.Prompt / total)
@@ -181,7 +183,7 @@ func (m *Map) Price(in Input) (Priced, bool) {
 		}
 		return p, true
 	}
-	if row == nil {
+	if row == nil || in.Unpriced {
 		return Priced{}, false
 	}
 	c := row.Price(b.Usage, call)
