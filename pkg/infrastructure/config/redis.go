@@ -34,7 +34,7 @@ const defaultRedisPort = "6379"
 // env looks a variable up.
 func (c *Config) Redis(env func(string) (string, bool)) (*Redis, error) {
 	rs := c.RouterSettings
-	if rs.RedisURL != "" || rs.RedisHost != "" && rs.RedisPort != nil {
+	if rs.RedisURL != nil || rs.RedisHost != nil && rs.RedisPort != nil {
 		return explicitRedis(rs, env)
 	}
 	if c.LiteLLMSettings.Cache && c.GeneralSettings.Unsupported["coordination_redis"] == nil {
@@ -88,11 +88,11 @@ func explicitRedis(rs RouterSettings, env func(string) (string, bool)) (*Redis, 
 		return nil, err
 	}
 	settings := map[string]any{}
-	if rs.RedisURL != "" {
-		settings["url"] = rs.RedisURL
+	if rs.RedisURL != nil {
+		settings["url"] = *rs.RedisURL
 	}
-	if rs.RedisHost != "" {
-		settings["host"] = rs.RedisHost
+	if rs.RedisHost != nil {
+		settings["host"] = *rs.RedisHost
 	}
 	// the router hands these two over as text (redis_cache_for)
 	if rs.RedisPort != nil {
@@ -101,10 +101,13 @@ func explicitRedis(rs RouterSettings, env func(string) (string, bool)) (*Redis, 
 	if rs.RedisDB != nil {
 		settings["db"] = fmt.Sprint(rs.RedisDB)
 	}
-	if rs.RedisPassword != "" {
-		settings["password"] = rs.RedisPassword
+	if rs.RedisPassword != nil {
+		settings["password"] = *rs.RedisPassword
 	}
 	maps.Copy(settings, rs.CacheKwargs)
+	if settings["url"] == nil && settings["host"] == "" {
+		return nil, errors.New("router_settings: a Redis with no host and no url") // LiteLLM's router refuses it
+	}
 	r := &Redis{}
 	var err error
 	r.Options, r.Warnings, err = newRedisArgs(settings, env, func(arg string) string {

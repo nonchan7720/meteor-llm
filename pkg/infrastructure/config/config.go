@@ -892,8 +892,10 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 	return llm.DropParams{}, nil
 }
 
+// seconds is a time of s seconds, or 100 years when that is shorter: a Go duration has room for 292.
 func seconds[N ~float64](s N) time.Duration {
-	return time.Duration(float64(s) * float64(time.Second))
+	const longest = 100 * 365 * 24 * time.Hour
+	return time.Duration(min(float64(s), longest.Seconds()) * float64(time.Second))
 }
 
 // modelInfo are the model_info flags a System One call reads; one that is not a boolean (a
