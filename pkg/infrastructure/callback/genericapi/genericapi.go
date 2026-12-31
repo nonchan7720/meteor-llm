@@ -78,9 +78,13 @@ func New(s callback.Settings, logger *slog.Logger) (*GenericAPILogger, error) {
 	if err := s.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("generic_api: %w", err)
 	}
-	endpoint := cmp.Or(cfg.Endpoint, os.Getenv("GENERIC_LOGGER_ENDPOINT"))
+	endpoint := cfg.Endpoint
 	if endpoint == "" {
-		return nil, errors.New("generic_api: endpoint not set, and GENERIC_LOGGER_ENDPOINT is not in the environment")
+		// a variable set to an empty text is an endpoint, to which every batch fails (resolve_endpoint)
+		var ok bool
+		if endpoint, ok = os.LookupEnv("GENERIC_LOGGER_ENDPOINT"); !ok {
+			return nil, errors.New("generic_api: endpoint not set, and GENERIC_LOGGER_ENDPOINT is not in the environment")
+		}
 	}
 	format := cmp.Or(cfg.LogFormat, FormatJSONArray)
 	if !slices.Contains([]string{FormatJSONArray, FormatNDJSON, FormatSingle}, format) {

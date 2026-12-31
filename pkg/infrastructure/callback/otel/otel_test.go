@@ -174,9 +174,7 @@ func TestEndpoint(t *testing.T) {
 
 func TestNewFromEnv(t *testing.T) {
 	for _, e := range []string{"console", "otlp_http", "otlp_grpc", "unknown"} {
-		t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
-		t.Setenv("OTEL_EXPORTER", e)
-		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+		t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", e)
 		t.Setenv("OTEL_ENDPOINT", "http://localhost:4318")
 		l, err := otel.New(nil, slog.Default())
 		if err != nil {

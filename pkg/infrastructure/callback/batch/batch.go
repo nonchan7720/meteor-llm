@@ -151,3 +151,12 @@ func EnvInt(name string, def int) int {
 	}
 	return def
 }
+
+// Env is Python's os.getenv(name, def): def only when the variable is unset. One set to an empty
+// text is used as it is, as LiteLLM's callbacks use theirs.
+func Env(name, def string) string {
+	if v, ok := os.LookupEnv(name); ok {
+		return v
+	}
+	return def
+}
