@@ -114,7 +114,8 @@ type Deployment struct {
 	// mode and whether it takes box questions, audio and video. Nil for unset.
 	ModelInfo ModelInfo
 	// Info is the deployment's whole model_info, as the config has it (its id only when it names one):
-	// what LiteLLM's Router registers of it in the model cost map (cost.Registration). EffortRounding is
+	// what LiteLLM's Router registers of it in the model cost map (cost.Registration), and its /v1/models reads
+	// (the mode and context window it lists). EffortRounding is
 	// litellm_settings.reasoning_effort_rounding, for a deployment whose model_info sets none.
 	Info           map[string]any
 	EffortRounding string

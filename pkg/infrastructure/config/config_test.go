@@ -301,6 +301,17 @@ litellm_settings: {reasoning_effort_rounding: down}
 	}
 }
 
+// /v1/models lists every model created at DEFAULT_MODEL_CREATED_AT_TIME, as Python's int reads it,
+// else at LiteLLM's default.
+func TestModelCreatedAt(t *testing.T) {
+	for v, want := range map[string]int64{"": 1677610602, "  ": 1677610602, " 42 ": 42, "-7": -7, "1_000": 1000, "1.5": 1677610602, "x": 1677610602} {
+		t.Setenv(config.EnvModelCreatedAt, v)
+		if got := config.ModelCreatedAt(); got != want {
+			t.Errorf("%q: %d, want %d", v, got, want)
+		}
+	}
+}
+
 // The example in the repository root stays a valid config.
 func TestExampleConfig(t *testing.T) {
 	for _, k := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_API_KEY", "TYPESAFE_API_KEY", "MASTER_KEYS", "S3_LOG_BUCKET", "AUDIT_ENDPOINT", "AUDIT_AUTHORIZATION", "BEDROCK_GUARDRAIL_ID"} {

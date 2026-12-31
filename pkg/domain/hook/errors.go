@@ -43,6 +43,9 @@ const (
 	// RefusedBeforeProvider: before it named the provider either; its log names none. An
 	// UnsupportedParamsError is refused so.
 	RefusedBeforeProvider
+	// RefusedByHook: by a hook of the proxy, before it routed the call: its log has the stream of the
+	// request alone, as the client sent it, and no api_base.
+	RefusedByHook
 )
 
 // ProxyClass is whether class is one of LiteLLM's ProxyException family: a refusal of the proxy's
@@ -180,6 +183,24 @@ func (e *ServiceError) ProviderCode() string {
 	}
 	code, _ := body.Error.Code.(string)
 	return code
+}
+
+// ProviderParam is the request field the provider's error is about: Param, else the param of its error
+// body ({"error": {"param": ...}}); empty if it names none.
+func (e *ServiceError) ProviderParam() string {
+	if e.Param != "" || len(e.Body) == 0 {
+		return e.Param
+	}
+	var body struct {
+		Error struct {
+			Param any `json:"param"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(e.Body, &body) != nil {
+		return ""
+	}
+	param, _ := body.Error.Param.(string)
+	return param
 }
 
 // ProxyError is an error the proxy raises with its own error type and param (LiteLLM's
