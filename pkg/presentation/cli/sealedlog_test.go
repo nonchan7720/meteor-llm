@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -23,6 +24,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/logseal"
@@ -306,6 +312,46 @@ func TestPanicsAreEncrypted(t *testing.T) { //nolint:paralleltest // sets the pr
 	for _, want := range []string{"cannot log " + written, "http: panic serving", `"library":"go"`} {
 		if !strings.Contains(readable, want) {
 			t.Errorf("%q is not in the log: %s", want, readable)
+		}
+	}
+}
+
+// A collector of OpenTelemetry that cannot be reached, or refuses the spans, is told by its address and the code.
+func TestFailuresOfTheSpanExportSayWhereAndWhy(t *testing.T) { //nolint:paralleltest // sets the program's logs
+	before := slog.Default()
+	t.Cleanup(func() {
+		slog.SetDefault(before)
+		log.SetOutput(os.Stderr)
+	})
+	out := &lockedBuffer{}
+	cmd := &cobra.Command{}
+	cmd.SetErr(out)
+	if _, err := (&options{logLevel: "info"}).logger(cmd); err != nil {
+		t.Fatal(err)
+	}
+	spans := tracetest.SpanStubs{{Name: "s"}}.Snapshots()
+	overHTTP, err := otlptracehttp.New(t.Context(), otlptracehttp.WithEndpointURL("http://127.0.0.1:1/"+url.PathEscape(written)), otlptracehttp.WithRetry(otlptracehttp.RetryConfig{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	overGRPC, err := otlptracegrpc.New(t.Context(), otlptracegrpc.WithEndpointURL("http://127.0.0.1:1"), otlptracegrpc.WithRetry(otlptracegrpc.RetryConfig{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for exp, want := range map[sdktrace.SpanExporter][]string{
+		overHTTP: {`"error_type":"syscall.Errno (connection refused)"`, `"error_at":"dial tcp 127.0.0.1:1"`},
+		overGRPC: {`"error_code":"gRPC Unavailable"`},
+	} {
+		out.b.Reset()
+		err := exp.ExportSpans(t.Context(), spans)
+		if err == nil {
+			t.Fatal("exported")
+		}
+		otel.Handle(err)
+		for _, want := range append(want, `"library":"opentelemetry"`, `"level":"WARN"`) {
+			if !strings.Contains(out.String(), want) || strings.Contains(out.String(), "7f3a") {
+				t.Errorf("no %s in %s", want, out.String())
+			}
 		}
 	}
 }

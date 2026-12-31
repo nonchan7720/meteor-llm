@@ -50,13 +50,17 @@ func TestSeal(t *testing.T) {
 	}
 	changed := []byte(first)
 	changed[len(changed)-5] ^= 1
-	for _, value := range []string{string(changed), third + "A", "enc:v1:", "enc:v1:0011223344556677:AAAA", "", said} {
+	for _, value := range []string{string(changed), third + "A", "enc:v1:", "enc:v1:0011223344556677:AAAA", "enc:v1:AAAAAAAAAAAAAAAAAAAAAA:AAAA", first[:9] + "x" + first[10:], "", said} {
 		if got, err := o.Open(value); err == nil {
 			t.Errorf("%q opened: %q", value, got)
 		}
 	}
 	if got, err := opener(t, "new").Open(first); err == nil {
 		t.Errorf("another key opened %q", got)
+	}
+	// scrypt's salt, the second part, is random: none can be guessed for in advance
+	if parts := strings.Split(first, ":"); len(parts) != 4 || len(parts[2]) != 22 || !strings.HasPrefix(third, strings.Join(parts[:3], ":")+":") {
+		t.Errorf("%s and %s do not say one random salt of the process", first, third)
 	}
 	if _, err := NewOpener(""); err == nil {
 		t.Error("an opener without a key")

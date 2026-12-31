@@ -20,10 +20,16 @@ func GuardLogged(ctx context.Context, g guardrail.Guardrail, req *hook.Request, 
 		slots, _ := RequestSlots(req.CallType, body)
 		if len(slots) > 0 {
 			out, err := guardrail.Apply(ctx, g, guardrail.Inputs{Texts: Texts(slots), Model: req.Model}, req, guardrail.InputRequest, guardrail.LoggingOnly)
-			if err != nil && !base.LoggingOnlyContinue {
+			failed := err != nil
+			if !failed && len(out.Texts) != len(slots) {
+				// what it masked cannot be put back, so the log has none of it
+				guardrail.Refuse(req, g, guardrail.LoggingOnly, guardrail.InputRequest, guardrail.Inputs{Texts: Texts(slots)}, nil)
+				failed = true
+			}
+			if failed && !base.LoggingOnlyContinue {
 				return false, false
 			}
-			if err == nil && len(out.Texts) == len(slots) {
+			if !failed {
 				for i, s := range slots {
 					if out.Texts[i] != s.Text {
 						s.Set(out.Texts[i])

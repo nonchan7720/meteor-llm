@@ -4,11 +4,11 @@
 //
 // An encrypted value, which docs/callbacks.md describes, is
 //
-//	enc:v1:<key id>:<base64url, unpadded, of salt (16 bytes) || nonce (12 bytes) || ciphertext || tag (16 bytes)>
+//	enc:v1:<base64url of slow salt (16 bytes)>:<base64url of salt (16 bytes) || nonce (12 bytes) || ciphertext || tag (16 bytes)>
 //
-// It is AES-256-GCM, whose key is HKDF-SHA256(root, salt, keyInfo) and whose associated data is what stands
-// before the last part, with root = scrypt(secret, salt purpose, N=32768, r=8, p=3, 32 bytes). The key id is
-// HKDF-SHA256(root, no salt, keyIDInfo): it tells the secrets apart, and scrypt makes each guess of one slow.
+// base64url is unpadded. It is AES-256-GCM, whose key is HKDF-SHA256(root, salt, keyInfo) and whose associated data is
+// what stands before the last part, with root = scrypt(secret, slow salt, N=32768, r=8, p=3, 32 bytes). The slow salt is
+// random for each process, so that no table of guesses made in advance helps, and scrypt makes each guess slow.
 package logseal
 
 import (
@@ -16,9 +16,10 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/slowkey"
@@ -26,10 +27,7 @@ import (
 
 const (
 	prefix    = "enc:v1:"
-	purpose   = "meteor-llm/stdout-log/v1"
 	keyInfo   = "meteor-llm/stdout-log/v1/aes-256-gcm"
-	keyIDInfo = "meteor-llm/stdout-log/v1/key-id"
-	keyIDSize = 8
 	saltSize  = 16
 	nonceSize = 12
 )
@@ -70,16 +68,28 @@ func (s *Sealer) SetSecret(secret string) {
 		s.current.Store(nil)
 		return
 	}
-	root, err := slowkey.New(secret, purpose)
+	slow, err := slowSalt()
 	if err != nil {
 		s.current.Store(nil)
 		return
 	}
-	s.current.Store(newSalted(root))
+	root, err := slowkey.New(secret, string(slow))
+	if err != nil {
+		s.current.Store(nil)
+		return
+	}
+	s.current.Store(newSalted(root, prefix+base64.RawURLEncoding.EncodeToString(slow)+":"))
 }
 
+// slowSalt is scrypt's salt of this process: one for all its Sealers, as each takes long.
+var slowSalt = sync.OnceValues(func() ([]byte, error) {
+	salt := make([]byte, saltSize)
+	_, err := rand.Read(salt)
+	return salt, err
+})
+
 // newSalted is a key of its own derived from root, nil if it cannot be derived.
-func newSalted(root slowkey.Root) *salted {
+func newSalted(root slowkey.Root, bound string) *salted {
 	salt := make([]byte, saltSize)
 	if _, err := rand.Read(salt); err != nil {
 		return nil
@@ -88,11 +98,7 @@ func newSalted(root slowkey.Root) *salted {
 	if err != nil {
 		return nil
 	}
-	id, err := keyID(root)
-	if err != nil {
-		return nil
-	}
-	return &salted{root: root, aead: aead, bound: prefix + id + ":", salt: salt}
+	return &salted{root: root, aead: aead, bound: bound, salt: salt}
 }
 
 func newAEAD(root slowkey.Root, salt []byte) (cipher.AEAD, error) {
@@ -107,11 +113,6 @@ func newAEAD(root slowkey.Root, salt []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-func keyID(root slowkey.Root) (string, error) {
-	id, err := root.Derive(nil, keyIDInfo, keyIDSize)
-	return hex.EncodeToString(id), err
-}
-
 // Seal is text encrypted, or Unsealed if it cannot be: never the text.
 func (s *Sealer) Seal(text string) string {
 	k := s.current.Load()
@@ -119,7 +120,7 @@ func (s *Sealer) Seal(text string) string {
 		return Unsealed
 	}
 	if k.used.Add(1) > valuesPerSalt {
-		next := newSalted(k.root)
+		next := newSalted(k.root, k.bound)
 		if next == nil {
 			return Unsealed
 		}
@@ -139,29 +140,20 @@ func (s *Sealer) Seal(text string) string {
 
 // Opener decrypts what Sealers encrypted with any of its secrets.
 type Opener struct {
-	roots map[string]slowkey.Root // by key id
-	// aeads are the keys derived so far, by key id and salt
-	aeads map[string]cipher.AEAD
+	secrets []string
+	// aeads are the keys derived so far, one for each secret, by the slow salt and the salt
+	aeads map[string][]cipher.AEAD
 }
 
 // NewOpener returns an Opener with secrets, of which the empty ones are left out.
 func NewOpener(secrets ...string) (*Opener, error) {
-	o := &Opener{roots: map[string]slowkey.Root{}, aeads: map[string]cipher.AEAD{}}
+	o := &Opener{aeads: map[string][]cipher.AEAD{}}
 	for _, secret := range secrets {
-		if secret == "" {
-			continue
+		if secret != "" && !slices.Contains(o.secrets, secret) {
+			o.secrets = append(o.secrets, secret)
 		}
-		root, err := slowkey.New(secret, purpose)
-		if err != nil {
-			return nil, err
-		}
-		id, err := keyID(root)
-		if err != nil {
-			return nil, err
-		}
-		o.roots[id] = root
 	}
-	if len(o.roots) == 0 {
+	if len(o.secrets) == 0 {
 		return nil, errors.New("no key to decrypt the log with")
 	}
 	return o, nil
@@ -170,37 +162,58 @@ func NewOpener(secrets ...string) (*Opener, error) {
 // errNotOpened says nothing of the value: it is one of another key, or was changed.
 var errNotOpened = errors.New("the value was not encrypted with one of the keys")
 
-// Open is the text of an encrypted value.
+// Open is the text of an encrypted value. The first one of a process takes some tenths of a second for each secret.
 func (o *Opener) Open(value string) (string, error) {
 	end := strings.LastIndexByte(value, ':') + 1
-	id, ok := strings.CutPrefix(value[:end], prefix)
-	id = strings.TrimSuffix(id, ":")
-	root, known := o.roots[id]
-	if !ok || !known {
+	slow, ok := strings.CutPrefix(value[:end], prefix)
+	if !ok {
+		return "", errNotOpened
+	}
+	slowSalt, err := base64.RawURLEncoding.DecodeString(strings.TrimSuffix(slow, ":"))
+	if err != nil || len(slowSalt) != saltSize {
 		return "", errNotOpened
 	}
 	sealed, err := base64.RawURLEncoding.DecodeString(value[end:])
 	if err != nil || len(sealed) < saltSize+nonceSize {
 		return "", errNotOpened
 	}
-	salt := sealed[:saltSize]
-	aead := o.aeads[id+string(salt)]
-	if aead == nil {
-		if aead, err = newAEAD(root, salt); err != nil {
-			return "", err
-		}
-		if len(o.aeads) >= maxSalts {
-			// a log of made-up salts does not fill the memory
-			clear(o.aeads)
-		}
-		o.aeads[id+string(salt)] = aead
-	}
-	text, err := aead.Open(nil, sealed[saltSize:saltSize+nonceSize], sealed[saltSize+nonceSize:], []byte(value[:end]))
+	aeads, err := o.keys(slowSalt, sealed[:saltSize])
 	if err != nil {
-		return "", errNotOpened
+		return "", err
 	}
-	return string(text), nil
+	for _, aead := range aeads {
+		if text, err := aead.Open(nil, sealed[saltSize:saltSize+nonceSize], sealed[saltSize+nonceSize:], []byte(value[:end])); err == nil {
+			return string(text), nil
+		}
+	}
+	return "", errNotOpened
 }
 
-// maxSalts is how many keys an Opener keeps.
+// keys are those of the secrets with the salts.
+func (o *Opener) keys(slowSalt, salt []byte) ([]cipher.AEAD, error) {
+	of := string(slowSalt) + string(salt)
+	if aeads, ok := o.aeads[of]; ok {
+		return aeads, nil
+	}
+	var aeads []cipher.AEAD
+	for _, secret := range o.secrets {
+		root, err := slowkey.New(secret, string(slowSalt))
+		if err != nil {
+			return nil, err
+		}
+		aead, err := newAEAD(root, salt)
+		if err != nil {
+			return nil, err
+		}
+		aeads = append(aeads, aead)
+	}
+	if len(o.aeads) >= maxSalts {
+		// a log of made-up salts does not fill the memory
+		clear(o.aeads)
+	}
+	o.aeads[of] = aeads
+	return aeads, nil
+}
+
+// maxSalts is how many pairs of salts an Opener keeps the keys of.
 const maxSalts = 1024

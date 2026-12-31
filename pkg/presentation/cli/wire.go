@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync/atomic"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
@@ -104,16 +105,12 @@ func newApp(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*app,
 		if err != nil {
 			return nil, errors.Join(err, a.close(ctx))
 		}
-		slow, err := slowkey.New(secret, blockedtext.Purpose)
+		sealer, err := blockedtext.NewSealer(func(salt []byte) (blockedtext.Keys, error) { return slowkey.New(secret, string(salt)) })
 		if err != nil {
 			return nil, errors.Join(err, a.close(ctx))
 		}
-		sealer, err := blockedtext.NewSealer(slow)
-		if err != nil {
-			return nil, errors.Join(err, a.close(ctx))
-		}
-		a.blocked = blockedtext.NewWriter(a.keys, sealer, logger)
-		a.stopExpiring = expire(a.keys, retention, logger)
+		a.blocked = blockedtext.NewWriter(a.keys, sealer, retention, logger)
+		a.stopExpiring = expire(a.keys, retention.Every, logger)
 	}
 	handler.NewCosts(a.auth, costadmin.New(spends, a.spend)).Register(a.mux)
 	handler.NewApplyGuardrail(a.auth, applyguardrail.New(gs, callbacks, p.Map, applyguardrail.WithSpend(a.spend, cfg.SpendHeaders()),
@@ -153,7 +150,7 @@ func (a *app) close(ctx context.Context) error {
 	if a.queue != nil {
 		err = errors.Join(err, a.queue.Close())
 	}
-	err = errors.Join(err, a.blocked.Close(ctx))
+	err = errors.Join(err, a.storeBlocked(ctx))
 	if a.stopExpiring != nil {
 		a.stopExpiring()
 	}
@@ -163,19 +160,32 @@ func (a *app) close(ctx context.Context) error {
 	return err
 }
 
-// expire deletes the blocked texts of repo past their retention period in the background, until stop is called,
+// expire deletes the expired blocked texts of repo in the background, now and at each interval every, until stop is called,
 // which gives up the deletion under way.
-func expire(repo blockedtext.Expirer, r blockedtext.Retention, logger *slog.Logger) (stop func()) {
+func expire(repo blockedtext.Expirer, every time.Duration, logger *slog.Logger) (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		blockedtext.Expire(ctx, repo, r, logger)
+		blockedtext.Expire(ctx, repo, every, logger)
 	}()
 	return func() {
 		cancel()
 		<-done
 	}
+}
+
+// blockedGrace is the least time that the blocked texts have at the end, whatever the callbacks and the queues took.
+var blockedGrace = 10 * time.Second
+
+// storeBlocked stores the blocked texts that wait, within ctx, or blockedGrace when that leaves less.
+func (a *app) storeBlocked(ctx context.Context) error {
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < blockedGrace {
+		own, cancel := context.WithTimeout(context.WithoutCancel(ctx), blockedGrace)
+		defer cancel()
+		ctx = own
+	}
+	return a.blocked.Close(ctx)
 }
 
 // consume writes the spends of q to repo, its calls priced by p, until stop is called, which

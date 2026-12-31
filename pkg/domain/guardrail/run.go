@@ -46,9 +46,16 @@ func Refuse(req *hook.Request, g Guardrail, event EventHook, inputType InputType
 		return
 	}
 	texts := slices.Clone(inputs.Texts)
-	for _, a := range inputs.Attachments {
-		if a.Text != "" && !slices.Contains(texts, a.Text) {
-			texts = append(texts, a.Text)
+	if len(inputs.Attachments) > 0 {
+		known := map[string]bool{"": true}
+		for _, text := range texts {
+			known[text] = true
+		}
+		for _, a := range inputs.Attachments {
+			if !known[a.Text] {
+				known[a.Text] = true
+				texts = append(texts, a.Text)
+			}
 		}
 	}
 	b := hook.Block{GuardrailName: g.Base().Name, Mode: string(event), Answer: inputType == InputResponse, Texts: texts}

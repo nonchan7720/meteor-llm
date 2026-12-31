@@ -25,19 +25,20 @@ type Root struct{ root []byte }
 // made are the roots made so far, by what they are of: one takes long to make.
 var made sync.Map
 
-type origin struct{ secret, purpose string }
+type origin struct{ secret, salt string }
 
-// New is scrypt(secret, salt purpose). It takes long the first time, so it is for the start of a program. The
-// purpose, a constant, keeps the keys of one use from being those of another.
-func New(secret, purpose string) (Root, error) {
+// New is scrypt(secret, salt). It takes long the first time, so it is for the start of a program. The salt is random, or,
+// for what several processes must derive alike, a constant that names the purpose: guesses of the secret can be made in
+// advance then.
+func New(secret, salt string) (Root, error) {
 	if secret == "" {
 		return Root{}, errors.New("no secret to derive a key from")
 	}
-	of := origin{secret, purpose}
+	of := origin{secret, salt}
 	if root, ok := made.Load(of); ok {
 		return root.(Root), nil //nolint:errcheck,forcetypeassert // what is stored below
 	}
-	b, err := scrypt.Key([]byte(secret), []byte(purpose), costN, costR, costP, size)
+	b, err := scrypt.Key([]byte(secret), []byte(salt), costN, costR, costP, size)
 	if err != nil {
 		return Root{}, err
 	}

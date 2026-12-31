@@ -68,6 +68,9 @@ func (_u *BlockedTextUpdate) sqlSave(ctx context.Context) (_node int, err error)
 			}
 		}
 	}
+	if _u.mutation.ExpiresAtCleared() {
+		_spec.ClearField(blockedtext.FieldExpiresAt, field.TypeTime)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{blockedtext.Label}
@@ -158,6 +161,9 @@ func (_u *BlockedTextUpdateOne) sqlSave(ctx context.Context) (_node *BlockedText
 				ps[i](selector)
 			}
 		}
+	}
+	if _u.mutation.ExpiresAtCleared() {
+		_spec.ClearField(blockedtext.FieldExpiresAt, field.TypeTime)
 	}
 	_node = &BlockedText{config: _u.config}
 	_spec.Assign = _node.assignValues
