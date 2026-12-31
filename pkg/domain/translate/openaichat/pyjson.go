@@ -33,7 +33,7 @@ var errTrailingData = errors.New("trailing data after JSON value")
 func decodeOrdered(text string) (any, error) {
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
-	v, err := decodeOrderedValue(dec)
+	v, err := decodeOrderedValue(dec, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,14 @@ func decodeOrdered(text string) (any, error) {
 	return v, nil
 }
 
-func decodeOrderedValue(dec *json.Decoder) (any, error) {
+// maxDepth is how deep a value may nest, as in encoding/json: Decoder.Token itself has no limit, and
+// a stack that overflows ends the whole process.
+const maxDepth = 10000
+
+func decodeOrderedValue(dec *json.Decoder, depth int) (any, error) {
+	if depth > maxDepth {
+		return nil, errors.New("the JSON value nests too deeply")
+	}
 	tok, err := dec.Token()
 	if err != nil {
 		return nil, err
@@ -59,7 +66,7 @@ func decodeOrderedValue(dec *json.Decoder) (any, error) {
 					return nil, err
 				}
 				key, _ := kt.(string)
-				v, err := decodeOrderedValue(dec)
+				v, err := decodeOrderedValue(dec, depth+1)
 				if err != nil {
 					return nil, err
 				}
@@ -75,7 +82,7 @@ func decodeOrderedValue(dec *json.Decoder) (any, error) {
 		case '[':
 			list := []any{}
 			for dec.More() {
-				v, err := decodeOrderedValue(dec)
+				v, err := decodeOrderedValue(dec, depth+1)
 				if err != nil {
 					return nil, err
 				}

@@ -90,7 +90,7 @@ func (v *value) isNullish() bool { return v == nil || v.kind == kindNull }
 func parseJSON(data []byte) (*value, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	v, err := parseValue(dec)
+	v, err := parseValue(dec, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +103,14 @@ func parseJSON(data []byte) (*value, error) {
 	return v, nil
 }
 
-func parseValue(dec *json.Decoder) (*value, error) {
+// maxDepth is how deep a value may nest, as in encoding/json: Decoder.Token itself has no limit, and
+// a stack that overflows ends the whole process.
+const maxDepth = 10000
+
+func parseValue(dec *json.Decoder, depth int) (*value, error) {
+	if depth > maxDepth {
+		return nil, errors.New("the JSON value nests too deeply")
+	}
 	tok, err := dec.Token()
 	if err == io.EOF {
 		return nil, io.ErrUnexpectedEOF
@@ -129,7 +136,7 @@ func parseValue(dec *json.Decoder) (*value, error) {
 		case '[':
 			a := &value{kind: kindArray}
 			for dec.More() {
-				item, err := parseValue(dec)
+				item, err := parseValue(dec, depth+1)
 				if err != nil {
 					return nil, err
 				}
@@ -148,7 +155,7 @@ func parseValue(dec *json.Decoder) (*value, error) {
 				if !ok {
 					return nil, fmt.Errorf("object key %v is not a string", tok)
 				}
-				item, err := parseValue(dec)
+				item, err := parseValue(dec, depth+1)
 				if err != nil {
 					return nil, err
 				}

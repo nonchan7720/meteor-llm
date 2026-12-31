@@ -19,6 +19,12 @@ const maxRepeat = 1<<32 - 1
 // maxGroups is MAXGROUPS.
 const maxGroups = 1<<31 - 1
 
+// maxCalls is how deep the calls of _parse_sub and _parse get below LiteLLM's handling of a Chat
+// Completions call before Python raises RecursionError, which it treats like re.error: 486 nested
+// groups compile and 487 do not, as do 973 and 974 nested conditional references. It also keeps a
+// pattern of brackets from overflowing the stack, which ends the whole process.
+const maxCalls = 975
+
 // Compiles reports whether re.compile(pattern) succeeds.
 func Compiles(pattern string) bool {
 	p := &parser{src: []rune(pattern), state: &state{groups: 1, groupWidths: []*width{nil}, groupDict: map[string]int{}, lookbehind: -1}}
@@ -67,7 +73,16 @@ func (s *state) checkLookbehindGroup(gid int) {
 type parser struct {
 	src   []rune
 	pos   int
+	calls int // the calls of parseSub and parseSeq under way
 	state *state
+}
+
+// enter counts a call of parseSub or parseSeq until the function it returns is called.
+func (p *parser) enter() func() {
+	if p.calls++; p.calls > maxCalls {
+		fail() // RecursionError
+	}
+	return func() { p.calls-- }
 }
 
 func (p *parser) next() (rune, bool) {
@@ -174,6 +189,7 @@ const (
 
 // parseSub is _parse_sub: alternatives separated by "|".
 func (p *parser) parseSub(verbose bool, nested int) width {
+	defer p.enter()()
 	w := p.parseSeq(verbose, nested, nested == 0)
 	for p.match('|') {
 		b := p.parseSeq(verbose, nested, false)
@@ -195,6 +211,7 @@ const (
 
 // parseSeq is _parse: the items of one alternative.
 func (p *parser) parseSeq(verbose bool, nested int, first bool) width {
+	defer p.enter()()
 	var items []item
 	for {
 		c, ok := p.next()

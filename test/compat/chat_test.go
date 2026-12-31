@@ -4,6 +4,7 @@ package compat_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -112,6 +113,16 @@ func TestChatCompletions(t *testing.T) {
 			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-azure","messages":[{"role":"user","content":"Weather in Tokyo?"}],` +
 				`"tools":[` + chatWeatherTool + `],"tool_choice":"auto"}`},
 			replies: []reply{jsonReply(azureChatToolCall)},
+			logs:    1,
+		},
+		{
+			// Python compiles 486 nested groups there and not 487: that pattern is dropped
+			name: "azure/tool-pattern-nesting",
+			req: clientRequest{Path: "/v1/chat/completions", Body: `{"model":"gpt-azure","messages":[{"role":"user","content":"Say hello"}],` +
+				`"tools":[{"type":"function","function":{"name":"find","parameters":{"type":"object","properties":{` +
+				`"kept":{"type":"string","pattern":"` + strings.Repeat("(", 486) + "a" + strings.Repeat(")", 486) + `"},` +
+				`"dropped":{"type":"string","pattern":"` + strings.Repeat("(", 487) + "a" + strings.Repeat(")", 487) + `"}}}}}]}`},
+			replies: []reply{jsonReply(azureChatText)},
 			logs:    1,
 		},
 		{
