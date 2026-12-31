@@ -767,3 +767,133 @@ func TestCachedUnprovenContainers(t *testing.T) {
 		}
 	}
 }
+
+// codeIn are the tools that run code in the container.
+func codeIn(container any) []any {
+	return []any{map[string]any{"type": "code_interpreter", "container": container}}
+}
+
+// operatedEnv is an ownedEnv of the deployments, whose router has these fallbacks and never retries.
+func operatedEnv(t *testing.T, ds *llm.Deployments, fallbacks, contextWindow []any) *ownedEnv {
+	t.Helper()
+	settings := router.DefaultSettings()
+	settings.NumRetries = 0
+	for dst, entries := range map[*router.FallbackList][]any{&settings.Fallbacks: fallbacks, &settings.ContextWindowFallbacks: contextWindow} {
+		l, err := router.ParseFallbacks(entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*dst = l
+	}
+	r, err := router.New(ds.All(), settings, noWait, router.WithRandom(func() float64 { return 0 }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &ownedEnv{newEnvOf(t, ds)}
+	e.svc = proxy.New(ds, e.gw, nil, e.cbs, proxy.WithRouter(r),
+		proxy.WithResponseIDSecurity(responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}})))
+	return e
+}
+
+// ranIn is the answer of a call that ran in the container, as the deployment's id for it is.
+func ranIn(container, id string) string {
+	return strings.NewReplacer("cntr_1", container, "ci_1", "ci_"+container, "msg_1", "msg_"+container, "resp_up", id, "cntr_echoed", container).Replace(interpreted)
+}
+
+var threeGroups = llm.NewDeployments([]llm.Deployment{
+	{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+	{ModelName: "gpt-b", ID: "b-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+	{ModelName: "gpt-c", ID: "c-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o"},
+})
+
+// What a fallback of the client's says beside what is checked takes nothing from the operator's.
+func TestOperatorsContainerIsNoCallers(t *testing.T) {
+	t.Parallel()
+	down := reply(500, "application/json", `{"error":{"message":"down"}}`)
+	long := reply(400, "application/json", `{"error":{"message":"This model's maximum context length is 1 token","code":"context_length_exceeded"}}`)
+	for _, says := range []string{`"metadata":{"x":"cntr_company"}`, `"metadata":{"x":"y"}`, `"tools":[{"type":"function","name":"cntr_company"}]`, `"user":"cntr_company"`} {
+		e := operatedEnv(t, threeGroups, nil, []any{map[string]any{"gpt-b": []any{map[string]any{"model": "gpt-c", "tools": codeIn("cntr_company")}}}})
+		e.gw.reply = replies(down, long, reply(200, "application/json", ranIn("cntr_company", "resp_up")))
+		if _, err := e.as(bobKey, `{"model":"gpt","input":"x","fallbacks":[{"model":"gpt-b",`+says+`}]}`); e.sent() != 3 {
+			t.Fatalf("%s: sent %d times: %v", says, e.sent(), err)
+		}
+		e.gw.reply = reply(200, "application/json", storedReply)
+		if _, err := e.as(bobKey, `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"cntr_company"}]}`); !isForbidden(err) {
+			t.Errorf("%s: the container became the caller's: %v", says, err)
+		}
+	}
+}
+
+// What a fallback that failed named says nothing of the answer of the next.
+func TestNotesOfAFailedFallback(t *testing.T) {
+	t.Parallel()
+	down := reply(500, "application/json", `{"error":{"message":"down"}}`)
+	for name, tt := range map[string]struct {
+		first, second map[string]any
+		own           bool
+	}{
+		"a container of its own":   {map[string]any{"model": "gpt-b", "tools": codeIn("cntr_company")}, map[string]any{"model": "gpt-c", "tools": codeIn(map[string]any{"type": "auto"})}, true},
+		"the operator's container": {map[string]any{"model": "gpt-b", "tools": codeIn(map[string]any{"type": "auto"})}, map[string]any{"model": "gpt-c", "tools": codeIn("cntr_fresh")}, false},
+		"the operator's response": {map[string]any{"model": "gpt-b"},
+			map[string]any{"model": "gpt-c", "previous_response_id": "resp_company", "tools": codeIn(map[string]any{"type": "auto"})}, false},
+		"after the operator's response": {map[string]any{"model": "gpt-b", "previous_response_id": "resp_company"},
+			map[string]any{"model": "gpt-c", "previous_response_id": nil, "tools": codeIn(map[string]any{"type": "auto"})}, true},
+	} {
+		e := operatedEnv(t, threeGroups, []any{map[string]any{"gpt": []any{tt.first, tt.second}}}, nil)
+		tools := strings.NewReplacer(`"container":"cntr_echoed"`, `"container":{"type":"auto"}`)
+		e.gw.reply = replies(down, down, reply(200, "application/json", tools.Replace(strings.ReplaceAll(interpreted, "cntr_1", "cntr_fresh"))))
+		w, err := e.as(bobKey, `{"model":"gpt","input":"x"}`)
+		if err != nil || e.sent() != 3 {
+			t.Fatalf("%s: sent %d times: %v", name, e.sent(), err)
+		}
+		id, _ := decode(t, w.Body.Bytes())["id"].(string)
+		names := func(container string) error {
+			t.Helper()
+			e.gw.reply = reply(200, "application/json", storedReply)
+			_, err := e.as(bobKey, `{"model":"gpt","input":"x","tools":[{"type":"code_interpreter","container":"`+container+`"}]}`)
+			return err
+		}
+		if err := names("cntr_fresh"); isForbidden(err) == tt.own {
+			t.Errorf("%s: names the container: %v", name, err)
+		}
+		// and the answer that goes on from it
+		e.gw.reply = reply(200, "application/json", tools.Replace(ranIn("cntr_next", "resp_next")))
+		if _, err := e.as(bobKey, `{"model":"gpt","input":"y","previous_response_id":"`+id+`","tools":[{"type":"code_interpreter","container":{"type":"auto"}}]}`); err != nil {
+			t.Fatal(name, err)
+		}
+		if err := names("cntr_next"); isForbidden(err) == tt.own {
+			t.Errorf("%s: names the container of the next answer: %v", name, err)
+		}
+	}
+}
+
+// What an auto router's tier sets is the operator's.
+func TestObjectsOfATier(t *testing.T) {
+	t.Parallel()
+	const runs = `"tools":[{"type":"code_interpreter","container":"cntr_company"}]`
+	for _, provider := range []llm.Provider{llm.ProviderOpenAI, llm.ProviderAzure} {
+		entry := []any{map[string]any{"model_name": "small", "litellm_params": map[string]any{"tools": codeIn("cntr_company")}}}
+		small := llm.Deployment{ModelName: "small", ID: "small-dep", Provider: provider, UpstreamModel: "gpt-small"}
+		if provider == llm.ProviderAzure {
+			small.UpstreamModel, small.APIBase = "responses/small", "https://res.openai.azure.com"
+		}
+		smart := llm.Deployment{ModelName: "smart", ID: "smart-dep", Provider: llm.ProviderAutoRouter, UpstreamModel: "complexity_router",
+			ComplexityRouter: &llm.ComplexityRouter{Config: map[string]any{"classifier_type": "heuristic", "context_compaction": false,
+				"tiers": map[string]any{"SIMPLE": entry, "MEDIUM": entry, "COMPLEX": entry, "REASONING": entry}}}}
+		ds := llm.NewDeployments([]llm.Deployment{small, smart})
+		e := operatedEnv(t, ds, nil, nil)
+		e.gw.reply = reply(200, "application/json", ranIn("cntr_company", "resp_up"))
+		if _, err := e.as(bobKey, `{"model":"smart","input":"hi"}`); err != nil {
+			t.Errorf("%s: %v", provider, err)
+		} else if _, sent := e.gw.last(t); !strings.Contains(fmt.Sprint(sent["tools"]), "cntr_company") {
+			t.Errorf("%s: sent %v", provider, sent)
+		}
+		if _, err := e.as(bobKey, `{"model":"small","input":"hi",`+runs+`}`); !isForbidden(err) {
+			t.Errorf("%s: the container became the caller's: %v", provider, err)
+		}
+		// what the client names there is asked for
+		if _, err := e.as(bobKey, `{"model":"smart","input":"hi",`+runs+`}`); !isForbidden(err) {
+			t.Errorf("%s: %v", provider, err)
+		}
+	}
+}
