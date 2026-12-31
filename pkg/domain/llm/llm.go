@@ -93,6 +93,12 @@ type Deployment struct {
 	// StreamTimeout replaces Timeout for a stream when it is set (LiteLLM's stream_timeout).
 	StreamTimeout time.Duration
 	ExtraHeaders  map[string]string
+	// BadExtraHeaders is what of the configured extra_headers cannot be sent: each call fails for it.
+	// Nil for none.
+	BadExtraHeaders *BadExtraHeaders
+	// BadBaseModel is the Python type of a litellm_params base_model that is not a string, which the calls
+	// that read it fail for; empty for none.
+	BadBaseModel string
 	// DropParams is how calls to the deployment treat parameters its provider has no equivalent for.
 	DropParams DropParams
 	// AWS are the AWS settings of a Bedrock deployment.
@@ -126,6 +132,19 @@ type Deployment struct {
 	// ComplexityRouter sets up the router of an auto_router/complexity_router deployment; nil for any
 	// other deployment.
 	ComplexityRouter *ComplexityRouter
+}
+
+// BadExtraHeaders are extra_headers that are no header names with string values. LiteLLM serves a
+// deployment with them, and fails each call to it.
+type BadExtraHeaders struct {
+	// Header is the header at fault, whose name (BadName) or value is not a string; empty when the
+	// extra_headers are no mapping.
+	Header  string
+	BadName bool
+	// Type is the Python type of what is at fault ("int", ...): its value may be a secret.
+	Type string
+	// Empty is an extra_headers that is no mapping, and empty ([], "", 0, false).
+	Empty bool
 }
 
 // ComplexityRouter is an auto_router/complexity_router deployment's router, as the config sets it
@@ -382,14 +401,28 @@ func (d Deployment) StoresResponses() bool {
 	return d.Provider == ProviderOpenAI || d.Provider == ProviderAzure
 }
 
-// Deployments are the configured deployments, in config order.
-type Deployments struct {
-	list []Deployment
+// Unserved is an entry of the model_list no call reaches.
+type Unserved struct {
+	// Group is its model group as calls name it: one that is known, with no deployment of the entry.
+	Group string
+	// Listed is its model group as the models list names it; empty for an entry that is left out.
+	Listed string
+	// Provider and UpstreamModel are those of a listed entry, which the log of a refused call to its name names.
+	Provider      Provider
+	UpstreamModel string
+	// Before is how many deployments come before it.
+	Before int
 }
 
-// NewDeployments returns the deployments.
-func NewDeployments(list []Deployment) *Deployments {
-	return &Deployments{list: list}
+// Deployments are the configured deployments, in config order.
+type Deployments struct {
+	list     []Deployment
+	unserved []Unserved
+}
+
+// NewDeployments returns the deployments; unserved are the entries of the model_list that are none.
+func NewDeployments(list []Deployment, unserved ...Unserved) *Deployments {
+	return &Deployments{list: list, unserved: unserved}
 }
 
 // All are the deployments, in config order.
@@ -428,14 +461,39 @@ func (d *Deployments) OfProvider(p Provider) []Deployment {
 	return out
 }
 
+// AllUnserved are the entries of the model_list that are no deployments, in config order.
+func (d *Deployments) AllUnserved() []Unserved { return slices.Clone(d.unserved) }
+
+// Unserved is whether no deployment serves the model group although the model_list names it.
+func (d *Deployments) Unserved(modelName string) bool {
+	_, ok := d.Find(modelName)
+	return !ok && slices.ContainsFunc(d.unserved, func(u Unserved) bool { return u.Group == modelName })
+}
+
+// Listed is the entry no call reaches that the models list names modelName.
+func (d *Deployments) Listed(modelName string) (Unserved, bool) {
+	i := slices.IndexFunc(d.unserved, func(u Unserved) bool { return u.Listed != "" && u.Listed == modelName })
+	if i < 0 {
+		return Unserved{}, false
+	}
+	return d.unserved[i], true
+}
+
 // Names lists the model groups, in config order.
 func (d *Deployments) Names() []string {
 	var out []string
-	seen := map[string]bool{}
-	for _, dep := range d.list {
-		if !seen[dep.ModelName] {
-			seen[dep.ModelName] = true
-			out = append(out, dep.ModelName)
+	add := func(name string) {
+		if name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	rest := d.unserved
+	for i := 0; i <= len(d.list); i++ {
+		for ; len(rest) > 0 && rest[0].Before <= i; rest = rest[1:] {
+			add(rest[0].Listed)
+		}
+		if i < len(d.list) {
+			add(d.list[i].ModelName)
 		}
 	}
 	return out
@@ -517,7 +575,20 @@ type UpstreamRequest struct {
 	// DropParams leaves out what the provider has no equivalent for instead of refusing the call,
 	// where the gateway translates the request itself.
 	DropParams bool
+	// Fail, if set, is why the request cannot be sent, found once it is prepared: the gateway sends nothing and
+	// answers with a RequestError of it.
+	Fail error
 }
+
+// RequestError is the failure of a request that was prepared and not sent.
+type RequestError struct {
+	// URL is where it would have been sent, as the logs name it; empty when they do not.
+	URL string
+	Err error
+}
+
+func (e *RequestError) Error() string { return e.Err.Error() }
+func (e *RequestError) Unwrap() error { return e.Err }
 
 // UpstreamResponse is the provider's answer; the caller closes Body.
 type UpstreamResponse struct {

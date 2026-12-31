@@ -25,6 +25,8 @@ type Failure struct {
 	// unsent is a call refused before it reached the deployment: it says nothing of the
 	// deployment's health.
 	unsent bool
+	// unserved is a model group without deployments (see unservedError).
+	unserved bool
 	// outside is a refusal that says nothing of the deployment's health: the previous response the
 	// call names is not on it.
 	outside bool
@@ -120,6 +122,12 @@ func Unsent(err error) error {
 	return unsentError{err}
 }
 
+// unservedError wraps the failure of a call to a model group without deployments: a bad request that a
+// fallback may serve, unlike a provider's.
+type unservedError struct{ error }
+
+func (e unservedError) Unwrap() error { return e.error }
+
 // beforeOutputError wraps the failure of a stream before its output.
 type beforeOutputError struct{ error }
 
@@ -144,6 +152,11 @@ func FailureOf(err error) Failure {
 	if be, ok := errors.AsType[beforeOutputError](err); ok {
 		f := FailureOf(be.error)
 		f.beforeOutput = true
+		return f
+	}
+	if ue, ok := errors.AsType[unservedError](err); ok {
+		f := FailureOf(ue.error)
+		f.unserved, f.hopeless = true, true
 		return f
 	}
 	if ue, ok := errors.AsType[unsentError](err); ok {

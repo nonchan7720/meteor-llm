@@ -18,6 +18,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
@@ -275,6 +276,9 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	}
 	if err != nil {
 		return err
+	}
+	if c.deployments().Unserved(c.req.Model) {
+		return router.NotServed(c.req.Model)
 	}
 	if err := c.use(c.deployment); err != nil {
 		return err
