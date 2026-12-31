@@ -75,7 +75,7 @@ func ParseFallbacks(list []any) (FallbackList, error) {
 			for key, targets := range v {
 				chain, err := parseChain(targets)
 				if err != nil {
-					return FallbackList{}, fmt.Errorf("fallbacks of %q: %w", key, err)
+					return FallbackList{}, fmt.Errorf("fallback entry %d: %w", i, err)
 				}
 				out.entries = append(out.entries, fallbackEntry{key: key, chain: chain})
 			}
@@ -160,8 +160,8 @@ func parseTarget(t any) (Target, bool, error) {
 		return Target{Group: v}, true, nil
 	case map[string]any:
 		group, isString := v["model"].(string)
-		if m, ok := v["model"]; ok && !isString {
-			return Target{}, false, fmt.Errorf("a fallback's model must be a model group, got %v", m)
+		if _, ok := v["model"]; ok && !isString {
+			return Target{}, false, errors.New("a fallback's model must be a model group")
 		}
 		var params map[string]any
 		for k, x := range v {

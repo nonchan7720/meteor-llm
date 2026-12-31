@@ -202,7 +202,7 @@ func (c *Config) parseClassifier(raw map[string]any) error {
 	case "heuristic_v2", "llm", "capability", "llm_v2", "custom", "heuristic_first", "hybrid":
 		return fmt.Errorf("complexity_router_config.classifier_type %q is not supported by meteor-llm: use jev or heuristic", t)
 	default:
-		return fmt.Errorf("complexity_router_config.classifier_type must be one of heuristic, jev, oss_classifier; got %v", t)
+		return errors.New("complexity_router_config.classifier_type must be one of heuristic, jev, oss_classifier")
 	}
 	oss, present := raw["opensource_classifier_config"]
 	if present && oss != nil {
@@ -238,7 +238,7 @@ var jevConfigKeys = []string{"deployment_name", "provider", "model", "api_key", 
 func parseJevConfig(m map[string]any) (*JevConfig, error) {
 	for k := range m {
 		if !slices.Contains(jevConfigKeys, k) {
-			return nil, fmt.Errorf("opensource_classifier_config.%s is not a setting of the classifier", k)
+			return nil, fmt.Errorf("opensource_classifier_config has a name that is not a setting of the classifier (%s)", strings.Join(jevConfigKeys, ", "))
 		}
 	}
 	j := &JevConfig{Model: defaultJevModel, Timeout: defaultJevTimeoutMS * time.Millisecond, Breaker: true, Cooldown: defaultBreakerCooldown}
@@ -248,7 +248,7 @@ func parseJevConfig(m map[string]any) (*JevConfig, error) {
 		return nil, fmt.Errorf("opensource_classifier_config.provider %q is not supported by meteor-llm: use jev (TypeSafe), "+
 			"or deployment_name for a typesafe or localjev deployment", p)
 	default:
-		return nil, fmt.Errorf("opensource_classifier_config.provider must be jev; got %v", p)
+		return nil, errors.New("opensource_classifier_config.provider must be jev")
 	}
 	var err error
 	str := func(key string) (string, bool) {
@@ -382,26 +382,26 @@ func parsePool(tier string, v any) ([]TierModel, error) {
 		case map[string]any:
 			name, ok := e["model_name"].(string)
 			if !ok {
-				return nil, fmt.Errorf("tier %s: an entry needs a model_name", tier)
+				return nil, errors.New("complexity_router_config.tiers: a tier's entry needs a model_name")
 			}
 			m.Group = name
 			for k := range e {
 				if k != "model_name" && k != "litellm_params" {
-					return nil, fmt.Errorf("tier %s: %s is not a field of a tier entry", tier, k)
+					return nil, errors.New("complexity_router_config.tiers: a tier's entry has only model_name and litellm_params")
 				}
 			}
 			if p, ok := e["litellm_params"]; ok && p != nil {
 				params, isMap := p.(map[string]any)
 				if !isMap {
-					return nil, fmt.Errorf("tier %s: litellm_params of %s must be a mapping", tier, name)
+					return nil, errors.New("complexity_router_config.tiers: the litellm_params of a tier's entry must be a mapping")
 				}
 				m.Params = params
 			}
 		default:
-			return nil, fmt.Errorf("tier %s: an entry must be a model group or a mapping with model_name", tier)
+			return nil, errors.New("complexity_router_config.tiers: a tier's entry must be a model group or a mapping with model_name")
 		}
 		if seen[m.Group] {
-			return nil, fmt.Errorf("tier %s contains duplicate model_name values; each pool entry needs distinct parameters", tier)
+			return nil, errors.New("complexity_router_config.tiers: a tier contains duplicate model_name values; each pool entry needs distinct parameters")
 		}
 		seen[m.Group] = true
 		pool = append(pool, m)
@@ -428,15 +428,15 @@ func parseDefinitions(v any) ([]TierDefinition, error) {
 		case name == "":
 			return nil, errors.New("tier_definitions entries must have a non-empty name")
 		case len([]rune(name)) > maxTierNameChars:
-			return nil, fmt.Errorf("tier_definitions name %q exceeds %d characters", name, maxTierNameChars)
+			return nil, fmt.Errorf("a tier_definitions name exceeds %d characters", maxTierNameChars)
 		case len([]rune(desc)) > maxTierDescriptionChars:
-			return nil, fmt.Errorf("tier_definitions description for %q exceeds %d characters", name, maxTierDescriptionChars)
+			return nil, fmt.Errorf("a tier_definitions description exceeds %d characters", maxTierDescriptionChars)
 		case strings.ContainsAny(name+desc, "\r\n"):
-			return nil, fmt.Errorf("tier_definitions entry %q must not contain newlines; the rubric renders one line per tier", name)
+			return nil, errors.New("a tier_definitions entry must not contain newlines; the rubric renders one line per tier")
 		}
 		if _, builtIn := builtInTier(strings.ToUpper(name)); desc == "" && !builtIn {
-			return nil, fmt.Errorf("tier_definitions entry %q must have a description: only the built-in tiers "+
-				"(NON_REASONING, SIMPLE, MEDIUM, COMPLEX, REASONING) carry one the rubric can inherit", name)
+			return nil, errors.New("a tier_definitions entry must have a description: only the built-in tiers " +
+				"(NON_REASONING, SIMPLE, MEDIUM, COMPLEX, REASONING) carry one the rubric can inherit")
 		}
 		defs = append(defs, TierDefinition{Name: name, Description: desc})
 	}
@@ -452,7 +452,7 @@ func (c *Config) parseLabels(v any) error {
 	for k, l := range m {
 		t, ok := builtInTier(k)
 		if !ok {
-			return fmt.Errorf("tier_labels: %s is not a built-in tier", k)
+			return errors.New("tier_labels: a name is not a built-in tier")
 		}
 		s, ok := l.(string)
 		if !ok {
@@ -478,7 +478,7 @@ func (c *Config) parseLabels(v any) error {
 		f := casefold(trimPySpace(l))
 		for _, other := range builtInTiers {
 			if other != t && casefold(string(other)) == f {
-				return fmt.Errorf("tier_labels values must not reuse another tier's canonical name: %s -> %s", t, l)
+				return fmt.Errorf("tier_labels values must not reuse another tier's canonical name: the label of %s does", t)
 			}
 		}
 		if prev, dup := byFold[f]; dup {
