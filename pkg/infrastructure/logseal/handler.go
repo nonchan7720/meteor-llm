@@ -17,6 +17,7 @@ import (
 
 	"github.com/aws/smithy-go"
 	"github.com/go-sql-driver/mysql"
+	"google.golang.org/grpc/status"
 )
 
 // name is a value that is a name or an id by its shape: one word, without what a sentence is written with.
@@ -49,6 +50,7 @@ var lines = map[string]line{
 	"spends go through a queue":                               {plain: []string{"type", "consumed here"}},
 	"writing the spend queue's batches to the database":       of("type"),
 	"a library reports":                                       of("library"),
+	"a library failed":                                        ownOf("library"),
 
 	"a goroutine panicked: the process ends": of("stack"),
 	"callback panicked":                      of("callback"),
@@ -191,7 +193,7 @@ type failure struct {
 	kinds []string
 	// at are the addresses that failed.
 	at []string
-	// codes are those of a database, of AWS and of HTTP.
+	// codes are those of a database, of AWS, of gRPC and of HTTP.
 	codes []string
 }
 
@@ -261,6 +263,8 @@ func codeOf(err error) string {
 		if c := e.ErrorCode(); awsCode.MatchString(c) {
 			return "AWS " + c
 		}
+	case interface{ GRPCStatus() *status.Status }:
+		return "gRPC " + e.GRPCStatus().Code().String()
 	case interface{ HTTPStatusCode() int }:
 		return "HTTP " + strconv.Itoa(e.HTTPStatusCode())
 	}

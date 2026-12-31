@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// aged are rows known by their time.
+// aged are rows known by when they expire.
 type aged struct {
 	mu    sync.Mutex
 	times []time.Time
@@ -53,15 +53,15 @@ func TestExpire(t *testing.T) {
 		start := time.Now()
 		repo := &aged{fails: 1}
 		for range 2*deleteBatch + 5 {
-			repo.times = append(repo.times, start.Add(-31*day))
+			repo.times = append(repo.times, start.Add(-day))
 		}
-		repo.times = append(repo.times, start.Add(-29*day), start)
+		repo.times = append(repo.times, start.Add(day), start.Add(3*day))
 		logger, out := logged()
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			Expire(ctx, repo, Retention{Before: func(now time.Time) time.Time { return now.Add(-30 * day) }, Every: day}, logger)
+			Expire(ctx, repo, day, logger)
 		}()
 		synctest.Wait()
 		if rows, calls := repo.left(); rows != 2*deleteBatch+7 || calls != 1 {

@@ -124,7 +124,6 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 			// refused for its images
 			req.Block.Texts = []string{in.Text}
 		}
-		blockedtext.Keep(s.blocked, req, start, *req.Block)
 	}
 	end := time.Now()
 	// the call has no other guardrail, so LiteLLM's log lists none as applied
@@ -134,6 +133,14 @@ func (s *Applier) Apply(ctx context.Context, in Input) (any, error) {
 	delete(req.Body, "messages")
 	if messages != nil {
 		req.Body["messages"] = messages
+	}
+	if req.Block != nil {
+		refused := *req
+		if len(in.Messages) > 0 && len(in.Images) > 0 {
+			// the log has no room for them beside the messages
+			refused.Body = map[string]any{"messages": slices.Concat(messages, loggedMessages(&Input{Images: in.Images}, in.Text))}
+		}
+		blockedtext.Keep(s.blocked, &refused, start, *req.Block)
 	}
 	var logged map[string]any
 	if err == nil {

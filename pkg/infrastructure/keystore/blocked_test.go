@@ -27,18 +27,26 @@ import (
 func decrypt(t *testing.T, db *sql.DB, secret, id, sealed string) ([]byte, error) {
 	t.Helper()
 	var at time.Time
-	f := make([]string, 12)
+	var expires sql.NullTime
+	f := make([]string, 13)
 	// the ids are the test's own
 	if err := db.QueryRowContext(t.Context(), `SELECT id, call_id, created_at, key_hash, key_alias, user_id, team_id, guardrail_name, guardrail_mode,
-		direction, call_type, model, sealed_text FROM blocked_texts WHERE id = '`+id+`'`).Scan(
-		&f[0], &f[1], &at, &f[2], &f[3], &f[4], &f[5], &f[6], &f[7], &f[8], &f[9], &f[10], &f[11]); err != nil {
+		direction, call_type, model, expires_at, sealed_text FROM blocked_texts WHERE id = '`+id+`'`).Scan(
+		&f[0], &f[1], &at, &f[2], &f[3], &f[4], &f[5], &f[6], &f[7], &f[8], &f[9], &f[10], &expires, &f[12]); err != nil {
 		t.Fatal(err)
 	}
 	if sealed == "" {
-		sealed = f[11]
+		sealed = f[12]
+	}
+	if expires.Valid {
+		f[11] = fmt.Sprint(expires.Time.UnixMicro())
 	}
 	parts := strings.Split(sealed, ".")
-	root, err := scrypt.Key([]byte(secret), []byte("meteor-llm/blocked-texts/v1"), 32768, 8, 3, 32)
+	salt, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := scrypt.Key([]byte(secret), salt, 32768, 8, 3, 32)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +55,7 @@ func decrypt(t *testing.T, db *sql.DB, secret, id, sealed string) ([]byte, error
 		t.Fatal(err)
 	}
 	var bound strings.Builder
-	for _, v := range append([]string{parts[0], parts[1], f[0], f[1], fmt.Sprint(at.UnixMicro())}, f[2:11]...) {
+	for _, v := range append([]string{parts[0], parts[1], f[0], f[1], fmt.Sprint(at.UnixMicro())}, f[2:12]...) {
 		fmt.Fprintf(&bound, "%d:%s,", len(v), v)
 	}
 	b, err := base64.RawURLEncoding.DecodeString(parts[2])
@@ -80,11 +88,7 @@ func TestBlockedTexts(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = db.Close() })
-			keys, err := slowkey.New("sk-secret", blockedtext.Purpose)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sealer, err := blockedtext.NewSealer(keys)
+			sealer, err := blockedtext.NewSealer(func(salt []byte) (blockedtext.Keys, error) { return slowkey.New("sk-secret", string(salt)) })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +98,11 @@ func TestBlockedTexts(t *testing.T) {
 			long := strings.Repeat("MARKER-7f3a ", 10000)
 			var rows [2]string
 			for i, text := range []string{long, "another"} {
-				rows[i] = ids.UUID()
+				if rows[i] = ids.UUID(); i == 0 {
+					call.ExpiresAt = call.At.AddDate(0, 1, 0)
+				} else {
+					call.ExpiresAt = time.Time{}
+				}
 				row, err := sealer.Seal(rows[i], call, blockedtext.Texts{Refused: []string{text}, Request: []any{map[string]any{"role": "user", "content": "q"}}})
 				if err != nil {
 					t.Fatal(err)
@@ -110,6 +118,9 @@ func TestBlockedTexts(t *testing.T) {
 			var texts blockedtext.Texts
 			if err := json.Unmarshal(plain, &texts); err != nil || texts.Refused[0] != long || texts.Request == nil {
 				t.Errorf("%d texts of %d bytes, %v", len(texts.Refused), len(plain), err)
+			}
+			if _, err := decrypt(t, db, "sk-secret", rows[1], ""); err != nil {
+				t.Errorf("the row that never expires: %v", err)
 			}
 			var other string
 			if err := db.QueryRowContext(t.Context(), "SELECT sealed_text FROM blocked_texts WHERE id = '"+rows[1]+"'").Scan(&other); err != nil {
@@ -131,13 +142,13 @@ func TestBlockedTexts(t *testing.T) {
 	}
 }
 
-// The oldest rows go first, and several processes may delete at once.
+// The rows go once they expire, the first of them first, and several processes may delete at once.
 func TestDeleteBlockedTexts(t *testing.T) {
 	for _, url := range storeURLs(t) {
 		driver, _, _ := keystore.DSN(url)
 		t.Run(driver, func(t *testing.T) {
 			s := openStore(t, url)
-			// a server database outlives the test: start empty
+			// a server database outlives the test: start with none that expired
 			for {
 				if n, err := s.DeleteBlockedTexts(t.Context(), time.Now().Add(time.Hour), 1000); err != nil {
 					t.Fatal(err)
@@ -146,8 +157,15 @@ func TestDeleteBlockedTexts(t *testing.T) {
 				}
 			}
 			now := time.Now().UTC().Truncate(time.Second)
+			for _, expires := range []time.Time{{}, now.AddDate(10, 0, 0)} {
+				// what another process keeps, or never deletes
+				call := blockedtext.Call{ID: ids.UUID(), At: now.AddDate(-1, 0, 0), ExpiresAt: expires}
+				if err := s.AddBlockedText(t.Context(), blockedtext.Row{ID: ids.UUID(), Call: call, Sealed: "x"}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			for i := range 50 {
-				call := blockedtext.Call{ID: ids.UUID(), At: now.Add(-time.Duration(i) * time.Second)}
+				call := blockedtext.Call{ID: ids.UUID(), At: now, ExpiresAt: now.Add(-time.Duration(i) * time.Second)}
 				if err := s.AddBlockedText(t.Context(), blockedtext.Row{ID: ids.UUID(), Call: call, Sealed: "x"}); err != nil {
 					t.Fatal(err)
 				}

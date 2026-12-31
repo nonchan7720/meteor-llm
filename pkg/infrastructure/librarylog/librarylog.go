@@ -37,7 +37,7 @@ func SendTo(logger *slog.Logger) {
 var replaceOnce = sync.OnceFunc(func() {
 	redis.SetLogger(redisLog{})
 	_ = mysql.SetLogger(mysqlLog{}) // it fails for nil only
-	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { library("opentelemetry").log(err.Error()) }))
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { library("opentelemetry").failed(err) }))
 	otel.SetLogger(funcr.New(func(prefix, args string) { library("opentelemetry").log(prefix + " " + args) }, funcr.Options{}))
 	grpclog.SetLoggerV2(grpclog.NewLoggerV2(io.Discard, io.Discard, library("grpc")))
 	if os.Getenv("AZURE_SDK_GO_LOGGING") == "all" {
@@ -50,11 +50,19 @@ var replaceOnce = sync.OnceFunc(func() {
 type library string
 
 func (l library) log(text string) {
-	logger := current.Load()
-	if logger == nil {
-		logger = slog.Default()
+	logger().Warn("a library reports", "library", string(l), "text", strings.TrimSpace(text))
+}
+
+// failed logs an error the library met on a connection of its own, of which the log says where and with which code.
+func (l library) failed(err error) {
+	logger().Warn("a library failed", "library", string(l), "error", err)
+}
+
+func logger() *slog.Logger {
+	if logger := current.Load(); logger != nil {
+		return logger
 	}
-	logger.Warn("a library reports", "library", string(l), "text", strings.TrimSpace(text))
+	return slog.Default()
 }
 
 // Write logs one line of the library.

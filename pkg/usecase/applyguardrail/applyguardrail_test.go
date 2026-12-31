@@ -189,6 +189,37 @@ func (r *refuser) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook
 	return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "not allowed: " + in.Texts[0]}}
 }
 
+// imageRefuser refuses every image.
+type imageRefuser struct{ masker }
+
+func (*imageRefuser) ScanImages(context.Context, []string, *hook.Request, guardrail.InputType) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "no"}
+}
+
+// An image that is refused is stored as the call's request, also beside the messages of the request.
+func TestBlockedImageIsStored(t *testing.T) {
+	t.Parallel()
+	const image = "data:image/png;base64,eA=="
+	part := `{"content":[{"text":"hi","type":"text"},{"image_url":{"url":"` + image + `"},"type":"image_url"}],"role":"user"}`
+	for want, messages := range map[string][]map[string]any{
+		"[" + part + "]": nil,
+		`[{"content":"before","role":"user"},` + part + `]`: {{"role": "user", "content": "before"}},
+	} {
+		stored := &blockedTexts{}
+		s := applyguardrail.New([]guardrail.Guardrail{&imageRefuser{masker{guardrail.Base{Name: "i"}}}}, callback.NewManager(slog.New(slog.DiscardHandler)), nil,
+			applyguardrail.WithBlockedTexts(stored))
+		if _, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "i", Text: "hi", Images: []string{image}, Messages: messages}); err == nil {
+			t.Fatal("not refused")
+		}
+		if len(stored.texts) != 1 {
+			t.Fatalf("%d calls stored", len(stored.texts))
+		}
+		if got, _ := json.Marshal(stored.texts[0].Request); string(got) != want {
+			t.Errorf("stored %s, want %s", got, want)
+		}
+	}
+}
+
 // blockedTexts keeps what it is given to store.
 type blockedTexts struct {
 	calls []blockedtext.Call
@@ -541,5 +572,45 @@ func TestLoggingOnlyRefusalOutlivesAPanic(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// rewriter is a logging_only guardrail that quotes the text "plain words" where it finds it, and has other words put
+// in its place.
+type rewriter struct{ base guardrail.Base }
+
+func (r *rewriter) Base() *guardrail.Base { return &r.base }
+
+func (r *rewriter) ApplyGuardrail(ctx context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
+	if strings.Contains(in.Texts[0], "plain words") {
+		guardrail.Record(ctx, guardrail.Finding{Response: map[string]any{"reason": "it says plain words"}})
+	}
+	return guardrail.Inputs{Texts: []string{strings.ReplaceAll(in.Texts[0], "plain words", "so bad")}}, nil
+}
+
+// What a logging_only guardrail masked and quoted is not in the log once another refuses the call.
+func TestLoggingOnlyQuoteOfWhatWasMasked(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{"input", "output"} {
+		t.Run(scope, func(t *testing.T) {
+			t.Parallel()
+			var logged *callback.LogEvent
+			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
+			callbacks.Add(keep(func(e *callback.LogEvent) { logged = e }), callback.EventBoth)
+			mode := guardrail.Mode{guardrail.LoggingOnly}
+			s := applyguardrail.New([]guardrail.Guardrail{&rewriter{guardrail.Base{Name: "r", Mode: mode}},
+				&logGuard{base: guardrail.Base{Name: "l", Mode: mode, LoggingOnlyScope: scope}}, &masker{guardrail.Base{Name: "m"}}}, callbacks, nil)
+			if _, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "m", Text: "plain words"}); err != nil {
+				t.Fatal(err)
+			}
+			_ = callbacks.Close(t.Context())
+			all, err := json.Marshal([]any{logged.Payload, logged.Request, logged.Response})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(all), "plain words") || !strings.Contains(string(all), "it says "+callback.Blocked) {
+				t.Errorf("logged %s", all)
+			}
+		})
 	}
 }

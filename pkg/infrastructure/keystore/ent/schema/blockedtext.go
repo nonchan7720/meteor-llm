@@ -34,11 +34,12 @@ func (BlockedText) Fields() []ent.Field {
 		field.String("direction").MaxLen(16).Immutable(),
 		field.String("call_type").MaxRuneLen(255).Immutable(),
 		field.String("model").MaxRuneLen(255).Default("").Immutable(),
+		field.Time("expires_at").Optional().Nillable().Immutable().SchemaType(precise),
 		field.Text("sealed_text").Sensitive().Immutable().SchemaType(map[string]string{dialect.MySQL: "longtext"}),
 	}
 }
 
-// Indexes of the refused calls: by the call a log names, and by age.
+// Indexes of the refused calls: by the call a log names, and by when they expire.
 func (BlockedText) Indexes() []ent.Index {
-	return []ent.Index{index.Fields("call_id"), index.Fields("created_at")}
+	return []ent.Index{index.Fields("call_id"), index.Fields("expires_at")}
 }
