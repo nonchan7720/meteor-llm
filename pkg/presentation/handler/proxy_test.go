@@ -87,6 +87,10 @@ func TestProxyRoutes(t *testing.T) {
 	if w := do(h, "POST", "/v1/responses/resp_1/cancel", "sk-1", ""); w.Code != 200 || gw.last.Path != "/responses/resp_1/cancel" {
 		t.Errorf("cancel: %d %+v", w.Code, gw.last)
 	}
+	gw.last = llm.UpstreamRequest{}
+	if w := do(h, "DELETE", "/v1/responses/resp_1", "sk-1", "{"); w.Code != 400 || !strings.Contains(w.Body.String(), `"param":"request_body"`) || gw.last.Path != "" {
+		t.Errorf("delete with a body that is no JSON: %d %s", w.Code, w.Body.String())
+	}
 	// as LiteLLM lists them: created at its default time, with the mode and context window its
 	// model cost map has for gpt-4o, and none for a model it does not know
 	w := do(h, "GET", "/v1/models", "sk-1", "")

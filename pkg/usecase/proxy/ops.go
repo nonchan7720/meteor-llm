@@ -9,7 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -18,6 +18,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/ids"
 	"github.com/nonchan7720/meteor-llm/pkg/shared/sse"
 )
@@ -30,15 +31,18 @@ type OpInput struct {
 	// ResponseID is the id the client has (as the proxy encoded it, or the provider's).
 	ResponseID string
 	// Suffix is the path after the id ("", "/cancel" or "/input_items").
-	Suffix      string
-	Query       string
+	Suffix string
+	Query  string
+	// Body is the request's body, if any: it may set what the router does (num_retries, fallbacks, ...).
+	Body        []byte
 	Route       string
 	Header      http.Header
 	Auth        hook.UserAPIKeyAuth
 	RequesterIP string
 }
 
-// ResponsesOp forwards a call on a stored response to the deployment that made it.
+// ResponsesOp forwards a call on a stored response to the deployment that made it, through the router: its failures
+// count as those of any call do, and it goes on to the fallbacks of the deployment.
 func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 	c := &call{s: s, in: CallInput{CallType: in.CallType, Route: in.Route, Header: in.Header, Auth: in.Auth, RequesterIP: in.RequesterIP},
 		req: &hook.Request{CallType: in.CallType, Route: in.Route, Headers: in.Header, CallID: ids.UUID(), Auth: in.Auth, StartTime: time.Now()}}
@@ -53,6 +57,10 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 		c.scopes = scopes
 	}
 	if err := c.op(ctx, in, w); err != nil {
+		if !c.unreadable {
+			// LiteLLM tells a breakdown of zeros, whatever failed
+			setHeaders(w.Header(), cost.StreamHeaders())
+		}
 		return c.fail(ctx, w, err)
 	}
 	return nil
@@ -61,53 +69,65 @@ func (s *Proxy) ResponsesOp(ctx context.Context, in OpInput, w Sink) error {
 func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	addressed, err := c.s.responseIDs.Authorize(in.ResponseID, in.Auth)
 	if err != nil {
-		// refused before it is sent: LiteLLM tells a breakdown of zeros
-		setHeaders(w.Header(), cost.StreamHeaders())
 		return err
 	}
 	c.addressed = addressed
 	original := llm.OriginalResponseID(addressed.ID)
 	if !pathSegment(original) {
-		setHeaders(w.Header(), cost.StreamHeaders())
 		return badRequest(fmt.Sprintf("%q is not the id of a response", original))
 	}
 	dep, err := c.s.responseDeployment(addressed.ID)
 	if err != nil {
-		setHeaders(w.Header(), cost.StreamHeaders())
 		return err
 	}
 	c.deployment = dep
-	c.req.Model = dep.ModelName
-	w.Header().Set("x-litellm-model-id", dep.ID)
-	resp, err := c.gatewaySend(ctx, llm.UpstreamRequest{
-		Deployment: dep,
-		Method:     in.Method,
-		Path:       "/responses/" + original + in.Suffix,
-		Query:      in.Query,
-		Header:     forwardHeaders(dep.API(in.CallType), in.Header),
-		Stream:     in.CallType == hook.CallTypeGetResponses && streamAsked(in.Query),
-	})
+	// the id of the deployment is the model group of the call, as LiteLLM's router has it
+	c.req.Model = dep.ID
+	if err := c.parseOp(in.Body); err != nil {
+		return err
+	}
+	call, err := c.routerCall(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest {
-		return providerError(dep.Provider, resp)
+	call.Named, call.InputTokens = &dep, nil
+	w.Header().Set("x-litellm-model-id", dep.ID)
+	var answer opAnswer
+	res, err := c.router().Run(ctx, call, func(ctx context.Context, d llm.Deployment, _ map[string]any) error {
+		at, _ := router.AttemptingOf(ctx)
+		c.deployment, c.endpoint, c.opGroup, c.completionStart = d, "", at.Result.Group, time.Time{}
+		w.Header().Set("x-litellm-model-id", d.ID)
+		var err error
+		if answer, err = c.attemptOp(ctx, in, original); err != nil && !router.IsFinal(err) {
+			c.logAttempt(ctx, err)
+		}
+		return err
+	})
+	if err != nil {
+		if _, ok := errors.AsType[*router.NoDeploymentsError](err); ok {
+			w.Header().Del("x-litellm-model-id")
+		}
+		tellRetryAfter(w, err)
+		return err
 	}
-	if in.CallType == hook.CallTypeGetResponses && hasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		c.opStream(ctx, w, resp)
+	defer res.Done(router.Outcome{})
+	defer func() { _ = answer.resp.Body.Close() }()
+	c.served = true
+	if res.Fallbacks > 0 {
+		c.servedGroup = res.Group
+	}
+	c.routed(w, res)
+	if answer.stream {
+		c.opStream(ctx, w, answer.resp, res)
 		return nil
 	}
-	raw, err := io.ReadAll(resp.Body)
-	c.completionStart = time.Now()
-	if err != nil {
-		return unreachable(ctx, dep.Provider, err)
-	}
+	raw := answer.raw
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var body map[string]any
 	var logged string
 	if dec.Decode(&body) == nil && body != nil {
+		res.Done(c.answered(body))
 		c.response = body
 		c.giveItems(ctx, body)
 		if id, _ := body["id"].(string); id != "" && in.CallType != hook.CallTypeListInputItems {
@@ -121,7 +141,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 			}
 		}
 	}
-	c.writeHeader(ctx, w, resp.Header, body, resp.StatusCode)
+	c.writeHeader(ctx, w, answer.resp.Header, body, answer.resp.StatusCode)
 	_, _ = w.Write(raw)
 	if logged != "" {
 		body["id"] = logged
@@ -130,10 +150,108 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	return nil
 }
 
-// streamAsked is whether the query asks for the response as a stream, which the deployment's stream_timeout bounds.
-func streamAsked(query string) bool {
-	values, _ := url.ParseQuery(query)
-	return strings.EqualFold(values.Get("stream"), "true")
+// parseOp reads the body of the call, which may have none: what it asks of the router. Nothing else in it is used.
+func (c *call) parseOp(raw []byte) error {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+	body, ok := decodeBody(raw)
+	if !ok {
+		c.unreadable = true
+		return &hook.HTTPError{StatusCode: http.StatusBadRequest, Class: "ProxyException", Param: "request_body",
+			Detail: "Invalid JSON payload: the request body must be a JSON object"}
+	}
+	maps.DeleteFunc(body, func(k string, _ any) bool { return !slices.Contains(routerFields, k) })
+	c.req.Body = body
+	return nil
+}
+
+// opAnswer is the provider's answer to a call on a stored response: its body raw, or the stream that resp is.
+type opAnswer struct {
+	resp   *llm.UpstreamResponse
+	raw    []byte
+	stream bool
+}
+
+// storedGetTimeout bounds the wait for a response read whole, whatever the timeout of its deployment: LiteLLM's
+// HTTP client's own.
+const storedGetTimeout = 600 * time.Second
+
+// attemptOp sends the call to c.deployment, on the response original is the provider's id of.
+func (c *call) attemptOp(ctx context.Context, in OpInput, original string) (opAnswer, error) {
+	d := c.deployment
+	c.opUnsent = true
+	if !d.StoresResponses() {
+		// a fallback: it cannot have the response
+		return opAnswer{}, router.Unsent(&hook.HTTPError{StatusCode: http.StatusNotFound,
+			Detail: fmt.Sprintf("the %s deployment %s stores no responses", d.Provider, d.ID)})
+	}
+	query, stream, err := opQuery(in.CallType, in.Query, c.dropsParams())
+	if err != nil {
+		return opAnswer{}, router.Unsent(err)
+	}
+	c.opUnsent = false
+	path := "/" + original + in.Suffix
+	req := llm.UpstreamRequest{
+		Deployment: d,
+		Method:     in.Method,
+		Path:       "/responses" + path,
+		Query:      query,
+		Header:     forwardHeaders(d.API(in.CallType), in.Header),
+		Stream:     stream,
+	}
+	if d.Provider != llm.ProviderAzure || in.CallType == hook.CallTypeDeleteResponses || in.CallType == hook.CallTypeCancelResponses {
+		// LiteLLM has none on what it reads from Azure
+		req.Header.Set("Content-Type", "application/json")
+	}
+	switch {
+	case in.CallType == hook.CallTypeCancelResponses:
+		req.Body = []byte("{}")
+	case in.CallType == hook.CallTypeGetResponses && !stream:
+		req.Deployment.Timeout = storedGetTimeout
+	}
+	resp, err := c.gatewaySend(ctx, req)
+	if err != nil {
+		return opAnswer{}, c.opUnanswered(err, stream)
+	}
+	c.endpoint = resp.URL
+	if in.CallType != hook.CallTypeCancelResponses {
+		// logged as the API it is of, as LiteLLM logs it
+		c.endpoint = strings.Replace(resp.URL, path, "", 1)
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		defer func() { _ = resp.Body.Close() }()
+		err := c.providerError(resp)
+		if resp.StatusCode == http.StatusNotFound {
+			// the deployment does not have the response, which says nothing of its health
+			return opAnswer{}, router.Uncounted(err)
+		}
+		return opAnswer{}, err
+	}
+	if in.CallType == hook.CallTypeGetResponses && hasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return opAnswer{resp: resp, stream: true}, nil
+	}
+	raw, err := io.ReadAll(resp.Body)
+	c.completionStart = time.Now()
+	if err != nil {
+		_ = resp.Body.Close()
+		return opAnswer{}, c.opUnanswered(unreachable(ctx, d.Provider, err), stream)
+	}
+	return opAnswer{resp: resp, raw: raw}, nil
+}
+
+// opUnanswered is err, the failure of a call its provider did not answer, as LiteLLM's calls on a stored response
+// raise it: an InternalServerError, but for the timeout of a cancellation or a stream, which is a Timeout.
+func (c *call) opUnanswered(err error, stream bool) error {
+	svc, ok := errors.AsType[*hook.ServiceError](err)
+	if !ok {
+		return err
+	}
+	timedOut := svc.StatusCode == http.StatusRequestTimeout
+	if timedOut && !stream && c.in.CallType != hook.CallTypeCancelResponses || svc.Class == "APIConnectionError" {
+		svc.StatusCode, svc.Class = http.StatusInternalServerError, "InternalServerError"
+	}
+	return err
 }
 
 // pathSegment is whether id can only be one segment of a URL's path, wherever on the way to the provider's API the
@@ -144,8 +262,8 @@ func pathSegment(id string) bool {
 
 // opStream relays the events of a response read as a stream (GET /v1/responses/{id}?stream=true), each
 // with the id the client gets for it. A stream that breaks off, or that tells of a response that failed, is
-// logged as a failure.
-func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse) {
+// logged as a failure, but does not count as the deployment's: another could not go on with it.
+func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse, res router.Result) {
 	c.req.Stream = true
 	c.writeHeader(ctx, w, resp.Header, nil, resp.StatusCode)
 	defer c.recordItems(ctx)
@@ -158,6 +276,9 @@ func (c *call) opStream(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 	log := func(err error) {
 		c.response = assembler.Response()
 		c.whole = ended && c.response != nil
+		if ended {
+			res.Done(c.answered(c.responsesAnswer()))
+		}
 		if c.response != nil && ids.logged != "" {
 			c.response["id"] = ids.logged
 		}

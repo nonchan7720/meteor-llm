@@ -516,6 +516,7 @@ func uniqueIDs(entries []ModelEntry, deps []llm.Deployment, from []int) {
 		} else {
 			deps[i].ID = id
 		}
+		deps[i].NamedByGroup = false
 		seen[id]++
 	}
 }

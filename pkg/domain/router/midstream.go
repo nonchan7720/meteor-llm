@@ -43,7 +43,7 @@ func (r *Router) canFallBack(w *walk, lv level) bool {
 	if w.call.DisableFallbacks {
 		return false
 	}
-	if orders := r.orders(lv.group); len(orders) > 1 {
+	if orders := r.orders(lv); len(orders) > 1 {
 		current := orders[0]
 		if lv.order != nil {
 			current = *lv.order

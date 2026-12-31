@@ -681,6 +681,32 @@ var configTemplate = template.Must(template.New("config").Parse(`model_list:
       api_key: sk-upstream-openai
     model_info:
       id: router-cool-b
+  # the deployments that hold stored responses: a group's calls go to the second while it is in, and an id of the
+  # third has a fallback
+  - model_name: router-stored
+    litellm_params:
+      model: openai/gpt-stored-a
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      weight: 0
+    model_info:
+      id: router-stored-a
+  - model_name: router-stored
+    litellm_params:
+      model: openai/gpt-stored-b
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+      weight: 1
+    model_info:
+      id: router-stored-b
+      cooldown_time: 600
+  - model_name: router-stored-more
+    litellm_params:
+      model: openai/gpt-stored-c
+      api_base: {{.Upstream}}/v1
+      api_key: sk-upstream-openai
+    model_info:
+      id: router-stored-c
   - model_name: router-pin
     litellm_params:
       model: openai/gpt-pin-a
@@ -949,7 +975,7 @@ litellm_settings:
 # LiteLLM does with this check (without it, its router picks a deployment at random)
 router_settings:
   optional_pre_call_checks: ["responses_api_deployment_check"]
-  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}]
+  fallbacks: [{"router-solo": ["router-backup"]}, {"router-nest-a": ["router-nest-b"]}, {"router-nest-b": ["router-nest-c"]}, {"router-shared-fails": ["router-backup"]}, {"router-uncounted-solo": ["router-backup"]}, {"tier-simple": ["router-backup"]}, {"router-stored-c": ["router-backup"]}]
   context_window_fallbacks: [{"router-ctx": ["router-backup"]}]
 {{- with .Redis}}
   redis_host: {{.Host}}

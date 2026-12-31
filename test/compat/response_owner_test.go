@@ -64,7 +64,12 @@ func seal(secret, owner string) string {
 }
 
 // routed is the id the router makes for openAIText of ownedGroup.
-var routed = "resp_" + base64.StdEncoding.EncodeToString([]byte("litellm:custom_llm_provider:openai;model_id:"+ownedGroup+";response_id:resp_up_1"))
+var routed = routedOn(ownedGroup)
+
+// routedOn is the id the router makes for openAIText of an OpenAI deployment.
+func routedOn(deployment string) string {
+	return "resp_" + base64.StdEncoding.EncodeToString([]byte("litellm:custom_llm_provider:openai;model_id:"+deployment+";response_id:resp_up_1"))
+}
 
 // hashedModel is the model_id of a deployment without one in the config: LiteLLM's is a hash,
 // meteor-llm's the model's name (known_test.go).
@@ -141,13 +146,9 @@ func captured(name string, s keyStep) keyStep {
 }
 
 // storedCallGaps are what a call on a stored response that is answered differs in whoever makes it: the
-// headers of the router's attempts and of the cost, the parameters LiteLLM sends the provider by
-// default, and where and how fast the log says it was sent. Who owns the response, the status, the
-// answer and the rest of the log are compared; a refusal is compared whole.
-var storedCallGaps = []string{
-	"$.header.x-litellm-attempted-retries", "$.header.x-litellm-attempted-fallbacks", "$.header.x-litellm-response-cost*",
-	"$.upstream[0].header.content-type", "$.log[0].api_base", "$.log[0].hidden_params.litellm_overhead_time_ms",
-}
+// headers of the cost, and how fast the log says it was sent. Who owns the response, the status, what is
+// sent, the answer and the rest of the log are compared; a refusal is compared whole.
+var storedCallGaps = []string{"$.header.x-litellm-response-cost*", "$.log[0].hidden_params.litellm_overhead_time_ms"}
 
 // answersStored is a call on a stored response that the provider answers.
 func answersStored(s keyStep, gaps ...string) keyStep {
@@ -159,11 +160,10 @@ func answersStored(s keyStep, gaps ...string) keyStep {
 func addresses(who, key, id string) []keyStep {
 	return []keyStep{
 		answersStored(asKey(who+" gets "+id, http.MethodGet, key, "/v1/responses/"+id, "", jsonReply(openAIText))),
-		// LiteLLM asks for limit=20&order=desc, and logs a usage of zeros
+		// LiteLLM logs a usage of zeros
 		answersStored(asKey(who+" lists the input of "+id, http.MethodGet, key, "/v1/responses/"+id+"/input_items", "", inputItemsReply),
-			"$.upstream[0].query", "$.log[0].metadata.usage_object"),
-		// LiteLLM sends an empty object
-		answersStored(asKey(who+" cancels "+id, http.MethodPost, key, "/v1/responses/"+id+"/cancel", "", jsonReply(openAIText)), "$.upstream[0].body"),
+			"$.log[0].metadata.usage_object"),
+		answersStored(asKey(who+" cancels "+id, http.MethodPost, key, "/v1/responses/"+id+"/cancel", "", jsonReply(openAIText))),
 		continuesResponse(who, key, ownedGroup, id, jsonReply(openAIText)),
 		// LiteLLM's log of a deletion is null
 		answersStored(asKey(who+" deletes "+id, http.MethodDelete, key, "/v1/responses/"+id, "", deletedReply), "$.log[0]", "$.owners.logged[0]"),

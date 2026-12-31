@@ -81,7 +81,9 @@ type Deployment struct {
 	// ModelName is the name clients ask for (the model group).
 	ModelName string
 	// ID identifies the deployment (model_info.id, else the model name).
-	ID            string
+	ID string
+	// NamedByGroup is whether ID is the model name for want of a model_info.id.
+	NamedByGroup  bool
 	Provider      Provider
 	UpstreamModel string
 	// APIBase is the provider's base URL; empty for the provider's default.
