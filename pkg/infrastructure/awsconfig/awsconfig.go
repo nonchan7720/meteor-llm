@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go/middleware"
 )
 
 // Credentials select the region and the credentials. Empty fields fall back to the SDK's default
@@ -33,9 +34,9 @@ const defaultRegion = "us-west-2"
 
 // FromCredentials builds the AWS configuration. The region follows LiteLLM: the explicit region,
 // else AWS_REGION_NAME, else AWS_REGION, else the shared configuration's (the profile's region,
-// AWS_DEFAULT_REGION), else us-west-2.
+// AWS_DEFAULT_REGION), else us-west-2. Its error, and those of a client made from it, quote no credential.
 func FromCredentials(ctx context.Context, c Credentials) (aws.Config, error) {
-	var opts []func(*config.LoadOptions) error
+	opts := []func(*config.LoadOptions) error{config.WithAPIOptions([]func(*middleware.Stack) error{maskAPICalls})}
 	for _, v := range []string{c.Region, os.Getenv("AWS_REGION_NAME"), os.Getenv("AWS_REGION")} {
 		if v != "" {
 			opts = append(opts, config.WithRegion(v))
@@ -51,7 +52,7 @@ func FromCredentials(ctx context.Context, c Credentials) (aws.Config, error) {
 	}
 	cfg, err := config.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
-		return aws.Config{}, err
+		return aws.Config{}, maskError(err)
 	}
 	if cfg.Region == "" {
 		cfg.Region = defaultRegion
@@ -68,5 +69,6 @@ func FromCredentials(ctx context.Context, c Credentials) (aws.Config, error) {
 				}
 			}))
 	}
+	cfg.Credentials = maskedCredentials{cfg.Credentials}
 	return cfg, nil
 }
