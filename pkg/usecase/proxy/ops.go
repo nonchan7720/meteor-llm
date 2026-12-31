@@ -92,7 +92,7 @@ func (c *call) op(ctx context.Context, in OpInput, w Sink) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest {
-		return providerError(dep.Provider, resp)
+		return providerError(dep, resp)
 	}
 	if in.CallType == hook.CallTypeGetResponses && hasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		c.opStream(ctx, w, resp)
@@ -301,7 +301,7 @@ func (s *Proxy) CountTokens(ctx context.Context, in CallInput, w Sink) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest {
-		return providerError(c.deployment.Provider, resp)
+		return providerError(c.deployment, resp)
 	}
 	maps.Copy(w.Header(), clientHeaders(resp.Header))
 	w.WriteHeader(resp.StatusCode)

@@ -261,8 +261,7 @@ func TestComparisonOfExtraBody(t *testing.T) {
 	}
 	_, sent := e.gw.last(t)
 	o, _ := sent["prompt_cache_options"].(map[string]any)
-	extra, _ := sent["extra_body"].(map[string]any)
-	if o["comparison_response_id"] != "resp_up" || len(extra) != 1 {
+	if o["comparison_response_id"] != "resp_up" || sent["a"] != 1.0 || sent["extra_body"] != nil {
 		t.Errorf("sent %v", sent)
 	}
 }
@@ -299,9 +298,9 @@ func TestIDsLaidOverTheRequest(t *testing.T) {
 	}
 
 	for body, want := range map[string]string{
-		`{"extra_body":{"previous_response_id":"%","a":1}}`:                                                  `{"extra_body":{"previous_response_id":"resp_up","a":1}}`,
-		`{"previous_response_id":"%","extra_body":{"previous_response_id":null}}`:                            `{"previous_response_id":"resp_up","extra_body":{"previous_response_id":null}}`,
-		`{"extra_body":{"a":1,"extra_body":{"previous_response_id":"resp_up"}}}`:                             `{"extra_body":{"a":1}}`,
+		`{"extra_body":{"previous_response_id":"%","a":1}}`:                                                  `{"previous_response_id":"resp_up","a":1}`,
+		`{"previous_response_id":"%","extra_body":{"previous_response_id":null}}`:                            `{"previous_response_id":null}`,
+		`{"extra_body":{"a":1,"extra_body":{"previous_response_id":"resp_up"}}}`:                             `{"a":1}`,
 		`{"extra_body":{"extra_body":"{\"previous_response_id\":\"resp_up\"}"}}`:                             `{}`,
 		`{"extra_body":"{\"previous_response_id\":\"resp_up\"}"}`:                                            `{}`,
 		`{"extra_body":[["previous_response_id","resp_up"]]}`:                                                `{}`,
@@ -335,7 +334,7 @@ func TestFallbackContinuesOwnResponse(t *testing.T) {
 		t.Fatal("no error")
 	}
 	_, sent := e.gw.last(t)
-	if sent["previous_response_id"] != "resp_up" || sent["prompt_cache_options"] != nil {
+	if sent["previous_response_id"] != "resp_up" || sent["a"] != 1.0 || sent["prompt_cache_options"] != nil {
 		t.Errorf("the fallback sent %v", sent)
 	}
 }

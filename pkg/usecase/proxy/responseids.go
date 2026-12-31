@@ -96,6 +96,20 @@ func (c *call) authorizeFields(fields map[string]any) (addressed responseid.Addr
 	return addressed, nil
 }
 
+// authorizeExtra is authorizeFields for the extra_body of a call of another API, whose own fields name no response:
+// it is laid over what the call is translated to, which may be a Responses request. It returns what is sent of it.
+func (c *call) authorizeExtra(extra map[string]any) (map[string]any, error) {
+	fields := map[string]any{"extra_body": extra}
+	if err := c.s.responseIDs.AuthorizeComparison(fields, c.req.Auth); err != nil {
+		return nil, err
+	}
+	if _, err := c.authorizeFields(fields); err != nil {
+		return nil, err
+	}
+	extra, _ = fields["extra_body"].(map[string]any)
+	return extra, nil
+}
+
 func (c *call) authorizePrevious(fields map[string]any) (responseid.Addressed, error) {
 	prev, _ := fields["previous_response_id"].(string)
 	if prev == "" {
@@ -270,21 +284,10 @@ func (c *call) continues(prev string) {
 }
 
 // comparesUpstream names the response body compares with as its provider does, where LiteLLM does so: on
-// OpenAI, for a response of OpenAI's (_prompt_cache_options_with_original_comparison_id). The options are
-// those of extra_body when it has any, which are the ones authorized.
+// OpenAI, for a response of OpenAI's (_prompt_cache_options_with_original_comparison_id). body has
+// its extra_body laid over it already.
 func (c *call) comparesUpstream(body map[string]any) {
 	const field = "prompt_cache_options"
-	if extra, _ := body["extra_body"].(map[string]any); extra != nil {
-		if options, overrides := extra[field]; overrides {
-			body[field] = options
-			extra = maps.Clone(extra)
-			delete(extra, field)
-			body["extra_body"] = extra
-			if len(extra) == 0 {
-				delete(body, "extra_body")
-			}
-		}
-	}
 	options, _ := body[field].(map[string]any)
 	id, _ := options["comparison_response_id"].(string)
 	d, ok := llm.DecodeResponseID(id)

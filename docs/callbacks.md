@@ -44,3 +44,16 @@
 - ログに載せるリクエストヘッダー（`metadata.requester_custom_headers` など）では、LiteLLM が伏せる認証ヘッダーに加えて、名前に `token`・`secret`・`password`・`passwd`・`credential`・`auth`・`apikey`・`api-key` の語を含むヘッダー（`X-Auth-Token`・`X-Access-Token` など。`x-pass-` 付きも）の値も `***REDACTED***` にします。LiteLLM はこれらをそのままログに出しますが、トークンをログに残さないためです。語は `-` か `_` で区切った単位で見るので、`X-Max-Tokens` のような件数は伏せません。
 
 未移植の機能は各パッケージのドキュメントコメントに書いています。
+
+## ログと上流へのリクエストに入れない認証情報
+
+認証情報は、別のプロバイダやログに届かないようにします。次の点は LiteLLM と意図的に変えています。
+
+- **リクエストのボディ**: 認証情報の項目（`azure_ad_token`・`*_api_key`・`*_secret`・`aws_*`・`vertex_*` など）は、どのプロバイダへのボディにも入れません。`extra_body` の直下に書いたものも同じです。LiteLLM は `azure_ad_token` と `extra_body` の中身を OpenAI に送ります。
+- **`extra_body` とリクエストの `fallbacks`**: ガードレールは、本文を置き換える `extra_body` とリクエスト自身のフォールバック先の `input`・`messages`・`instructions` も検査します。`pre_call` では、拒否した呼び出しは送らず、伏せたときは伏せた結果を送ります。`during_call` は、本文の `input` などの検査も含めて、プロバイダの呼び出しと並んで動きます。そのため、拒否したときには内容がもう送られていることがあり、クライアントに応答を返さないだけです（続いている呼び出しは取り消します）。伏せ字も、送る内容には反映しません。送る前に拒否する・伏せるには `pre_call` を使ってください。LiteLLM は外側の本文だけを検査します。`extra_body` の `model`・`extra_body`・`stream`・`stream_options` とプロキシ向けの項目（`guardrails`・`num_retries` など）、フォールバック先に書いた `stream` は送りません。`extra_body` とリクエスト自身のフォールバック先の `previous_response_id` は、持ち主を確かめてから送ります。Responses API 以外の呼び出しの `extra_body` も同じです（[ID の確かめ方](api-translation.md)）。ストリームにするかどうかはリクエスト本文の `stream` だけで決めます。応答の検査と課金がこれに従うためです。そのほかの項目は LiteLLM と同じく本文より優先して送ります（自動ルーターの段階の出力上限も置き換えます）。`service_tier`・`tools`・`web_search_options` は料金の計算にも使います。
+- **読めない応答**: `post_call` のガードレールがある呼び出しで、プロバイダの応答が JSON のオブジェクトでないときは、検査できないので返さず、エラーにします。
+- **ヘッダの値**: 自動ルーターの段階に書いた `extra_headers`・`headers` の値は、名前によらず `routing_decision` で伏せます。LiteLLM は `Authorization` のような名前のものだけを伏せます。`apikey` など LiteLLM が伏せない名前の認証情報、段階の `tools`・`mcp_servers`・`container` にある認証情報、値の中の URL に含まれる認証情報とクエリの値（`api-version` を除く）も伏せます。
+- **伏せ字の形**: 自動ルーターの段階に書いた認証情報は、32 文字未満なら全体を `*` にします。それより長いものは LiteLLM と同じく前後の 4 文字ずつを残します。LiteLLM は 9 文字以上で前後を残します。
+- **ツールの認証情報**: MCP サーバーの `authorization`・`authorization_token`・`headers` は、LiteLLM と同じく `model_parameters` で `REDACTED` にします。加えて、URL に含まれる認証情報とシェルの `domain_secrets` の値、応答の `tools` にあるものも伏せます。プロバイダにはそのまま送ります。
+- **URL**: `api_base` などに含まれる `user:password@` とキーのパラメータは伏せます。課金の記録（キューに送る `api_base`）には、スキームとホストだけを入れます。
+- **エラー**: プロバイダのエラーや接続エラーがデプロイメントのキーを引用しているときは、クライアントへの応答でもログでも `REDACTED` に置き換えます。URL に書いたものは、パスワードと、キーを表す名前のパラメータの値が対象です。ユーザー名は、パスワードがないか短いとき、または 20 文字を超えるときに、トークンとみなして置き換えます。
