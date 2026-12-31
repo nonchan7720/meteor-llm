@@ -18,7 +18,7 @@ func WithResponseIDSecurity(s *responseid.Security) Option {
 
 // authorizeResponses refuses a Responses call that continues, or compares with, a response its caller may
 // not address (see responseid.Security), and keeps one that continues a response on its deployment. What
-// extra_body names is checked as well: it is laid over the request (see nativeparams.ExtraBody).
+// extra_body names is checked as well: the provider gets it laid over the request.
 func (c *call) authorizeResponses(ctx context.Context) (err error) {
 	if c.in.CallType != hook.CallTypeResponses {
 		return nil
