@@ -36,7 +36,10 @@ func (s *Store) AddItems(ctx context.Context, items []responseid.Item) error {
 		)
 		query, args := q.Query()
 		var err error
-		for range writeTries {
+		for try := range writeTries {
+			if try > 0 && !pause(ctx, try) {
+				break
+			}
 			var res sql.Result
 			if err = s.driver.Exec(ctx, query, args, &res); !conflict(err) {
 				break

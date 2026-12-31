@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -24,7 +23,9 @@ import (
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/batch"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/redirect"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/callback/safejson"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redact"
 )
 
 // Name is the callback name, and the callback_type of a named generic_api callback.
@@ -62,6 +63,7 @@ type settings struct {
 // GenericAPILogger is the generic_api callback.
 type GenericAPILogger struct {
 	endpoint   string
+	shown      redact.Endpoint // endpoint in the log
 	headers    map[string]string
 	eventTypes []string
 	format     string
@@ -98,14 +100,16 @@ func New(s callback.Settings, logger *slog.Logger) (*GenericAPILogger, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	headers := resolveHeaders(cfg.GenericLoggerHeaders, cfg.Headers)
 	l := &GenericAPILogger{
 		endpoint:   endpoint,
-		headers:    resolveHeaders(cfg.GenericLoggerHeaders, cfg.Headers),
+		shown:      redact.New(endpoint, redact.Headers(headers)...),
+		headers:    headers,
 		eventTypes: cfg.EventTypes,
 		format:     format,
 		maxRetries: max(0, cfg.MaxRetries.Int()),
 		retryDelay: time.Duration(max(0, cfg.RetryDelay.Float()) * float64(time.Second)),
-		client:     &http.Client{Timeout: timeout},
+		client:     &http.Client{Timeout: timeout, CheckRedirect: redirect.WithoutHeaders},
 		logger:     logger.With("callback", Name),
 	}
 	l.batch = batch.New(l.send, batch.Options{})
@@ -162,7 +166,7 @@ func (l *GenericAPILogger) send(ctx context.Context, items []*callback.StandardL
 					err = l.post(ctx, b)
 				}
 				if err != nil {
-					l.logger.Error("sending log failed", "index", i, "error", err)
+					l.logger.Error("sending log failed", "index", i, "error", l.shown.Error(err))
 				}
 			})
 		}
@@ -189,7 +193,7 @@ func (l *GenericAPILogger) send(ctx context.Context, items []*callback.StandardL
 		err = l.post(ctx, body)
 	}
 	if err != nil {
-		l.logger.Error("sending batch failed", "events", len(items), "error", err)
+		l.logger.Error("sending batch failed", "events", len(items), "error", l.shown.Error(err))
 	}
 	return nil
 }
@@ -217,7 +221,7 @@ func (l *GenericAPILogger) post(ctx context.Context, body []byte) error {
 		if attempt >= l.maxRetries || !retryable {
 			return err
 		}
-		l.logger.Warn("retrying", "endpoint", l.endpoint, "error", err, "attempt", attempt+1, "attempts", l.maxRetries+1)
+		l.logger.Warn("retrying", "endpoint", l.shown.URL(), "error", l.shown.Error(err), "attempt", attempt+1, "attempts", l.maxRetries+1)
 		if l.retryDelay > 0 {
 			select {
 			case <-ctx.Done():
@@ -241,9 +245,9 @@ func (l *GenericAPILogger) postOnce(ctx context.Context, body []byte) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+	answer := l.shown.Answer(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return &statusError{code: resp.StatusCode, body: string(b)}
+		return &statusError{code: resp.StatusCode, body: answer}
 	}
 	return nil
 }
