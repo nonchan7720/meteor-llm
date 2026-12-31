@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/complexityrouter"
@@ -22,7 +23,14 @@ func (m ModelEntry) complexityRouter() (*llm.ComplexityRouter, error) {
 	}
 	out := &llm.ComplexityRouter{Config: raw, DefaultModel: strings.TrimSpace(m.LiteLLMParams.ComplexityRouterDefaultModel)}
 	c, err := complexityrouter.ParseConfig(raw, out.DefaultModel)
-	if err != nil {
+	if e := (*complexityrouter.HeuristicConfigError)(nil); errors.As(err, &e) {
+		// LiteLLM's text of it shows the values
+		var errs []error
+		for _, l := range e.Lines {
+			errs = append(errs, fmt.Errorf("complexity_router_config.%s: %s", l.Loc[0], l.Msg))
+		}
+		return nil, errors.Join(errs...)
+	} else if err != nil {
 		return nil, err
 	}
 	if j := c.Jev; j != nil && j.DeploymentName == "" {
