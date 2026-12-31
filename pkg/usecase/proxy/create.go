@@ -89,8 +89,9 @@ type call struct {
 	// router returns it (while a retry or a further fallback could still take over) and so before
 	// servedGroup is set
 	fallbackStarted bool
-	// translated is the request last sent to a provider of the other API.
-	translated map[string]any
+	// translated is the request last sent to a provider of the other API, hopParams the parameters a fallback
+	// set in it (see asked)
+	translated, hopParams map[string]any
 	// failureLogged is set once a failure of the call was logged, attemptLogged once an attempt's
 	// failure before its stream was, ended once the call's end was logged with its last stream's
 	// failure; served once an attempt served the call
@@ -689,6 +690,11 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
 	}
+	// LiteLLM leaves out what is null, and then sends no stream flag where it sends that of a call that
+	// names none
+	stream, named := body["stream"]
+	unset := named && stream == nil
+	c.dropNulls(body)
 	operators, clients := c.fieldsOf(ctx, body, params)
 	if c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
 		c.comparesUpstream(body)
@@ -701,6 +707,7 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 	}
 	body["model"] = model
 	if c.bridge != nil {
+		c.hopParams = params
 		translated, err := c.bridge.request(body, model, translate.RequestOptions{DropParams: c.dropsParams()})
 		if err != nil {
 			return nil, err
@@ -710,9 +717,18 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 		if c.bridge.betas != nil {
 			c.betas = c.bridge.betas(body)
 		}
-		if c.req.Stream {
+		switch {
+		case c.req.Stream:
 			body["stream"] = true
+		case c.bridge.asksNoStream && !unset:
+			body["stream"] = false
+		default:
+			delete(body, "stream")
 		}
+	} else if !unset && !c.req.Stream && c.in.CallType == hook.CallTypeAnthropicMessages && c.deployment.Provider == llm.ProviderAnthropic {
+		// LiteLLM's Anthropic Messages transformation sends the call's stream flag, false when the
+		// client asked for none
+		body["stream"] = false
 	}
 	rewritten := c.bridge != nil
 	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
@@ -741,6 +757,50 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 	}
 	c.noteOperators(operators, clients, body, given)
 	return json.Marshal(body)
+}
+
+// asked is the client's request as the answer to it is translated for: without what is null, and with the
+// params a fallback sets, as the provider got it. A null is no parameter of the call to LiteLLM, and could not
+// be translated for a provider that has no equivalent. It is made when the answer is there: a during_call
+// guardrail may have masked the request by then, which the answer repeats.
+func (c *call) asked() map[string]any {
+	body := maps.Clone(c.req.Body)
+	for k, v := range c.hopParams {
+		if c.answerTakes(k, v) {
+			body[k] = v
+		}
+	}
+	c.dropNulls(body)
+	return body
+}
+
+// answerTakes is whether the answer is made with the param k that a fallback sets. Whether a stream shows its
+// usage is the client's to say. An answer of the Responses API repeats the request, but guardrails do not
+// change the texts of a fallback's params: with any at work, it takes no more than numbers and flags of them.
+func (c *call) answerTakes(k string, v any) bool {
+	if k == "stream_options" {
+		return false
+	}
+	if c.in.CallType != hook.CallTypeResponses || !c.checksRequest() {
+		return true
+	}
+	_, flag := v.(bool)
+	return flag || jsonvalue.IsNumber(v)
+}
+
+// checksRequest is whether a guardrail or a callback may change the request.
+func (c *call) checksRequest() bool {
+	return len(c.s.guardrailsFor(c.req, guardrail.PreCall)) > 0 || len(c.moderations()) > 0 ||
+		len(callback.HooksOf[hook.PreCallHook](c.s.callbacks)) > 0
+}
+
+// dropNulls leaves out what is null in the request body, but where the translation of the call refuses one
+// without: LiteLLM's anthropic_messages has no default for max_tokens and messages, and takes a null.
+func (c *call) dropNulls(body map[string]any) {
+	required := c.bridge != nil && c.in.CallType == hook.CallTypeAnthropicMessages
+	maps.DeleteFunc(body, func(k string, v any) bool {
+		return v == nil && (!required || k != "max_tokens" && k != "messages")
+	})
 }
 
 type upstreamResult struct {
@@ -1019,7 +1079,7 @@ func (c *call) complete(ctx context.Context, w Sink, resp *llm.UpstreamResponse)
 		if c.bridge.answeredModel != nil {
 			c.answeredModel = c.bridge.answeredModel(body)
 		}
-		if body, err = c.bridge.response(body, c.req.Body, c.bridgeModel(body), c.deployment.UpstreamModel); err != nil {
+		if body, err = c.bridge.response(body, c.asked(), c.bridgeModel(body), c.deployment.UpstreamModel); err != nil {
 			return err
 		}
 		changed = true

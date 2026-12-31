@@ -68,6 +68,7 @@ func azureChatCompletionBridge(d llm.Deployment) *bridge {
 		response:    azurechat.Response,
 		mapError:    azurechat.MapError,
 		streamChunk: azurechat.StreamChunk,
+		noStream:    true,
 	}.bridge()
 }
 
@@ -105,6 +106,8 @@ type chatCompletions struct {
 	mapError func(status int, body string) (int, string, string)
 	// streamChunk is a chunk of the provider's stream as LiteLLM's model parses it
 	streamChunk func(map[string]any) map[string]any
+	// noStream is whether the provider is sent "stream": false for a call that does not stream
+	noStream bool
 }
 
 func (a chatCompletions) bridge() *bridge {
@@ -121,6 +124,7 @@ func (a chatCompletions) bridge() *bridge {
 		// name is the user's own), and logs the api_base its client was given
 		answeredModel: func(resp map[string]any) string { m, _ := resp["model"].(string); return m },
 		logsAPIBase:   true,
+		asksNoStream:  a.noStream,
 		request: func(body map[string]any, _ string, ro translate.RequestOptions) (map[string]any, error) {
 			req, _, _, err := call(body, ro)
 			return req, err
