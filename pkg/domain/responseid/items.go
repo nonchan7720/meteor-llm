@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -14,7 +15,7 @@ import (
 // say they keep a response.
 const ItemRetention = 30 * 24 * time.Hour
 
-// Item is an item of a stored response and a caller it was given to. An item may be several callers': a
+// Item is an item of a stored response, a container or a file, and a caller it was given to. An item may be several callers': a
 // cached answer gives each its items.
 type Item struct {
 	// Hash is a keyed hash of the item's id (HMAC-SHA256, hexadecimal): who reads the records cannot tell the id.
@@ -30,82 +31,190 @@ type Item struct {
 type ItemStore interface {
 	// AddItems stores the items; one stored before starts its time again.
 	AddItems(ctx context.Context, items []Item) error
-	// Items are the stored items with the hashes, but those from before since.
+	// Items are the stored items with the hashes, but those from before since that are no files (see FilePrefix).
 	Items(ctx context.Context, hashes []string, since time.Time) ([]Item, error)
 }
 
 // RecordsItems is whether RecordItems keeps anything.
 func (s *Security) RecordsItems() bool { return s.Protects() && s.items != nil }
 
-// RecordItems records that the caller was given the items with the ids: from then on it may reference them.
-func (s *Security) RecordItems(ctx context.Context, ids []string, auth hook.UserAPIKeyAuth) error {
-	if len(ids) == 0 || !s.RecordsItems() {
+// RecordItems records that the caller was given the items with the ids, and the files with those: from then on it
+// may name them.
+func (s *Security) RecordItems(ctx context.Context, ids, files []string, auth hook.UserAPIKeyAuth) error {
+	if len(ids)+len(files) == 0 || !s.RecordsItems() {
 		return nil
 	}
 	owner, now := itemOwner(auth), time.Now().UTC()
 	var items []Item
-	for _, id := range slices.Compact(slices.Sorted(slices.Values(ids))) {
-		items = append(items, Item{Hash: hashItem(s.sealer.itemKeys[0], id), Owner: owner, Team: auth.TeamID, At: now})
+	add := func(ids []string, hash func(key [32]byte, id string) string) {
+		for _, id := range slices.Compact(slices.Sorted(slices.Values(ids))) {
+			items = append(items, Item{Hash: hash(s.sealer.itemKeys[0], id), Owner: owner, Team: auth.TeamID, At: now})
+		}
 	}
+	add(ids, hashItem)
+	add(files, hashFile)
 	return s.items.AddItems(ctx, items)
 }
 
-// AuthorizeItems returns a 403 when one of the items says by its id alone what the caller may not have: when the id
-// was given to others alone, or when it is a reference and no one is known to have been given its id. Any other
-// error is the store's. others are the ids given to others alone of the items that say it themselves: the items may
-// go without them (see WithoutIDs), as a caller sends its own once its key, user or team is another.
-func (s *Security) AuthorizeItems(ctx context.Context, items []InputItem, auth hook.UserAPIKeyAuth) (others map[string]bool, err error) {
-	if len(items) == 0 || !s.Protects() || auth.UserRole == hook.RoleProxyAdmin {
+// Unrecorded are those of the containers that no record says are the caller's.
+func (s *Security) Unrecorded(ctx context.Context, containers []string, auth hook.UserAPIKeyAuth) ([]string, error) {
+	if len(containers) == 0 || !s.RecordsItems() {
 		return nil, nil
 	}
-	if s.items == nil {
-		if !s.allowUnmanaged && slices.ContainsFunc(items, func(i InputItem) bool { return i.Reference }) {
-			return nil, unmanagedItem()
+	var n Named
+	for _, id := range containers {
+		n.Containers = append(n.Containers, Container{ID: id})
+	}
+	of, err := s.owned(ctx, n, auth)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(containers), func(id string) bool {
+		whose, recorded := of(hashItem, id)
+		return recorded && whose == own
+	}), nil
+}
+
+// Verdict is what the caller may send of what its request names (see Named).
+type Verdict struct {
+	// Items is why it may not send the items: a 403 when one says by its id alone what the caller may not have, as
+	// its id was given to others alone, or it is a reference and no one is known to have been given its id. Else
+	// Others are the ids given to others alone of the items that say it themselves: they may go without them (see
+	// WithoutIDs), as a caller sends its own once its key, user or team is another.
+	Items  error
+	Others map[string]bool
+	// Hidden are the containers of earlier calls in the input that are not the caller's to use (see
+	// WithoutContainers).
+	Hidden map[string]bool
+	// Unproven are the containers and files that go out though no record says they are the caller's.
+	Unproven map[string]bool
+	// Unrecorded is whether it references an item no record says is the caller's: the provider may go on in the
+	// container a call it stands for ran in.
+	Unrecorded bool
+}
+
+// AuthorizeNamed returns what the caller may send of what its request names, and a 403 when it names a container
+// that is not known to be its own or a file that was made for others alone. Any other error is the store's.
+func (s *Security) AuthorizeNamed(ctx context.Context, n Named, auth hook.UserAPIKeyAuth) (v Verdict, err error) {
+	if n.empty() || !s.Protects() {
+		return v, nil
+	}
+	unproven := func(id string) {
+		if v.Unproven == nil {
+			v.Unproven = map[string]bool{}
 		}
-		return nil, nil
+		v.Unproven[id] = true
 	}
-	// an item given out before the signing key changed is stored by the hash of the key there was
-	idOf := map[string]string{}
-	var hashes []string
-	for _, i := range items {
-		for _, key := range s.sealer.itemKeys {
-			h := hashItem(key, i.ID)
-			if _, repeated := idOf[h]; !repeated {
-				idOf[h], hashes = i.ID, append(hashes, h)
+	if auth.UserRole == hook.RoleProxyAdmin {
+		for _, c := range n.Containers {
+			unproven(c.ID)
+		}
+		for _, id := range n.Files {
+			unproven(id)
+		}
+		v.Unrecorded = slices.ContainsFunc(n.Items, func(i InputItem) bool { return i.Reference })
+		return v, nil
+	}
+	of, err := s.owned(ctx, n, auth)
+	if err != nil {
+		return v, err
+	}
+	for _, c := range n.Containers {
+		switch whose, recorded := of(hashItem, c.ID); {
+		case recorded && whose == own:
+		case !recorded && s.allowUnmanaged:
+			unproven(c.ID)
+		case c.Past:
+			if v.Hidden == nil {
+				v.Hidden = map[string]bool{}
 			}
+			v.Hidden[c.ID] = true
+		case !recorded:
+			return v, unmanagedContainer()
+		default:
+			return v, notOwnedObject("container", whose)
 		}
 	}
-	records, err := s.items.Items(ctx, hashes, time.Now().UTC().Add(-ItemRetention))
+	for _, id := range n.Files {
+		if whose, recorded := of(hashFile, id); !recorded {
+			unproven(id)
+		} else if whose != own {
+			return v, notOwnedObject("file", whose)
+		}
+	}
+	for _, i := range n.Items {
+		switch whose, recorded := of(hashItem, i.ID); {
+		case !recorded && i.Reference && !s.allowUnmanaged:
+			v.Items, v.Others = unmanagedItem(), nil
+			return v, nil
+		case !recorded:
+			v.Unrecorded = v.Unrecorded || i.Reference
+		case whose == own:
+		case i.Reference:
+			v.Items, v.Others = notOwnedItem(whose), nil
+			return v, nil
+		default:
+			if v.Others == nil {
+				v.Others = map[string]bool{}
+			}
+			v.Others[i.ID] = true
+		}
+	}
+	return v, nil
+}
+
+// own is what owned says of the caller's.
+const own = ""
+
+// owned looks up what n names. The function it returns says whether there is a record of an id, by the hash of its
+// kind, and who else it was given to if not to the caller: a user, a team, or no one with an identity.
+func (s *Security) owned(ctx context.Context, n Named, auth hook.UserAPIKeyAuth) (func(hash func([32]byte, string) string, id string) (whose string, recorded bool), error) {
+	if s.items == nil {
+		return func(func([32]byte, string) string, string) (string, bool) { return own, false }, nil
+	}
+	var hashes []string
+	add := func(hash func([32]byte, string) string, id string) {
+		// what was given out before the signing key changed is stored by the hash of the key there was
+		for _, key := range s.sealer.itemKeys {
+			hashes = append(hashes, hash(key, id))
+		}
+	}
+	for _, i := range n.Items {
+		add(hashItem, i.ID)
+	}
+	for _, c := range n.Containers {
+		add(hashItem, c.ID)
+	}
+	for _, id := range n.Files {
+		add(hashFile, id)
+	}
+	slices.Sort(hashes)
+	records, err := s.items.Items(ctx, slices.Compact(hashes), time.Now().UTC().Add(-ItemRetention))
 	if err != nil {
 		return nil, err
 	}
 	owner := itemOwner(auth)
-	verdicts := map[string]error{}
+	given := map[string]string{}
 	for _, r := range records {
-		id := idOf[r.Hash]
-		if verdict, seen := verdicts[id]; !seen || verdict != nil {
-			verdicts[id] = r.refusal(owner, auth.TeamID)
+		if whose, seen := given[r.Hash]; !seen || whose != own {
+			given[r.Hash] = r.whose(owner, auth.TeamID)
 		}
 	}
-	for _, i := range items {
-		switch verdict, recorded := verdicts[i.ID]; {
-		case !recorded && i.Reference && !s.allowUnmanaged:
-			return nil, unmanagedItem()
-		case verdict == nil:
-		case i.Reference:
-			return nil, verdict
-		default:
-			if others == nil {
-				others = map[string]bool{}
+	return func(hash func([32]byte, string) string, id string) (whose string, recorded bool) {
+		for _, key := range s.sealer.itemKeys {
+			if w, ok := given[hash(key, id)]; ok {
+				if whose, recorded = w, true; w == own {
+					break
+				}
 			}
-			others[i.ID] = true
 		}
-	}
-	return others, nil
+		return whose, recorded
+	}, nil
 }
 
 // WithoutIDs is the input of a Responses request without the ids: a provider can look nothing up by an item that
-// has none. An approval request keeps one, which its answer names, but of the proxy's.
+// has none. An item of a type that must have one gets one of the proxy's, as does an approval request, which its
+// answer names.
 func (s *Security) WithoutIDs(input any, ids map[string]bool) any {
 	items, _ := input.([]any)
 	if len(items) == 0 || len(ids) == 0 {
@@ -113,8 +222,10 @@ func (s *Security) WithoutIDs(input any, ids map[string]bool) any {
 	}
 	named := func(id any) bool { text, _ := id.(string); return ids[text] }
 	renamed := func(id any) string {
-		sum := keyed(s.sealer.itemKeys[0][:], approvalRequest+id.(string))
-		return "mcpr_" + hex.EncodeToString(sum[:])
+		text := id.(string)
+		// the provider checks the prefix, which tells the type
+		prefix, _, _ := strings.Cut(text, "_")
+		return prefix + "_" + s.standIn(approvalRequest+text)
 	}
 	out := slices.Clone(items)
 	for i, v := range out {
@@ -124,7 +235,8 @@ func (s *Security) WithoutIDs(input any, ids map[string]bool) any {
 		}
 		item = maps.Clone(item)
 		if id := item["id"]; named(id) {
-			if delete(item, "id"); item["type"] == approvalRequest {
+			delete(item, "id")
+			if kind, _ := item["type"].(string); slices.Contains(identified, kind) {
 				item["id"] = renamed(id)
 			}
 		}
@@ -138,18 +250,32 @@ func (s *Security) WithoutIDs(input any, ids map[string]bool) any {
 	return out
 }
 
-// refusal is why the owner and team may not reference the item, as Authorize refuses a response; nil when
-// they may.
-func (i Item) refusal(owner, team string) error {
+// identified are the types of the items OpenAI's API takes with an id only. A message and a reasoning are not among
+// them, whatever its schema says: it takes them without, and a reasoning's encrypted content with no id but its own.
+var identified = []string{approvalRequest, "mcp_call", "mcp_list_tools", "code_interpreter_call", "file_search_call", "web_search_call",
+	"computer_call", "image_generation_call", "local_shell_call", "local_shell_call_output", "program", "program_output"}
+
+// standIn is what follows the prefix of an id of the proxy's in place of another: always the same for the same, and
+// short enough for the 64 characters a provider takes an id of.
+func (s *Security) standIn(of string) string {
+	sum := keyed(s.sealer.itemKeys[0][:], of)
+	return hex.EncodeToString(sum[:16])
+}
+
+// noOne is whose an item is that callers with no identity were given.
+const noOne = "no one"
+
+// whose is whom the item is refused the owner and team for, as Authorize refuses a response; own when it is theirs.
+func (i Item) whose(owner, team string) string {
 	switch {
 	case i.Owner == "" && i.Team == "":
-		return unownedItem()
+		return noOne
 	case i.Owner != "" && i.Owner != owner:
-		return notOwnedItem("user")
+		return "user"
 	case i.Team != "" && i.Team != team:
-		return notOwnedItem("team")
+		return "team"
 	}
-	return nil
+	return own
 }
 
 // itemOwner is Owner with a user's id told from a key's hash.
@@ -163,6 +289,14 @@ func itemOwner(auth hook.UserAPIKeyAuth) string {
 func hashItem(key [32]byte, id string) string {
 	sum := keyed(key[:], id)
 	return hex.EncodeToString(sum[:])
+}
+
+// FilePrefix begins the hash of a file's id: a file is there until it is deleted, so its record is kept for good.
+const FilePrefix = "f:"
+
+func hashFile(key [32]byte, id string) string {
+	h := hashItem(key, FilePrefix+id)
+	return FilePrefix + h[len(FilePrefix):]
 }
 
 // InputItem is an item of a request's input that names one by an id.
@@ -246,36 +380,86 @@ func empty(v any) bool {
 	return false
 }
 
-// OutputItems collects the ids of the items a call gives its caller.
-type OutputItems struct {
-	// Unstored is set when the provider keeps none of them (store: false)
+// Output collects the ids of what a call gives its caller.
+type Output struct {
+	// Unstored is set when the provider keeps none of the items (store: false)
 	Unstored bool
-	// ids are the ids, and whether each needs to be on record
-	ids map[string]bool
+	// ids are the ids of items, and whether each needs to be on record; containers and files are theirs
+	ids, containers, files map[string]bool
+	// in are the containers an item names
+	in map[string][]string
 }
 
 // Add notes an item. One the provider does not keep needs no record, unless sending it back as it is counts as
 // a reference (see InputItem).
-func (o *OutputItems) Add(v any) {
+func (o *Output) Add(v any) {
 	item, _ := v.(map[string]any)
-	id, _ := item["id"].(string)
-	if id == "" {
-		return
+	if id, _ := item["id"].(string); id != "" {
+		o.note(&o.ids, id, !o.Unstored || references(item))
+		var m Made
+		if m.MadeBy(item); len(m.Containers) > 0 {
+			if o.in == nil {
+				o.in = map[string][]string{}
+			}
+			o.in[id] = m.Containers
+		}
 	}
-	if o.ids == nil {
-		o.ids = map[string]bool{}
-	}
-	o.ids[id] = !o.Unstored || references(item)
 }
 
-// Take returns the ids of the items to record, and forgets them.
-func (o *OutputItems) Take() []string {
-	var ids []string
-	for id, record := range o.ids {
+// AddMade notes the containers and files, but those the request named itself without proof that they are its
+// caller's: the call made none of these.
+func (o *Output) AddMade(m Made, unproven map[string]bool) {
+	for _, id := range m.Containers {
+		o.note(&o.containers, id, !unproven[id])
+	}
+	for _, id := range m.Files {
+		o.note(&o.files, id, !unproven[id])
+	}
+}
+
+func (o *Output) note(ids *map[string]bool, id string, record bool) {
+	if *ids == nil {
+		*ids = map[string]bool{}
+	}
+	(*ids)[id] = record
+}
+
+// Containers are the ids of the containers to record.
+func (o *Output) Containers() (ids []string) {
+	for id, record := range o.containers {
 		if record {
 			ids = append(ids, id)
 		}
 	}
-	o.ids = nil
 	return ids
+}
+
+// Without has the containers, and the items that name one of them, not recorded: who references the item of a call goes
+// on in its container.
+func (o *Output) Without(containers func(id string) bool) {
+	for id := range o.containers {
+		if containers(id) {
+			o.containers[id] = false
+		}
+	}
+	for id, in := range o.in {
+		if slices.ContainsFunc(in, containers) {
+			o.ids[id] = false
+		}
+	}
+}
+
+// Take returns the ids to record, those of containers and files apart, and forgets them.
+func (o *Output) Take() (ids, containers, files []string) {
+	take := func(from map[string]bool) (ids []string) {
+		for id, record := range from {
+			if record {
+				ids = append(ids, id)
+			}
+		}
+		return ids
+	}
+	ids, containers, files = take(o.ids), take(o.containers), take(o.files)
+	o.ids, o.containers, o.files, o.in = nil, nil, nil, nil
+	return ids, containers, files
 }
