@@ -14,11 +14,16 @@ func TestBlockedTextsKey(t *testing.T) {
 	}{
 		{"salt key", "salt", "salt", false},
 		{"empty salt key", "", "sk-first", true},
+		{"blank salt key", " \t\n", "sk-first", true},
+		{"salt key with a space", "salt ", "salt ", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("LITELLM_SALT_KEY", c.salt)
 			if got, warning := cfg.BlockedTextsKey(); got != c.want || (warning != "") != c.warned {
 				t.Errorf("%q, warned %q", got, warning)
+			}
+			if got := cfg.IDSecret(); c.warned && got != "" || !c.warned && got != c.salt {
+				t.Errorf("the ids have the key %q", got)
 			}
 		})
 	}

@@ -866,6 +866,41 @@ func classifiedEnv(t *testing.T, gs []guardrail.Guardrail, opts []proxy.Option) 
 	return systemOneEnvGuarded(t, srv, router.DefaultSettings(), gs, opts, ds...)
 }
 
+// brokenBody is an answer that panics once it is closed, after its call is logged.
+type brokenBody struct{ io.Reader }
+
+func (brokenBody) Close() error { panic("closed") }
+
+// What a logging_only guardrail refuses of a call is stored too when a panic ends the call after its answer.
+func TestLoggingOnlyRefusalIsStoredAfterAPanic(t *testing.T) {
+	t.Parallel()
+	stored := &blockedTexts{}
+	e := newStoringEnv(t, stored, refuser(guardrail.LoggingOnly, false))
+	e.gw.reply = func(ctx context.Context, r llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		resp, err := reply(200, "application/json", chatAnswer)(ctx, r)
+		resp.Body = brokenBody{resp.Body}
+		return resp, err
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic")
+			}
+		}()
+		_, _ = e.create(t, hook.CallTypeCompletion, `{"model":"gpt","messages":[{"role":"user","content":"MARKER-7f3a"}]}`)
+	}()
+	e.flush(t)
+	if len(e.rec.successes) != 1 || len(stored.calls) != 1 {
+		t.Fatalf("%d successes, stored %+v", len(e.rec.successes), stored.calls)
+	}
+	if call := stored.calls[0]; call.GuardrailName != "g" || !strings.Contains(strings.Join(stored.texts[0].Refused, "\n"), marker) {
+		t.Errorf("stored %+v %+v", call, stored.texts)
+	}
+	if logged := everything(t, e.rec.successes...); strings.Contains(logged, marker) {
+		t.Errorf("logged %s", logged)
+	}
+}
+
 // namer gives a call the id a client may choose for it, with the marker in it.
 type namer struct{ base guardrail.Base }
 

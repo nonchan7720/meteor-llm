@@ -57,8 +57,8 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context, *scanned)
 				if ev != nil {
 					of = ev.Request
 				}
-				if of.Block == nil {
-					// a call that another guardrail stopped is stored as such
+				if of.Block == nil || of.Block.GuardrailName == "" {
+					// a call that another guardrail stopped is stored as such, not one that only a panic ended
 					blockedtext.Keep(c.s.blocked, req, time.Now(), refused...)
 				}
 			}()

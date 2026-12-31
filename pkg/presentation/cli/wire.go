@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync/atomic"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apikey"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
@@ -143,11 +144,24 @@ func (a *app) close(ctx context.Context) error {
 	if a.queue != nil {
 		err = errors.Join(err, a.queue.Close())
 	}
-	err = errors.Join(err, a.blocked.Close(ctx))
+	err = errors.Join(err, a.storeBlocked(ctx))
 	if a.keys != nil {
 		err = errors.Join(err, a.keys.Close())
 	}
 	return err
+}
+
+// blockedGrace is the least time that the blocked texts have at the end, whatever the callbacks and the queues took.
+var blockedGrace = 10 * time.Second
+
+// storeBlocked stores the blocked texts that wait, within ctx, or blockedGrace when that leaves less.
+func (a *app) storeBlocked(ctx context.Context) error {
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < blockedGrace {
+		own, cancel := context.WithTimeout(context.WithoutCancel(ctx), blockedGrace)
+		defer cancel()
+		ctx = own
+	}
+	return a.blocked.Close(ctx)
 }
 
 // consume writes the spends of q to repo, its calls priced by p, until stop is called, which

@@ -189,6 +189,37 @@ func (r *refuser) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook
 	return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "not allowed: " + in.Texts[0]}}
 }
 
+// imageRefuser refuses every image.
+type imageRefuser struct{ masker }
+
+func (*imageRefuser) ScanImages(context.Context, []string, *hook.Request, guardrail.InputType) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "no"}
+}
+
+// An image that is refused is stored as the call's request, also beside the messages of the request.
+func TestBlockedImageIsStored(t *testing.T) {
+	t.Parallel()
+	const image = "data:image/png;base64,eA=="
+	part := `{"content":[{"text":"hi","type":"text"},{"image_url":{"url":"` + image + `"},"type":"image_url"}],"role":"user"}`
+	for want, messages := range map[string][]map[string]any{
+		"[" + part + "]": nil,
+		`[{"content":"before","role":"user"},` + part + `]`: {{"role": "user", "content": "before"}},
+	} {
+		stored := &blockedTexts{}
+		s := applyguardrail.New([]guardrail.Guardrail{&imageRefuser{masker{guardrail.Base{Name: "i"}}}}, callback.NewManager(slog.New(slog.DiscardHandler)), nil,
+			applyguardrail.WithBlockedTexts(stored))
+		if _, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "i", Text: "hi", Images: []string{image}, Messages: messages}); err == nil {
+			t.Fatal("not refused")
+		}
+		if len(stored.texts) != 1 {
+			t.Fatalf("%d calls stored", len(stored.texts))
+		}
+		if got, _ := json.Marshal(stored.texts[0].Request); string(got) != want {
+			t.Errorf("stored %s, want %s", got, want)
+		}
+	}
+}
+
 // blockedTexts keeps what it is given to store.
 type blockedTexts struct {
 	calls []blockedtext.Call
