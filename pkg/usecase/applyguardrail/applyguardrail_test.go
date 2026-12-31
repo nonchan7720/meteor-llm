@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -150,10 +151,12 @@ func TestSpendSession(t *testing.T) {
 func TestBlockedTextIsNotLogged(t *testing.T) {
 	t.Parallel()
 	const marker = "MARKER-7f3a"
+	stored := &blockedTexts{}
 	logs := &kept{}
 	callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
 	callbacks.Add(logs, callback.EventBoth)
-	s := applyguardrail.New([]guardrail.Guardrail{&refuser{guardrail.Base{Name: "b"}}}, callbacks, nil)
+	s := applyguardrail.New([]guardrail.Guardrail{&refuser{guardrail.Base{Name: "b"}}}, callbacks, nil,
+		applyguardrail.WithBlockedTexts(stored))
 	_, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "b", Text: marker, Messages: []map[string]any{{"role": "user", "content": marker}},
 		Metadata: map[string]any{"note": marker}, Headers: http.Header{"X-Note": {marker}}})
 	if err == nil || !strings.Contains(err.Error(), marker) {
@@ -164,6 +167,10 @@ func TestBlockedTextIsNotLogged(t *testing.T) {
 		t.Fatalf("%d events", len(logs.events))
 	}
 	ev := logs.events[0]
+	if len(stored.calls) != 1 || stored.calls[0].ID != ev.Request.CallID || stored.calls[0].Direction != blockedtext.Input ||
+		len(stored.texts[0].Refused) != 1 || stored.texts[0].Refused[0] != marker {
+		t.Errorf("stored %+v %+v", stored.calls, stored.texts)
+	}
 	b, err := json.Marshal([]any{ev.Payload, ev.Request, ev.Response})
 	if err != nil {
 		t.Fatal(err)
@@ -180,6 +187,47 @@ func (r *refuser) Base() *guardrail.Base { return &r.base }
 
 func (r *refuser) ApplyGuardrail(_ context.Context, in guardrail.Inputs, _ *hook.Request, _ guardrail.InputType) (guardrail.Inputs, error) {
 	return in, &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: map[string]any{"error": "not allowed: " + in.Texts[0]}}
+}
+
+// imageRefuser refuses every image.
+type imageRefuser struct{ masker }
+
+func (*imageRefuser) ScanImages(context.Context, []string, *hook.Request, guardrail.InputType) error {
+	return &hook.HTTPError{StatusCode: http.StatusBadRequest, Detail: "no"}
+}
+
+// An image that is refused is stored as the call's request, also beside the messages of the request.
+func TestBlockedImageIsStored(t *testing.T) {
+	t.Parallel()
+	const image = "data:image/png;base64,eA=="
+	part := `{"content":[{"text":"hi","type":"text"},{"image_url":{"url":"` + image + `"},"type":"image_url"}],"role":"user"}`
+	for want, messages := range map[string][]map[string]any{
+		"[" + part + "]": nil,
+		`[{"content":"before","role":"user"},` + part + `]`: {{"role": "user", "content": "before"}},
+	} {
+		stored := &blockedTexts{}
+		s := applyguardrail.New([]guardrail.Guardrail{&imageRefuser{masker{guardrail.Base{Name: "i"}}}}, callback.NewManager(slog.New(slog.DiscardHandler)), nil,
+			applyguardrail.WithBlockedTexts(stored))
+		if _, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "i", Text: "hi", Images: []string{image}, Messages: messages}); err == nil {
+			t.Fatal("not refused")
+		}
+		if len(stored.texts) != 1 {
+			t.Fatalf("%d calls stored", len(stored.texts))
+		}
+		if got, _ := json.Marshal(stored.texts[0].Request); string(got) != want {
+			t.Errorf("stored %s, want %s", got, want)
+		}
+	}
+}
+
+// blockedTexts keeps what it is given to store.
+type blockedTexts struct {
+	calls []blockedtext.Call
+	texts []blockedtext.Texts
+}
+
+func (b *blockedTexts) Add(c blockedtext.Call, texts blockedtext.Texts) {
+	b.calls, b.texts = append(b.calls, c), append(b.texts, texts)
 }
 
 // kept are the failures logged.
@@ -425,8 +473,9 @@ func TestLoggingOnlyRefusal(t *testing.T) {
 			var logged *callback.LogEvent
 			callbacks := callback.NewManager(slog.New(slog.DiscardHandler))
 			callbacks.Add(keep(func(e *callback.LogEvent) { logged = e }), callback.EventBoth)
+			stored := &blockedTexts{}
 			l := &logGuard{base: guardrail.Base{Name: "l", Mode: guardrail.Mode{guardrail.LoggingOnly}, LoggingOnlyScope: scope}}
-			s := applyguardrail.New([]guardrail.Guardrail{l, &masker{guardrail.Base{Name: "m"}}}, callbacks, nil)
+			s := applyguardrail.New([]guardrail.Guardrail{l, &masker{guardrail.Base{Name: "m"}}}, callbacks, nil, applyguardrail.WithBlockedTexts(stored))
 			body, err := s.Apply(t.Context(), applyguardrail.Input{
 				GuardrailName: "m", Text: said, Metadata: map[string]any{"note": said, "tags": []any{said}},
 				Headers: http.Header{"X-Note": {said}, "User-Agent": {said}, "X-Litellm-Tags": {said}, "X-Litellm-Trace-Id": {said}},
@@ -435,6 +484,14 @@ func TestLoggingOnlyRefusal(t *testing.T) {
 				t.Fatalf("the client got %v, %v", body, err)
 			}
 			_ = callbacks.Close(t.Context())
+			direction := blockedtext.Input
+			if scope == "output" {
+				direction = blockedtext.Output
+			}
+			if len(stored.calls) != 1 || stored.calls[0].ID != logged.Request.CallID || stored.calls[0].Mode != "logging_only" || stored.calls[0].Direction != direction ||
+				!slices.Equal(stored.texts[0].Refused, []string{said}) {
+				t.Errorf("stored %+v %+v", stored.calls, stored.texts)
+			}
 			all, err := json.Marshal([]any{logged.Payload, logged.Request, logged.Response})
 			if err != nil {
 				t.Fatal(err)
@@ -489,7 +546,8 @@ func TestLoggingOnlyRefusalOutlivesAPanic(t *testing.T) {
 				if first {
 					slices.Reverse(gs)
 				}
-				s := applyguardrail.New(append(gs, &masker{guardrail.Base{Name: "m"}}), callbacks, nil)
+				stored := &blockedTexts{}
+				s := applyguardrail.New(append(gs, &masker{guardrail.Base{Name: "m"}}), callbacks, nil, applyguardrail.WithBlockedTexts(stored))
 				body, err := s.Apply(t.Context(), applyguardrail.Input{GuardrailName: "m", Text: said, Metadata: map[string]any{"note": said}, Headers: http.Header{"X-Litellm-Tags": {said}}})
 				if answer, _ := body.(map[string]any); err != nil || answer["response_text"] != said {
 					t.Fatalf("the client got %v, %v", body, err)
@@ -503,6 +561,9 @@ func TestLoggingOnlyRefusalOutlivesAPanic(t *testing.T) {
 					t.Errorf("logged %s\n%s", all, program.String())
 				}
 				refused := !late || !first
+				if got := len(stored.texts); got != map[bool]int{true: 1}[refused] || refused && !slices.Equal(stored.texts[0].Refused, []string{said}) {
+					t.Errorf("stored %+v %+v", stored.calls, stored.texts)
+				}
 				if got := strings.Contains(string(all), string(hook.GuardrailIntervened)); got != refused {
 					t.Errorf("the refusal in the log: %v, %s", got, all)
 				}

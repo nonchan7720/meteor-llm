@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -54,7 +55,11 @@ func (s *Applier) checkLogged(ctx context.Context, ev *callback.LogEvent, body a
 			}
 			ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
 			req.Masked = append(slices.Clip(req.Masked), logged.Masked...)
+			refused := logged.LogRefusals[len(req.LogRefusals):]
 			req.LogRefusals = logged.LogRefusals
+			stored := req
+			stored.Body = map[string]any{"messages": messages}
+			blockedtext.Keep(s.blocked, &stored, ev.StartTime, refused...)
 		}()
 		check := func(text string, inputType guardrail.InputType, key string, v *any) bool {
 			out, err := guardrail.Apply(ctx, g, guardrail.Inputs{Texts: []string{text}}, &logged, inputType, guardrail.LoggingOnly)

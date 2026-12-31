@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -456,6 +457,140 @@ func TestAllowedTextIsLogged(t *testing.T) {
 	}
 }
 
+// blockedTexts keeps what it is given to store.
+type blockedTexts struct {
+	mu    sync.Mutex
+	calls []blockedtext.Call
+	texts []blockedtext.Texts
+}
+
+func (b *blockedTexts) Add(c blockedtext.Call, texts blockedtext.Texts) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.calls, b.texts = append(b.calls, c), append(b.texts, texts)
+}
+
+// newStoringEnv is newEnv with the refused texts stored in stored.
+func newStoringEnv(t *testing.T, stored *blockedTexts, gs ...guardrail.Guardrail) *env {
+	t.Helper()
+	e := newEnv(t)
+	r, err := router.New(deployments.All(), router.DefaultSettings(), router.WithRandom(func() float64 { return 0 }), noWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc = proxy.New(deployments, e.gw, gs, e.cbs, proxy.WithRouter(r), proxy.WithBlockedTexts(stored))
+	return e
+}
+
+// What no log says of a refused call is stored: once a call, with what tells it from others in the clear.
+func TestBlockedTextIsStored(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for _, mode := range []guardrail.EventHook{guardrail.PreCall, guardrail.DuringCall, guardrail.PostCall} {
+			for _, soft := range []bool{false, true} {
+				for _, stream := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%s/soft=%v/stream=%v", ct, mode, soft, stream), func(t *testing.T) {
+						t.Parallel()
+						stored := &blockedTexts{}
+						e := newStoringEnv(t, stored, refuser(mode, soft))
+						body, answer := markedCall(ct, stream)
+						e.gw.reply = answer
+						w, _ := e.create(t, ct, body)
+						if len(stored.calls) != 1 {
+							t.Fatalf("%d calls stored", len(stored.calls))
+						}
+						c, texts := stored.calls[0], stored.texts[0]
+						direction := blockedtext.Input
+						if mode == guardrail.PostCall {
+							direction = blockedtext.Output
+						}
+						want := blockedtext.Call{ID: w.Header().Get("x-litellm-call-id"), At: c.At, KeyHash: "h", GuardrailName: "g", Mode: string(mode),
+							Direction: direction, CallType: string(ct), Model: map[bool]string{true: "claude", false: "gpt"}[ct == hook.CallTypeAnthropicMessages]}
+						// LiteLLM names no call on some of these answers
+						if want.ID == "" {
+							want.ID = c.ID
+						}
+						if c != want || c.ID == "" {
+							t.Errorf("stored as %+v, want %+v", c, want)
+						}
+						if refused := strings.Join(texts.Refused, "\n"); !strings.Contains(refused, marker) || strings.Contains(refused, "out ") != (direction == blockedtext.Output) {
+							t.Errorf("texts %q", texts.Refused)
+						}
+						if b, _ := json.Marshal(texts.Request); !strings.Contains(string(b), marker) {
+							t.Errorf("request %s", b)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// A call that no guardrail refused is not stored, nor is the hash of a master key. A model that is none of the
+// proxy's, which is the client's own word, is refused before a guardrail runs.
+func TestStoredInTheClear(t *testing.T) {
+	t.Parallel()
+	stored := &blockedTexts{}
+	e := newStoringEnv(t, stored, refuser(guardrail.PreCall, false))
+	e.gw.reply = reply(200, "application/json", `{"id":"resp_1","object":"response","output":[]}`)
+	if _, err := e.create(t, hook.CallTypeResponses, `{"model":"gpt","input":"fine"}`); err != nil || len(stored.calls) != 0 {
+		t.Errorf("err %v, %d calls stored", err, len(stored.calls))
+	}
+	for _, model := range []string{marker, "gpt"} {
+		_ = e.svc.Create(t.Context(), proxy.CallInput{CallType: hook.CallTypeResponses, Header: http.Header{}, Body: []byte(`{"model":"` + model + `","input":"MARKER-7f3a"}`),
+			Auth: hook.UserAPIKeyAuth{APIKeyHash: "hash of the master key", UserRole: hook.RoleProxyAdmin}}, httptest.NewRecorder())
+	}
+	if len(stored.calls) != 1 || stored.calls[0].KeyHash != callback.MasterKeyHash || stored.calls[0].Model != "gpt" {
+		t.Errorf("stored %+v", stored.calls)
+	}
+}
+
+// What a logging_only guardrail refuses is stored too: the request and the answer each as a call refused. The call
+// that another guardrail stopped is stored once.
+func TestLoggingOnlyRefusalIsStored(t *testing.T) {
+	t.Parallel()
+	for ct := range markedBodies {
+		for name, c := range map[string]struct {
+			base guardrail.Base
+			also []guardrail.Guardrail
+			want string
+		}{
+			"request": {want: "logging_only input"},
+			"both":    {base: guardrail.Base{LoggingOnlyContinue: true}, want: "logging_only input, logging_only output"},
+			"answer":  {base: guardrail.Base{LoggingOnlyScope: "output"}, want: "logging_only output"},
+			"stopped": {also: []guardrail.Guardrail{refuser(guardrail.PostCall, false)}, want: "post_call output"},
+		} {
+			for _, stream := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/stream=%v", ct, name, stream), func(t *testing.T) {
+					t.Parallel()
+					stored := &blockedTexts{}
+					g := refuser(guardrail.LoggingOnly, false)
+					g.base.Name, g.base.LoggingOnlyContinue, g.base.LoggingOnlyScope = "l", c.base.LoggingOnlyContinue, c.base.LoggingOnlyScope
+					e := newStoringEnv(t, stored, append(c.also, g)...)
+					body, answer := markedCall(ct, stream)
+					e.gw.reply = answer
+					_, _ = e.create(t, ct, body)
+					e.flush(t)
+					var got []string
+					for i, call := range stored.calls {
+						got = append(got, call.Mode+" "+string(call.Direction))
+						refused := strings.Join(stored.texts[i].Refused, "\n")
+						if !strings.Contains(refused, marker) || strings.Contains(refused, "out ") != (call.Direction == blockedtext.Output) {
+							t.Errorf("texts %q", refused)
+						}
+						if b, _ := json.Marshal(stored.texts[i].Request); !strings.Contains(string(b), marker) || call.ID == "" || call.KeyHash != "h" {
+							t.Errorf("stored %+v with the request %s", call, b)
+						}
+					}
+					if strings.Join(got, ", ") != c.want {
+						t.Errorf("stored %q, want %s", got, c.want)
+					}
+				})
+			}
+		}
+	}
+}
+
 // A logging_only guardrail checks the request of a stream that a post_call guardrail could not check: what it
 // refuses is not in the log of that failure.
 func TestLoggingOnlyRefusalOfAFailedStream(t *testing.T) {
@@ -559,9 +694,27 @@ func eachCrash(t *testing.T, name string, test func(t *testing.T, gs []guardrail
 }
 
 // checkCrashed fails unless events are the logs of calls that say nothing of what was written in them, and, when a
-// guardrail refused them, of which one did.
-func checkCrashed(t *testing.T, refused bool, events ...*callback.LogEvent) {
+// guardrail refused them, of which one did, which stored holds a row of for each call.
+func checkCrashed(t *testing.T, refused bool, stored *blockedTexts, events ...*callback.LogEvent) {
 	t.Helper()
+	calls := map[string]int{}
+	for _, ev := range events {
+		for _, info := range ev.Payload.GuardrailInfo {
+			if info.GuardrailName == "g" && info.GuardrailStatus == hook.GuardrailIntervened {
+				calls[ev.Request.CallID] = 1
+			}
+		}
+	}
+	rows := map[string]int{}
+	for i, call := range stored.calls {
+		rows[call.ID]++
+		if !strings.Contains(strings.Join(stored.texts[i].Refused, "\n"), marker) || call.GuardrailName != "g" || call.Mode != "logging_only" {
+			t.Errorf("stored %+v %+v", call, stored.texts[i])
+		}
+	}
+	if wrong := !maps.Equal(rows, calls); wrong && refused || !refused && len(rows) > 0 {
+		t.Errorf("the rows of each call are %v, want %v", rows, calls)
+	}
 	if logged := everything(t, events...); strings.Contains(strings.ToUpper(logged), strings.ToUpper(marker)) {
 		t.Errorf("logged %s", logged)
 	}
@@ -584,7 +737,8 @@ func TestLoggingOnlyRefusalOutlivesAPanic(t *testing.T) {
 			for _, retried := range []bool{false, true} {
 				eachCrash(t, fmt.Sprintf("%s/stream=%v/retried=%v", ct, stream, retried), func(t *testing.T, gs []guardrail.Guardrail, late, refused bool) {
 					t.Helper()
-					e := newEnv(t, gs...)
+					stored := &blockedTexts{}
+					e := newStoringEnv(t, stored, gs...)
 					body, answer := markedCall(ct, stream)
 					var calls int
 					e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
@@ -601,7 +755,7 @@ func TestLoggingOnlyRefusalOutlivesAPanic(t *testing.T) {
 					if len(e.rec.failures) != map[bool]int{true: 1}[retried] || !retried && len(e.rec.successes) != 1 {
 						t.Fatalf("%d successes, %d failures", len(e.rec.successes), len(e.rec.failures))
 					}
-					checkCrashed(t, refused, append(e.rec.successes, e.rec.failures...)...)
+					checkCrashed(t, refused, stored, append(e.rec.successes, e.rec.failures...)...)
 					for _, ev := range e.rec.successes {
 						runs := map[string]hook.GuardrailStatus{}
 						for _, info := range ev.Payload.GuardrailInfo {
@@ -623,7 +777,9 @@ func TestLoggingOnlyPanicOfACacheHit(t *testing.T) {
 		for _, stream := range []bool{false, true} {
 			eachCrash(t, fmt.Sprintf("%s/stream=%v", ct, stream), func(t *testing.T, gs []guardrail.Guardrail, _, refused bool) {
 				t.Helper()
+				stored := &blockedTexts{}
 				e := newCacheEnv(t, 0, gs...)
+				proxy.WithBlockedTexts(stored)(e.svc)
 				body, answer := markedCall(ct, stream)
 				e.gw.reply = answer
 				e.callAs(t, ct, "/route", "key", body, nil)
@@ -636,7 +792,7 @@ func TestLoggingOnlyPanicOfACacheHit(t *testing.T) {
 				if len(e.rec.successes) != 2 {
 					t.Fatalf("%d successes", len(e.rec.successes))
 				}
-				checkCrashed(t, refused, e.rec.successes...)
+				checkCrashed(t, refused, stored, e.rec.successes...)
 			})
 		}
 	}
@@ -650,7 +806,8 @@ func TestPanicWithholdsTheEarlierAttempts(t *testing.T) {
 		for _, stream := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/stream=%v", ct, stream), func(t *testing.T) {
 				t.Parallel()
-				e := newEnv(t, &crasher{base: guardrail.Base{Name: "crasher", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}})
+				stored := &blockedTexts{}
+				e := newStoringEnv(t, stored, &crasher{base: guardrail.Base{Name: "crasher", DefaultOn: true, Mode: guardrail.Mode{guardrail.PostCall}}})
 				body, answer := markedCall(ct, stream)
 				var calls int
 				e.gw.reply = func(ctx context.Context, req llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
@@ -671,7 +828,7 @@ func TestPanicWithholdsTheEarlierAttempts(t *testing.T) {
 				if len(e.rec.failures) != 1 || len(e.rec.successes) != 0 {
 					t.Fatalf("%d failures, %d successes", len(e.rec.failures), len(e.rec.successes))
 				}
-				checkCrashed(t, false, e.rec.failures...)
+				checkCrashed(t, false, stored, e.rec.failures...)
 			})
 		}
 	}
@@ -682,7 +839,8 @@ func TestLoggingOnlyPanicOfTheClassifier(t *testing.T) {
 	t.Parallel()
 	eachCrash(t, "smart", func(t *testing.T, gs []guardrail.Guardrail, _, refused bool) {
 		t.Helper()
-		e := classifiedEnv(t, gs, nil)
+		stored := &blockedTexts{}
+		e := classifiedEnv(t, gs, []proxy.Option{proxy.WithBlockedTexts(stored)})
 		if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"design MARKER-7f3a"}]}`); err != nil {
 			t.Fatal(err)
 		}
@@ -690,7 +848,7 @@ func TestLoggingOnlyPanicOfTheClassifier(t *testing.T) {
 		if len(e.rec.successes) != 2 {
 			t.Fatalf("%d successes", len(e.rec.successes))
 		}
-		checkCrashed(t, refused, e.rec.successes...)
+		checkCrashed(t, refused, stored, e.rec.successes...)
 	})
 }
 
@@ -706,6 +864,41 @@ func classifiedEnv(t *testing.T, gs []guardrail.Guardrail, opts []proxy.Option) 
 		{ModelName: "jev", ID: "jev-dep", Provider: llm.ProviderTypeSafe, UpstreamModel: "jev-latest", APIKey: "ts-key", APIBase: "/v1"},
 	}, tierGroups()...)
 	return systemOneEnvGuarded(t, srv, router.DefaultSettings(), gs, opts, ds...)
+}
+
+// brokenBody is an answer that panics once it is closed, after its call is logged.
+type brokenBody struct{ io.Reader }
+
+func (brokenBody) Close() error { panic("closed") }
+
+// What a logging_only guardrail refuses of a call is stored too when a panic ends the call after its answer.
+func TestLoggingOnlyRefusalIsStoredAfterAPanic(t *testing.T) {
+	t.Parallel()
+	stored := &blockedTexts{}
+	e := newStoringEnv(t, stored, refuser(guardrail.LoggingOnly, false))
+	e.gw.reply = func(ctx context.Context, r llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+		resp, err := reply(200, "application/json", chatAnswer)(ctx, r)
+		resp.Body = brokenBody{resp.Body}
+		return resp, err
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic")
+			}
+		}()
+		_, _ = e.create(t, hook.CallTypeCompletion, `{"model":"gpt","messages":[{"role":"user","content":"MARKER-7f3a"}]}`)
+	}()
+	e.flush(t)
+	if len(e.rec.successes) != 1 || len(stored.calls) != 1 {
+		t.Fatalf("%d successes, stored %+v", len(e.rec.successes), stored.calls)
+	}
+	if call := stored.calls[0]; call.GuardrailName != "g" || !strings.Contains(strings.Join(stored.texts[0].Refused, "\n"), marker) {
+		t.Errorf("stored %+v %+v", call, stored.texts)
+	}
+	if logged := everything(t, e.rec.successes...); strings.Contains(logged, marker) {
+		t.Errorf("logged %s", logged)
+	}
 }
 
 // namer gives a call the id a client may choose for it, with the marker in it.

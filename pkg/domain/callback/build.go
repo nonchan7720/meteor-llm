@@ -114,9 +114,9 @@ var contentKeys = map[string]bool{
 	"guardrails": true, "litellm_metadata": true, "metadata": true, "cache": true,
 }
 
-// masterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
+// MasterKeyHash stands for the master key in the logs, as LiteLLM writes it: not even its hash is
 // logged.
-const masterKeyHash = "litellm_proxy_master_key"
+const MasterKeyHash = "litellm_proxy_master_key"
 
 // NewPayload builds the StandardLoggingPayload of a call (LiteLLM's get_standard_logging_object_payload).
 func NewPayload(in PayloadInput) *StandardLoggingPayload {
@@ -142,7 +142,7 @@ func NewPayload(in PayloadInput) *StandardLoggingPayload {
 	}
 	keyHash := req.Auth.APIKeyHash
 	if req.Auth.UserRole == hook.RoleProxyAdmin {
-		keyHash = masterKeyHash
+		keyHash = MasterKeyHash
 	}
 	// the metadata the client sent with the request (Anthropic's user_id, the Responses API's
 	// key-value pairs)

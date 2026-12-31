@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
@@ -68,6 +69,8 @@ type Proxy struct {
 	cache *responseCache
 	// autoRouters are the routers of the auto_router/complexity_router model groups, by name
 	autoRouters map[string]*autoRouter
+	// blocked stores the texts of the calls guardrails refuse, nil for none
+	blocked blockedtext.Store
 }
 
 // chargedBackground is how many background responses a proxy remembers it charged.

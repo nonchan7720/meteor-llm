@@ -219,7 +219,7 @@ func TestBounded(t *testing.T) {
 	t.Parallel()
 	s := sealer(t, "sk-1")
 	small := Texts{Refused: []string{"a"}, Request: []any{map[string]any{"role": "user", "content": []any{"a", json.Number("1"), nil, true}}}}
-	if got := small.Bounded(); !reflect.DeepEqual(got, small) {
+	if got, _ := small.Bounded(); !reflect.DeepEqual(got, small) {
 		t.Errorf("a small text became %+v", got)
 	}
 	long := strings.Repeat("あ", MaxBytes)
@@ -245,7 +245,7 @@ func TestBounded(t *testing.T) {
 		"many values":        {Refused: []string{"first"}, Request: many},
 		"deep":               {Refused: []string{"first"}, Request: nested},
 	} {
-		got := texts.Bounded()
+		got, _ := texts.Bounded()
 		row, err := s.Seal("row-1", call(), got)
 		if err != nil {
 			t.Fatal(err)

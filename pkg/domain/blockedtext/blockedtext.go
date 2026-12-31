@@ -13,7 +13,7 @@ import (
 // Call is a call that a guardrail refused, as it is stored in the clear: who made it and what refused it,
 // but nothing of what was written in it.
 type Call struct {
-	// ID is the call's (x-litellm-call-id), which its log names too.
+	// ID is the one the call's log names (see callback.CallID): never one that a client wrote a text in.
 	ID string
 	At time.Time
 	// ExpiresAt is when it is no longer to be kept, zero for never.
@@ -22,7 +22,7 @@ type Call struct {
 	KeyHash, KeyAlias string
 	UserID, TeamID    string
 	GuardrailName     string
-	// Mode is when the guardrail ran: pre_call, during_call or post_call.
+	// Mode is when the guardrail ran: pre_call, during_call, post_call or logging_only.
 	Mode string
 	// Direction is what was refused: Input or Output.
 	Direction Direction
@@ -57,8 +57,8 @@ const MaxBytes = 1 << 20
 // maxDepth is how deep a request is stored.
 const maxDepth = 64
 
-// Bounded are the texts within MaxBytes. The strings are shared, not copied.
-func (t Texts) Bounded() Texts {
+// Bounded are the texts within MaxBytes, and how many bytes they are. The strings are shared, not copied.
+func (t Texts) Bounded() (Texts, int) {
 	b := bounds{left: MaxBytes}
 	out := Texts{Refused: make([]string, 0, len(t.Refused))}
 	for _, text := range t.Refused {
@@ -72,7 +72,7 @@ func (t Texts) Bounded() Texts {
 		out.Request = b.value(t.Request, 0)
 	}
 	out.Truncated = t.Truncated || b.cut
-	return out
+	return out, MaxBytes - b.left
 }
 
 // bounds counts what may still be stored.
@@ -185,6 +185,11 @@ func (c Call) stored() Call {
 		*field = strings.Clone(*field)
 	}
 	return c
+}
+
+// Store takes the refused calls to store (see Writer). It never waits, and keeps nothing it is given.
+type Store interface {
+	Add(c Call, texts Texts)
 }
 
 // Repository stores the rows.

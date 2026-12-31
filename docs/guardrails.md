@@ -140,9 +140,73 @@ System One の呼び出しは、LiteLLM と同じく検査しません（[System
 呼び出し・セッション・トレースの ID はクライアントが自由に決められるので、文章を符号化したり分けたりして書くことができます。そのため、ガードレールがブロックした呼び出しと伏せ字にした呼び出しのログでは、UUID でない ID と、呼び出しの文章と同じ ID を、プロキシが作った UUID に置き換えます。クライアントに返す `x-litellm-call-id` は変わりません。
 
 - 置き換える場所は、上の表の項目のほか、伏せ字にした呼び出しのログに残るメタデータとパラメーター（`session_id`・`trace_id`・`litellm_session_id` のような名前の項目）と、その ID を含むタグ・`end_user`・`User-Agent` です。OTel などのコールバックにも同じものを渡します。
-- セッション ID とトレース ID は、同じ ID なら同じ UUID になります（秘密の鍵による HMAC-SHA256 です）。元の ID は分かりませんが、ブロックされた呼び出しをセッションごとにまとめることはできます。鍵はプロセスごとに作るので、再起動した後と、ほかのインスタンスでは別の UUID になります。
+- セッション ID とトレース ID は、同じ ID なら同じ UUID になります（秘密の鍵による HMAC-SHA256 です）。元の ID は分かりませんが、ブロックされた呼び出しをセッションごとにまとめることはできます。鍵は環境変数 `LITELLM_SALT_KEY` から作ります（下の「[鍵](#鍵)」と同じく scrypt を使いますが、どのインスタンスでも同じ鍵になるように、salt は固定です）。未設定か空（空白だけのときも同じ）ならプロセスごとに乱数で作るので、再起動した後と、ほかのインスタンスでは別の UUID になります。master key からは作りません。
 - 呼び出しの ID は、同じ ID の別の呼び出しでも別の UUID になります。
 - [コスト集計のキュー](cost.md#集計のキュー)に送る ID とセッションも同じです。`logging_only` のガードレールが付く呼び出しは、検査が集計の後になるので、ブロックされなくても置き換えます。`during_call`・`post_call` のガードレールが付く呼び出しで、途中で切れてフォールバックが引き継いだストリームの分も同じです。
+
+### ブロックした文章の保存
+
+DB（`general_settings.database_url` か `DATABASE_URL`）があれば、ログに載せなかった文章を暗号化して DB のテーブル `blocked_texts` に保存します。保存するだけで、読み出す API もコマンドもありません。DB がなければ、ログに載せないだけで、どこにも残りません。LiteLLM にはない機能です。
+
+ブロックした呼び出し 1 件が 1 行です。`logging_only` のガードレールがリクエストと応答の両方をブロックしたときは、それぞれ 1 行ずつになります。`sealed_text` 以外の列は平文で、呼び出しの文章は入りません。
+
+| 列 | 内容 |
+|---|---|
+| `id` | 行の ID（UUID） |
+| `call_id` | 呼び出しの ID（ログの `litellm_call_id` と同じ。`x-litellm-call-id` が UUID ならその値、それ以外ならプロキシが作った別の ID） |
+| `created_at` | ブロックした時刻（UTC、マイクロ秒まで） |
+| `key_hash`・`key_alias`・`user_id`・`team_id` | 仮想キーのハッシュ・別名と、その持ち主。master key のハッシュは保存せず、`litellm_proxy_master_key` と書きます |
+| `guardrail_name`・`guardrail_mode` | 止めたガードレールと、そのとき（`pre_call` / `during_call` / `post_call` / `logging_only`） |
+| `direction` | 入力を止めたら `input`、応答を止めたら `output` |
+| `call_type`・`model` | 呼び出しの種類と、クライアントが指定したモデル |
+| `expires_at` | 削除してよくなる時刻。空なら期限なし（いまは常に空です） |
+| `sealed_text` | 暗号化した文章 |
+
+暗号化した中身は JSON です。`texts` はガードレールが止めた文章、`request` はリクエストの会話です（長い base64 は大きさに置き換えます）。前のガードレールが伏せ字にした部分は、伏せ字のまま入ります。1 件で保存する量は、暗号化する前の JSON で 1 MiB までで、超えた分は切り捨てて `"truncated": true` を付けます。
+
+書き込みはバックグラウンドで行い、応答を待たせません。失敗すると 3 回まで試し、それでも書けなければ文章を含まないエラーをログに出して捨てます。書き込みを待てるのは 1000 件・64 MiB までで、超えた分も同じように捨てます。書けなくても、ブロックした呼び出しを通すことはありません。停止時は、待っている分を書いてから終わります。ほかの後始末（コールバックの送信など）に時間がかかっても、この書き込みには 10 秒以上を残します。
+
+#### 鍵
+
+鍵は環境変数 `LITELLM_SALT_KEY` から作ります。未設定か空（空白だけのときも同じ）なら、master key（複数あるときは先頭のもの）から作ります。どちらも、推測されにくい長い乱数にしてください（例: `openssl rand -hex 32`）。
+
+**鍵を変えると、それまでの行は新しい鍵では読めません。** 古い行を読む必要があるなら、古い `LITELLM_SALT_KEY`（または master key）を保管してください。どの鍵の行かは行に書いていないので、鍵を順に試します（違う鍵では復号に失敗します）。master key を入れ替える運用なら、`LITELLM_SALT_KEY` を設定しておくと影響を受けません。
+
+#### 暗号の形式
+
+`sealed_text` は `v1.<salt>.<本体>` です。
+
+- 方式は AES-256-GCM です。本体は nonce（12 バイトの乱数）、暗号文、認証タグ（16 バイト）をこの順につなぎ、パディングなしの base64url にしたものです。
+- salt は、プロセスが起動するたびに作る 16 バイトの乱数です（同じくパディングなしの base64url）。同じプロセスが書いた行では同じです。
+- まず、鍵の元（`LITELLM_SALT_KEY` か master key）から scrypt（この salt、N=32768、r=8、p=3）で 32 バイトの値を作ります。DB を読める人が、認証タグを使って鍵の元を総当たりで推測するのを遅くするためです。salt が乱数なので、推測の表を先に作っておくこともできません。起動時に 1 回だけ計算します（メモリ 32 MiB、0.数秒）。
+- 鍵は、その値から HKDF-SHA256（salt なし、info は `meteor-llm/blocked-texts/v1/aes-256-gcm`）で作る 32 バイトです。
+- 追加認証データ（AAD）は、`v1`、salt（`sealed_text` にある文字列のまま）、`id`、`call_id`、`created_at`（1970 年からのマイクロ秒）、`key_hash`、`key_alias`、`user_id`、`team_id`、`guardrail_name`、`guardrail_mode`、`direction`、`call_type`、`model`、`expires_at`（`created_at` と同じ形。空の列は空文字列）を、それぞれ `<UTF-8 のバイト数>:<値>,` の形でつないだものです。そのため、列を 1 つでも書き換えたり、別の行の `sealed_text` と入れ替えたりすると復号に失敗します。
+
+DB と鍵があれば、次の Python で復号できます（`cryptography` が必要です）。
+
+```python
+import base64
+import hashlib
+from datetime import datetime, timedelta, timezone
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+
+def decrypt(secret: str, row: dict) -> str:
+    """row は blocked_texts の 1 行（列名: 値）。created_at と expires_at はタイムゾーン付きの datetime（expires_at は None も可）。"""
+    version, salt, body = row["sealed_text"].split(".")
+    unpadded = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    root = hashlib.scrypt(secret.encode(), salt=unpadded(salt), n=32768, r=8, p=3, maxmem=64 << 20, dklen=32)
+    key = HKDF(SHA256(), 32, None, b"meteor-llm/blocked-texts/v1/aes-256-gcm").derive(root)
+    micros = lambda t: str((t - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)) if t else ""
+    columns = ["key_hash", "key_alias", "user_id", "team_id", "guardrail_name", "guardrail_mode", "direction", "call_type", "model"]
+    values = [version, salt, row["id"], row["call_id"], micros(row["created_at"])] + [row[c] for c in columns] + [micros(row["expires_at"])]
+    aad = "".join(f"{len(v.encode())}:{v}," for v in values).encode()
+    data = unpadded(body)
+    return AESGCM(key).decrypt(data[:12], data[12:], aad).decode()
+```
 
 ## Bedrock Guardrails
 

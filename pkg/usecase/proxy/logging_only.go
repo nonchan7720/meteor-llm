@@ -4,8 +4,10 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/apiformat"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/blockedtext"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/callback"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/guardrail"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -44,11 +46,20 @@ func (c *call) scanLogged(ev *callback.LogEvent) func(context.Context, *scanned)
 			logged.GuardrailInformation, logged.Masked = nil, nil
 			// what is found counts even if the rest fails
 			defer func() {
+				refused := logged.LogRefusals[len(req.LogRefusals):]
 				req.LogRefusals = logged.LogRefusals
 				found.refused = logged.LogRefusals
 				found.masked = append(found.masked, logged.Masked...)
 				if ev != nil {
 					ev.Payload.GuardrailInfo = append(slices.Clip(ev.Payload.GuardrailInfo), logged.GuardrailInformation...)
+				}
+				of := req
+				if ev != nil {
+					of = ev.Request
+				}
+				if of.Block == nil || of.Block.GuardrailName == "" {
+					// a call that another guardrail stopped is stored as such, not one that only a panic ended
+					blockedtext.Keep(c.s.blocked, req, time.Now(), refused...)
 				}
 			}()
 			inRequest, inAnswer := apiformat.GuardLogged(ctx, g, &logged, response)

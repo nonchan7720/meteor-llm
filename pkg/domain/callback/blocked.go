@@ -226,6 +226,9 @@ var idKey = func() *atomic.Pointer[[]byte] {
 	return &p
 }()
 
+// IDPurpose is what the key of SetIDKey is derived for, from a secret that has other uses too.
+const IDPurpose = "meteor-llm/client-ids/v1"
+
 // SetIDKey sets the secret of the ids that replace a client's, for the processes that share it to give a session the
 // same id. It is for the start of a program.
 func SetIDKey(key []byte) {
