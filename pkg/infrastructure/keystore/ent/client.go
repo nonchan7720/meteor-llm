@@ -17,6 +17,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costbatch"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costlimit"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/costspend"
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/responseitem"
 	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/keystore/ent/virtualkey"
 )
 
@@ -31,6 +32,8 @@ type Client struct {
 	CostLimit *CostLimitClient
 	// CostSpend is the client for interacting with the CostSpend builders.
 	CostSpend *CostSpendClient
+	// ResponseItem is the client for interacting with the ResponseItem builders.
+	ResponseItem *ResponseItemClient
 	// VirtualKey is the client for interacting with the VirtualKey builders.
 	VirtualKey *VirtualKeyClient
 }
@@ -47,6 +50,7 @@ func (c *Client) init() {
 	c.CostBatch = NewCostBatchClient(c.config)
 	c.CostLimit = NewCostLimitClient(c.config)
 	c.CostSpend = NewCostSpendClient(c.config)
+	c.ResponseItem = NewResponseItemClient(c.config)
 	c.VirtualKey = NewVirtualKeyClient(c.config)
 }
 
@@ -138,12 +142,13 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:        ctx,
-		config:     cfg,
-		CostBatch:  NewCostBatchClient(cfg),
-		CostLimit:  NewCostLimitClient(cfg),
-		CostSpend:  NewCostSpendClient(cfg),
-		VirtualKey: NewVirtualKeyClient(cfg),
+		ctx:          ctx,
+		config:       cfg,
+		CostBatch:    NewCostBatchClient(cfg),
+		CostLimit:    NewCostLimitClient(cfg),
+		CostSpend:    NewCostSpendClient(cfg),
+		ResponseItem: NewResponseItemClient(cfg),
+		VirtualKey:   NewVirtualKeyClient(cfg),
 	}, nil
 }
 
@@ -161,12 +166,13 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:        ctx,
-		config:     cfg,
-		CostBatch:  NewCostBatchClient(cfg),
-		CostLimit:  NewCostLimitClient(cfg),
-		CostSpend:  NewCostSpendClient(cfg),
-		VirtualKey: NewVirtualKeyClient(cfg),
+		ctx:          ctx,
+		config:       cfg,
+		CostBatch:    NewCostBatchClient(cfg),
+		CostLimit:    NewCostLimitClient(cfg),
+		CostSpend:    NewCostSpendClient(cfg),
+		ResponseItem: NewResponseItemClient(cfg),
+		VirtualKey:   NewVirtualKeyClient(cfg),
 	}, nil
 }
 
@@ -198,6 +204,7 @@ func (c *Client) Use(hooks ...Hook) {
 	c.CostBatch.Use(hooks...)
 	c.CostLimit.Use(hooks...)
 	c.CostSpend.Use(hooks...)
+	c.ResponseItem.Use(hooks...)
 	c.VirtualKey.Use(hooks...)
 }
 
@@ -207,6 +214,7 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	c.CostBatch.Intercept(interceptors...)
 	c.CostLimit.Intercept(interceptors...)
 	c.CostSpend.Intercept(interceptors...)
+	c.ResponseItem.Intercept(interceptors...)
 	c.VirtualKey.Intercept(interceptors...)
 }
 
@@ -219,6 +227,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.CostLimit.mutate(ctx, m)
 	case *CostSpendMutation:
 		return c.CostSpend.mutate(ctx, m)
+	case *ResponseItemMutation:
+		return c.ResponseItem.mutate(ctx, m)
 	case *VirtualKeyMutation:
 		return c.VirtualKey.mutate(ctx, m)
 	default:
@@ -625,6 +635,139 @@ func (c *CostSpendClient) mutate(ctx context.Context, m *CostSpendMutation) (Val
 	}
 }
 
+// ResponseItemClient is a client for the ResponseItem schema.
+type ResponseItemClient struct {
+	config
+}
+
+// NewResponseItemClient returns a client for the ResponseItem from the given config.
+func NewResponseItemClient(c config) *ResponseItemClient {
+	return &ResponseItemClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `responseitem.Hooks(f(g(h())))`.
+func (c *ResponseItemClient) Use(hooks ...Hook) {
+	c.hooks.ResponseItem = append(c.hooks.ResponseItem, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `responseitem.Intercept(f(g(h())))`.
+func (c *ResponseItemClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ResponseItem = append(c.inters.ResponseItem, interceptors...)
+}
+
+// Create returns a builder for creating a ResponseItem entity.
+func (c *ResponseItemClient) Create() *ResponseItemCreate {
+	mutation := newResponseItemMutation(c.config, OpCreate)
+	return &ResponseItemCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ResponseItem entities.
+func (c *ResponseItemClient) CreateBulk(builders ...*ResponseItemCreate) *ResponseItemCreateBulk {
+	return &ResponseItemCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ResponseItemClient) MapCreateBulk(slice any, setFunc func(*ResponseItemCreate, int)) *ResponseItemCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ResponseItemCreateBulk{err: fmt.Errorf("calling to ResponseItemClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ResponseItemCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ResponseItemCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ResponseItem.
+func (c *ResponseItemClient) Update() *ResponseItemUpdate {
+	mutation := newResponseItemMutation(c.config, OpUpdate)
+	return &ResponseItemUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ResponseItemClient) UpdateOne(_m *ResponseItem) *ResponseItemUpdateOne {
+	mutation := newResponseItemMutation(c.config, OpUpdateOne, withResponseItem(_m))
+	return &ResponseItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ResponseItemClient) UpdateOneID(id int) *ResponseItemUpdateOne {
+	mutation := newResponseItemMutation(c.config, OpUpdateOne, withResponseItemID(id))
+	return &ResponseItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ResponseItem.
+func (c *ResponseItemClient) Delete() *ResponseItemDelete {
+	mutation := newResponseItemMutation(c.config, OpDelete)
+	return &ResponseItemDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ResponseItemClient) DeleteOne(_m *ResponseItem) *ResponseItemDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ResponseItemClient) DeleteOneID(id int) *ResponseItemDeleteOne {
+	builder := c.Delete().Where(responseitem.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ResponseItemDeleteOne{builder}
+}
+
+// Query returns a query builder for ResponseItem.
+func (c *ResponseItemClient) Query() *ResponseItemQuery {
+	return &ResponseItemQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeResponseItem},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ResponseItem entity by its id.
+func (c *ResponseItemClient) Get(ctx context.Context, id int) (*ResponseItem, error) {
+	return c.Query().Where(responseitem.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ResponseItemClient) GetX(ctx context.Context, id int) *ResponseItem {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ResponseItemClient) Hooks() []Hook {
+	return c.hooks.ResponseItem
+}
+
+// Interceptors returns the client interceptors.
+func (c *ResponseItemClient) Interceptors() []Interceptor {
+	return c.inters.ResponseItem
+}
+
+func (c *ResponseItemClient) mutate(ctx context.Context, m *ResponseItemMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ResponseItemCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ResponseItemUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ResponseItemUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ResponseItemDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ResponseItem mutation op: %q", m.Op())
+	}
+}
+
 // VirtualKeyClient is a client for the VirtualKey schema.
 type VirtualKeyClient struct {
 	config
@@ -761,9 +904,9 @@ func (c *VirtualKeyClient) mutate(ctx context.Context, m *VirtualKeyMutation) (V
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		CostBatch, CostLimit, CostSpend, VirtualKey []ent.Hook
+		CostBatch, CostLimit, CostSpend, ResponseItem, VirtualKey []ent.Hook
 	}
 	inters struct {
-		CostBatch, CostLimit, CostSpend, VirtualKey []ent.Interceptor
+		CostBatch, CostLimit, CostSpend, ResponseItem, VirtualKey []ent.Interceptor
 	}
 )

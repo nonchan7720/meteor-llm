@@ -55,9 +55,9 @@ const (
 // chatLatest is OPENAI_CHAT_LATEST_ALIAS, the row a chat-latest name without one of its own reads.
 const chatLatest = "chat-latest"
 
-// sharedFields are the fields read here that a deployment's model_info shares with the other
+// effortFields are the fields read here that a deployment's model_info shares with the other
 // deployments of its model (SHARED_BACKEND_MODEL_INFO_FIELDS).
-var sharedFields = []string{
+var effortFields = []string{
 	providerField, reasoningField, levelsField, defaultField,
 	"supports_none_reasoning_effort", "supports_minimal_reasoning_effort",
 	"supports_low_reasoning_effort", "supports_xhigh_reasoning_effort",
@@ -88,7 +88,7 @@ func (m *Map) Capabilities(deployments []Registration) *Capabilities {
 		}
 		key := d.Provider + "/" + d.Model
 		shared := map[string]any{}
-		for _, f := range sharedFields {
+		for _, f := range effortFields {
 			if v, ok := d.Info[f]; ok {
 				shared[f] = v
 			}
