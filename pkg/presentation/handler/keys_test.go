@@ -99,7 +99,7 @@ func TestKeyLifecycle(t *testing.T) {
 	}
 }
 
-// The object permission of a key: what LiteLLM 1.113.0 answers to the same requests.
+// The object permission of a key: what LiteLLM 1.113.0 answers to the same requests, but for the files, which it has not.
 func TestKeyObjectPermission(t *testing.T) {
 	t.Parallel()
 	e := newKeysEnv(t)
@@ -113,6 +113,7 @@ func TestKeyObjectPermission(t *testing.T) {
 		`{"vector_stores":null}`:            `{"vector_stores":[]}`,
 		`{"mcp_servers":[]}`:                `{"vector_stores":[]}`,
 		`null`:                              `null`,
+		`{"files":["file-a"]}`:              `{"files":["file-a"],"vector_stores":[]}`,
 	} {
 		code, gen := e.do(t, "sk-master", "POST", "/key/generate", `{"object_permission":`+given+`}`)
 		if code != 200 || shown(gen) != "null" {
@@ -131,7 +132,9 @@ func TestKeyObjectPermission(t *testing.T) {
 		{`,"object_permission":{}`, `{"vector_stores":["vs_c"]}`},
 		{`,"object_permission":null`, `{"vector_stores":["vs_c"]}`},
 		{`,"key_alias":"zz"`, `{"vector_stores":["vs_c"]}`},
-		{`,"object_permission":{"vector_stores":[]}`, `{"vector_stores":[]}`},
+		{`,"object_permission":{"files":["file-a"]}`, `{"files":["file-a"],"vector_stores":["vs_c"]}`},
+		{`,"object_permission":{"vector_stores":[]}`, `{"files":["file-a"],"vector_stores":[]}`},
+		{`,"object_permission":{"files":[]}`, `{"files":[],"vector_stores":[]}`},
 	} {
 		if code, upd := e.do(t, "sk-master", "POST", "/key/update", `{"key":"`+key+`"`+c.body+`}`); code != 200 || shown(upd) != c.want {
 			t.Errorf("update %s: %d %s, want %s", c.body, code, shown(upd), c.want)
@@ -144,6 +147,7 @@ func TestKeyObjectPermission(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"object_permission":{"vector_stores":"vs_a"}}`:     `{"detail":[{"loc":["body","object_permission","vector_stores"],"msg":"Input should be a valid list","type":"list_type"}]}`,
 		`{"object_permission":{"vector_stores":["a",1]}}`:    `{"detail":[{"loc":["body","object_permission","vector_stores",1],"msg":"Input should be a valid string","type":"string_type"}]}`,
+		`{"object_permission":{"files":"file-a"}}`:           `{"detail":[{"loc":["body","object_permission","files"],"msg":"Input should be a valid list","type":"list_type"}]}`,
 		`{"object_permission":["vs"]}`:                       `{"detail":[{"loc":["body","object_permission"],"msg":"Input should be a valid dictionary or object to extract fields from","type":"model_attributes_type"}]}`,
 		`{"object_permission":{"mcp_servers":["x"]}}`:        "object_permission.mcp_servers",
 		`{"object_permission":{"vector_store":["vs_typo"]}}`: "object_permission.vector_store",
@@ -154,8 +158,10 @@ func TestKeyObjectPermission(t *testing.T) {
 			t.Errorf("%s: %d %s, want %s", body, code, b, want)
 		}
 	}
-	if code, out := e.do(t, "sk-master", "POST", "/key/update", `{"key":"`+key+`","object_permission":{"vector_stores":null}}`); code != 400 {
-		t.Errorf("a null list: %d %v", code, out)
+	for _, list := range []string{"vector_stores", "files"} {
+		if code, out := e.do(t, "sk-master", "POST", "/key/update", `{"key":"`+key+`","object_permission":{"`+list+`":null}}`); code != 400 {
+			t.Errorf("a null list: %d %v", code, out)
+		}
 	}
 }
 

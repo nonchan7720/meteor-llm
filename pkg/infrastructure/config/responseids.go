@@ -28,6 +28,7 @@ func (c *Config) ResponseIDs() (s responseid.Settings, warning string) {
 		AESGCM:         strings.EqualFold(algorithm, "aes-256-gcm"),
 		Disabled:       bool(g.DisableResponseIDSecurity),
 		AllowUnmanaged: bool(g.AllowUnmanagedResponseIDs),
+		DenyFiles:      bool(g.FileDenyByDefault),
 	}
 	if salt, ok := os.LookupEnv(EnvSaltKey); salt != "" {
 		s.SigningKeys = []string{salt}

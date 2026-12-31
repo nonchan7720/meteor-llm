@@ -97,9 +97,11 @@ var (
 const (
 	permissionField   = "object_permission"
 	vectorStoresField = "vector_stores"
+	// filesField is meteor-llm's own
+	filesField = "files"
 )
 
-var permissionFields = []keyField{{name: vectorStoresField, kind: kindStrings}}
+var permissionFields = []keyField{{name: vectorStoresField, kind: kindStrings}, {name: filesField, kind: kindStrings}}
 
 // keyBody is the JSON object of a key route's request, its fields of the types the route reads.
 type keyBody struct {
@@ -323,6 +325,9 @@ func (b keyBody) permission(whole bool) (p apikey.ObjectPermission) {
 	lists := keyBody{m: b.object(permissionField)}
 	if lists.m[vectorStoresField] != nil || whole && lists.m != nil {
 		p.VectorStores = lists.strings(vectorStoresField)
+	}
+	if lists.m[filesField] != nil {
+		p.Files = lists.strings(filesField)
 	}
 	return p
 }

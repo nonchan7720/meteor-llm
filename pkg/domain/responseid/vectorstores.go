@@ -1,13 +1,11 @@
 package responseid
 
 import (
-	"fmt"
 	"maps"
 	"net/http"
 	"slices"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
-	"github.com/nonchan7720/meteor-llm/pkg/domain/translate/pytext"
 )
 
 // VectorStores decides which vector stores of the providers a request may name, by the list of its caller's key
@@ -41,24 +39,18 @@ func (p VectorStores) Authorize(fields map[string]any, auth hook.UserAPIKeyAuth,
 	case !auth.VirtualKey || len(n.ids) == 0:
 		return nil
 	case len(auth.VectorStores) == 0:
-		return storeDenied("Key not allowed to access vector store. Tried to access %s. "+
-			"vector_store_deny_by_default is enabled and the key has no vector store grants", n.ids[0])
+		return notListedStore(n.ids[0], nil)
 	}
 	for _, id := range n.ids {
 		if !slices.Contains(auth.VectorStores, id) {
-			listed := make([]any, len(auth.VectorStores))
-			for i, s := range auth.VectorStores {
-				listed[i] = s
-			}
-			return storeDenied("User not allowed to access vector store. Tried to access %s. Only allowed to access %s", id, pytext.Repr(listed))
+			return notListedStore(id, auth.VectorStores)
 		}
 	}
 	return nil
 }
 
-func storeDenied(format string, args ...any) error {
-	return &hook.ProxyError{StatusCode: http.StatusUnauthorized, Message: fmt.Sprintf(format, args...),
-		Type: "key_vector_store_access_denied", Param: "vector_store"}
+func notListedStore(id string, listed []string) error {
+	return notListed("vector_store", "key_vector_store_access_denied", id, listed)
 }
 
 func malformedStores() error {
