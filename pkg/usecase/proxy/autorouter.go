@@ -146,7 +146,8 @@ func (s *Proxy) outputCeiling(group string) (int, bool) {
 // else that of the router's model info of the deployment (router_model_info): get_model_info of
 // its litellm_params.model, or of an Azure deployment with a base model (model_info's, else
 // litellm_params') that base model under azure/, with model_info's value in place of the row's
-// (one that is no integer is no limit). An unmapped model has none.
+// (one that is no integer is no limit). A limit general_settings.cost_map gives that model comes
+// before the catalog's, as a row registered in LiteLLM's cost map would. An unmapped model has none.
 func (s *Proxy) outputLimit(d llm.Deployment) *int {
 	if d.MaxOutputTokens != nil {
 		return d.MaxOutputTokens
@@ -157,6 +158,9 @@ func (s *Proxy) outputLimit(d llm.Deployment) *int {
 	model := litellmModel(d)
 	if base := cmp.Or(infoBaseModel(d), d.ParamsBaseModel); d.Provider == llm.ProviderAzure && base != "" {
 		model = "azure/" + strings.TrimPrefix(base, "azure/")
+	}
+	if limit := s.costs.SetOutputLimit(string(d.Provider), model); limit != nil {
+		return limit
 	}
 	info, ok := s.catalog().Lookup(model)
 	if !ok {

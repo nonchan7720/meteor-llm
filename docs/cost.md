@@ -8,7 +8,7 @@ LiteLLM のモデルコストマップを同梱しています（`pkg/domain/cos
 
 ## コストマップの上書き
 
-`general_settings.cost_map` に、LiteLLM のコストマップと同じ形式の行を書くと、同梱のコストマップに重ねます。ファイルのパス（JSON。名前が `.yaml` / `.yml` なら YAML。相対パスは作業ディレクトリから）でも、行をそのまま書いても構いません。LiteLLM の `register_model` と同じく、既にある行は書いたフィールドだけを置き換え（ほかのフィールドは同梱のまま）、ない行は追加します。追加する行には `litellm_provider`（`openai` / `anthropic` / `bedrock` / `bedrock_converse` / `azure`）が必要です。契約価格や、まだコストマップに無いモデルに使います（デプロイメントの単価のほうが優先です）。
+`general_settings.cost_map` に、LiteLLM のコストマップと同じ形式の行を書くと、同梱のコストマップに重ねます。ファイルのパス（JSON。名前が `.yaml` / `.yml` なら YAML。相対パスは作業ディレクトリから）でも、行をそのまま書いても構いません。LiteLLM の `register_model` と同じく、既にある行は書いたフィールドだけを置き換え（ほかのフィールドは同梱のまま）、ない行は追加します。追加する行には `litellm_provider`（`openai` / `anthropic` / `bedrock` / `bedrock_converse` / `azure`）が必要です。契約価格や、まだコストマップに無いモデルに使います（デプロイメントの単価のほうが優先です）。書いた `max_output_tokens` は、complexity router の[出力の上限](auto-router.md#送り先の呼び出し)にも使います。
 
 ```yaml
 general_settings:
@@ -24,7 +24,7 @@ general_settings:
 
 ## 計算
 
-モダリティ別のトークン単価（テキスト・音声・画像・動画の入力と出力、推論、モダリティ別のキャッシュ読み取りと明示キャッシュ（`cache_type: ephemeral`）、5 分 / 1 時間 / 30 分 / 12 時間のキャッシュ書き込み。単価の無いモダリティは LiteLLM と同じくテキストの単価で計算）、サービスティア（`priority` / `flex` など。応答が示したティアを優先）、プロンプト長の段階（`_above_200k_tokens` など）、Anthropic の `fast` と地域（`inference_geo`）、Bedrock の地域（`inference_geo`）とデプロイメントの `aws_region_name` のリージョン別単価（`bedrock/us-east-1/...` の行があればそれを使う）、OpenAI のデータレジデンシー（`eu.api.openai.com` など）の割増、Web 検索の回数課金に対応しています。プロバイダが usage に自分でコストを書いてきたとき（`usage.cost`。数値か `total_cost` を持つオブジェクト）は、LiteLLM と同じくその値を使います（デプロイメントが単価を設定しているときを除く）。モデル名はデプロイメントの `base_model`（`model_info` のもの。Chat Completions では `litellm_params` のものが先）、応答のモデル名（変換なしのとき）、上流のモデル名の順に探します。価格の分からないモデルのコストは 0 です。
+モダリティ別のトークン単価（テキスト・音声・画像・動画の入力と出力、推論、モダリティ別のキャッシュ読み取りと明示キャッシュ（`cache_type: ephemeral`）、5 分 / 1 時間 / 30 分 / 12 時間のキャッシュ書き込み。単価の無いモダリティは LiteLLM と同じくテキストの単価で計算）、サービスティア（`priority` / `flex` など。応答が示したティアを優先）、プロンプト長の段階（`_above_200k_tokens` など）、Anthropic の `fast` と地域（`inference_geo`）、Bedrock の地域（`inference_geo`）とデプロイメントの `aws_region_name` のリージョン別単価（`bedrock/us-east-1/...` の行があればそれを使う）、OpenAI のデータレジデンシー（`eu.api.openai.com` など）の割増、Web 検索の回数課金に対応しています。プロバイダが usage に自分でコストを書いてきたとき（`usage.cost`。数値か `total_cost` を持つオブジェクト）は、LiteLLM と同じくその値を使います（デプロイメントが単価を設定しているときを除く）。モデル名はデプロイメントの `base_model`（`model_info` のもの。Chat Completions では `litellm_params` のものが先）、応答のモデル名（変換なしのとき）、上流のモデル名の順に探します。価格の分からないモデルのコストは 0 です。応答キャッシュのヒットのログの `saved_cache_cost` は、LiteLLM と同じく `litellm_params` の `base_model` を見ずに計算します（[ヒットの請求](cache.md#ヒットの請求)の額には使います）。
 
 ## 割引・マージン
 

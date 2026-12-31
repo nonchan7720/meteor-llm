@@ -203,8 +203,9 @@ func (c *call) askCostBase(ctx context.Context, d llm.Deployment, cached bool) {
 
 // pricingBase is the base model a call's answer on d is priced under (get_base_model_from_metadata):
 // the call's litellm_params.base_model, which the router passes on a chat completion and on an auto
-// router's classifier call alone, else model_info.base_model; a cached answer has only the
-// metadata's. "" for none.
+// router's classifier call alone, else model_info.base_model; a cached answer, as LiteLLM prices it,
+// has only the metadata's. What a hit is charged is this proxy's own: a share of what the provider's
+// answer would have cost, so it is priced as an answer that is not cached. "" for none.
 func (c *call) pricingBase(d llm.Deployment, cached bool) string {
 	if !cached && (c.in.CallType == hook.CallTypeCompletion || c.classifies != nil) && d.ParamsBaseModel != "" {
 		return d.ParamsBaseModel

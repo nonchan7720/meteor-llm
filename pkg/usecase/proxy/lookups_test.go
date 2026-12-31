@@ -17,6 +17,7 @@ import (
 	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
 )
@@ -490,5 +491,91 @@ func TestCallLookupsAutoRouter(t *testing.T) {
 	lookupCall(t, svc, hook.CallTypeCompletion, `{"model":"smart-limit","messages":[{"role":"user","content":"hi"}]}`)
 	if want := []any{float64(16384)}; !slices.Equal(maxTokens, want) {
 		t.Errorf("max_tokens %v, want %v", maxTokens, want)
+	}
+}
+
+// A hit is charged a share of what the provider's answer cost, under the call's own base model, while
+// saved_cache_cost is priced as LiteLLM's proxy prices a hit: under model_info.base_model alone.
+func TestCacheHitChargedUnderTheCallsBaseModel(t *testing.T) {
+	t.Parallel()
+	const price = 0.0125 // 1000 input and 1000 output tokens of gpt-4o
+	params := llm.Deployment{ParamsBaseModel: "gpt-4o"}
+	info := llm.Deployment{ConfiguredModelInfo: map[string]any{"base_model": "gpt-4o"}}
+	cases := []struct {
+		name  string
+		d     llm.Deployment
+		share float64
+		saved float64
+	}{
+		{"litellm_params, charged", params, 1, 0},
+		{"litellm_params, half", params, 0.5, 0},
+		{"litellm_params, free", params, 0, 0},
+		{"model_info, charged", info, 1, price},
+		{"model_info, free", info, 0, price},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			d := c.d
+			d.ModelName, d.ID, d.Provider, d.UpstreamModel, d.BaseModel = "m", "m", llm.ProviderOpenAI, "my-deploy", "gpt-4o"
+			ds := llm.NewDeployments([]llm.Deployment{d})
+			rec := &recorder{}
+			cbs := callback.NewManager(slog.New(slog.DiscardHandler))
+			cbs.Add(rec, callback.EventBoth)
+			gw := &gateway{reply: reply(200, "application/json", `{"id":"c1","object":"chat.completion","model":"my-deploy",`+
+				`"choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],`+
+				`"usage":{"prompt_tokens":1000,"completion_tokens":1000,"total_tokens":2000}}`)}
+			r, err := router.New(ds.All(), router.DefaultSettings(), noWait)
+			if err != nil {
+				t.Fatal(err)
+			}
+			store := &memStore{m: map[string][]byte{}, ttls: map[string]time.Duration{}}
+			settings := responsecache.Settings{Mode: responsecache.ModeDefaultOn, CallTypes: responsecache.DefaultCallTypes,
+				MaxMessages: responsecache.DefaultMaxMessages, TTL: time.Minute}
+			e := &cacheEnv{env: &env{svc: proxy.New(ds, gw, nil, cbs, proxy.WithRouter(r), proxy.WithResponseCache(settings, store, c.share)),
+				gw: gw, rec: rec, cbs: cbs}, store: store}
+			const body = `{"model":"m","messages":[{"role":"user","content":"hi"}]}`
+			e.callAs(t, hook.CallTypeCompletion, "/v1/chat/completions", "k", body, nil)
+			store.wait(t, 1)
+			e.callAs(t, hook.CallTypeCompletion, "/v1/chat/completions", "k", body, nil)
+			if n := e.upstreamCalls(); n != 1 {
+				t.Fatalf("upstream calls = %d, want 1", n)
+			}
+			e.flush(t)
+			hit, miss := hitAndMiss(t, rec.successes)
+			if miss.ResponseCost != price || hit.ResponseCost != price*c.share || hit.SavedCacheCost != c.saved {
+				t.Errorf("miss %v, hit %v, saved %v; want %v, %v, %v", miss.ResponseCost, hit.ResponseCost, hit.SavedCacheCost,
+					price, price*c.share, c.saved)
+			}
+		})
+	}
+}
+
+// A tier's output limit is the one general_settings.cost_map gives the deployment's model, else the
+// model info's.
+func TestTierOutputLimitOfTheCostMap(t *testing.T) {
+	t.Parallel()
+	costs := cost.Default().With(map[string]map[string]any{
+		"my-ft":  {"litellm_provider": "openai", "max_output_tokens": json.Number("4096")},
+		"gpt-4o": {"input_cost_per_token": json.Number("0.1")},
+	})
+	for model, want := range map[string]float64{"my-ft": 4096, "gpt-4o": 16384, "gpt-unknown": 100000} {
+		t.Run(model, func(t *testing.T) {
+			t.Parallel()
+			up := &scripted{replies: []scriptedReply{{200, chatAnswer}}}
+			srv := httptest.NewServer(up)
+			t.Cleanup(srv.Close)
+			smart := llm.Deployment{ModelName: "smart", ID: "smart", Provider: llm.ProviderAutoRouter, UpstreamModel: "complexity_router",
+				ComplexityRouter: &llm.ComplexityRouter{Config: map[string]any{"classifier_type": "heuristic", "context_compaction": false,
+					"tiers": map[string]any{"SIMPLE": "t", "MEDIUM": "t", "COMPLEX": "t", "REASONING": "t"}}}}
+			e := systemOneEnvWith(t, srv, router.DefaultSettings(), []proxy.Option{proxy.WithCostMap(costs)}, smart,
+				llm.Deployment{ModelName: "t", ID: "t", Provider: llm.ProviderOpenAI, UpstreamModel: model, APIBase: "/v1"})
+			if _, err := e.create(t, hook.CallTypeCompletion, `{"model":"smart","messages":[{"role":"user","content":"hi"}],"max_tokens":100000}`); err != nil {
+				t.Fatal(err)
+			}
+			if got := up.requests(); len(got) != 1 || got[0].body["max_tokens"] != want {
+				t.Errorf("sent %+v, want max_tokens %v", got, want)
+			}
+		})
 	}
 }

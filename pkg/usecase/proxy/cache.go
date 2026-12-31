@@ -470,9 +470,11 @@ func (c *call) cacheHitLog(p *callback.StandardLoggingPayload) {
 	}
 }
 
-// fullPrice is what the call's response would have cost had the provider answered it.
+// fullPrice is what the call's response would have cost had the provider answered it, as LiteLLM's
+// proxy prices a hit: under the base model a cached answer has (pricingBase), not the call's
+// litellm_params.base_model. A hit's charge (hitShare) is a share of the price under the call's own.
 func (c *call) fullPrice() (float64, bool) {
-	r, ok := c.recordOf(c.response, true)
+	r, ok := c.recordOf(c.response, true, c.pricingBase(c.deployment, true))
 	if !ok {
 		return 0, false
 	}

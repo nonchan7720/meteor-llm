@@ -100,6 +100,26 @@ func pyTruthy(v any) bool {
 	return true
 }
 
+// SetOutputLimit is the max_output_tokens of the rows laid over the bundled map (With) for the
+// provider's model; nil when none of them is the model's, or it has no limit. A row needs no prices
+// to give one.
+func (m *Map) SetOutputLimit(provider, model string) *int {
+	if m == nil {
+		return nil
+	}
+	for _, key := range candidates(provider, model) {
+		r := m.rows[key]
+		// a bundled row nothing was laid over is the bundled map's own
+		if r == nil || r == Default().rows[key] || !ofProvider(provider, r.Provider) {
+			continue
+		}
+		if r.MaxOutputTokens != nil {
+			return r.MaxOutputTokens
+		}
+	}
+	return nil
+}
+
 // IntLimit is a token limit of a model's info as an int, as a check of isinstance(limit, int)
 // takes it: a number written as an integer; nil for any other value (a float, a string, none), or
 // one past an int.

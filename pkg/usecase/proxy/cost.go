@@ -107,12 +107,12 @@ func (c *call) api() cost.API {
 // record is resp, a response of the call in the client's format, as the call is priced: false when
 // nothing of it is (the call was refused before it was sent, or nothing prices calls).
 func (c *call) record(resp map[string]any) (cost.Record, bool) {
-	return c.recordOf(resp, c.cache.hit)
+	return c.recordOf(resp, c.cache.hit, c.pricingBase(c.deployment, false))
 }
 
-// recordOf is record, of a response served from the cache when cached: LiteLLM prices a hit afresh,
-// not by the cost the stored answer was given.
-func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
+// recordOf is record under the base model base ("" for none), of a response served from the cache when
+// cached: LiteLLM prices a hit afresh, not by the cost the stored answer was given.
+func (c *call) recordOf(resp map[string]any, cached bool, base string) (cost.Record, bool) {
 	if resp == nil || c.refused || c.s.costs == nil {
 		return cost.Record{}, false
 	}
@@ -125,7 +125,7 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	// provider says answered (a translated response names the model asked for), else the one it
 	// was sent
 	var models []string
-	if base := c.pricingBase(d, cached); base != "" {
+	if base != "" {
 		models = append(models, base)
 	}
 	switch model, _ := resp["model"].(string); {

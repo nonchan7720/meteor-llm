@@ -1,6 +1,9 @@
 package cost
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestRuntimeLookup(t *testing.T) {
 	t.Parallel()
@@ -37,5 +40,35 @@ func TestInheritsRates(t *testing.T) {
 		if got := InheritsRates(c.prices, c.modelInfo); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
+	}
+}
+
+func TestSetOutputLimit(t *testing.T) {
+	t.Parallel()
+	m := Default().With(map[string]map[string]any{
+		"my-ft":              {"litellm_provider": "openai", "max_output_tokens": json.Number("4096")},
+		"azure/my-deploy":    {"litellm_provider": "azure", "max_output_tokens": json.Number("100")},
+		"no-limit":           {"litellm_provider": "openai"},
+		"gpt-4o":             {"max_output_tokens": json.Number("50")},
+		"anthropic.my-model": {"litellm_provider": "bedrock_converse", "max_output_tokens": json.Number("7")},
+	})
+	for _, c := range []struct {
+		provider, model string
+		want            int
+	}{
+		{"openai", "openai/my-ft", 4096}, {"openai", "my-ft", 4096}, {"openai", "openai/gpt-4o", 50},
+		{"azure", "azure/my-deploy", 100}, {"bedrock", "bedrock/converse/us.anthropic.my-model", 7},
+		{"azure", "azure/my-ft", 0}, {"openai", "openai/no-limit", 0}, {"openai", "openai/gpt-4o-mini", 0}, {"openai", "openai/none", 0},
+	} {
+		got := 0
+		if n := m.SetOutputLimit(c.provider, c.model); n != nil {
+			got = *n
+		}
+		if got != c.want {
+			t.Errorf("%s %s: %d, want %d", c.provider, c.model, got, c.want)
+		}
+	}
+	if n := (*Map)(nil).SetOutputLimit("openai", "gpt-4o"); n != nil {
+		t.Errorf("no map: %d", *n)
 	}
 }
