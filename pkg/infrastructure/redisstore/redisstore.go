@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/nonchan7720/meteor-llm/pkg/infrastructure/redisconn"
 )
 
 // Options are how to reach the Redis.
@@ -71,9 +73,8 @@ func New(o Options, opts ...Option) (*Store, error) {
 	var ro *redis.Options
 	if o.URL != "" {
 		var err error
-		if ro, err = redis.ParseURL(o.URL); err != nil {
-			// the error may show the URL, and so its password
-			return nil, errors.New("the Redis URL cannot be read: it is redis://user:password@host:port/db (or rediss://), a % in the password written as %25")
+		if ro, err = redisconn.ParseURL(o.URL); err != nil {
+			return nil, err
 		}
 		if ro.Username == "" {
 			ro.Username = o.Username
@@ -94,6 +95,7 @@ func New(o Options, opts ...Option) (*Store, error) {
 	// a caller's deadline (the 2 s ping at start) bounds the call, not only the timeouts above
 	ro.ContextTimeoutEnabled = true
 	s := &Store{client: redis.NewClient(ro), namespace: o.Namespace, log: slog.New(slog.DiscardHandler), now: time.Now}
+	redisconn.HidePassword(s.client)
 	for _, opt := range opts {
 		opt(s)
 	}
