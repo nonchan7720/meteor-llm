@@ -442,3 +442,102 @@ func TestExtraBodyOfATranslatedCall(t *testing.T) {
 		t.Errorf("one's own: sent %v", sent)
 	}
 }
+
+// However a call ends, no log of it and no spend record holds a credential the client wrote in its body, in
+// its extra_body or on a fallback, or the administrator on a fallback of the config.
+func TestOwnCredentialsAreInNoLog(t *testing.T) {
+	t.Parallel()
+	const credentials = `"api_key":"SECRET-key","api_base":"https://user:SECRET-password@own.test/SECRET-path?sig=SECRET-query",` +
+		`"base_url":"https://user:SECRET-password@own.test/v1","aws_access_key_id":"SECRET-id","aws_secret_access_key":"SECRET-aws",` +
+		`"aws_session_token":"SECRET-session","aws_bearer_token_bedrock":"SECRET-bearer","azure_ad_token":"SECRET-ad","client_secret":"SECRET-client",` +
+		`"azure_password":"SECRET-pass","vertex_credentials":{"private_key":"SECRET-vertex"},"zen_api_key":"SECRET-zen","organization":"SECRET-org",` +
+		`"headers":{"Authorization":"Bearer SECRET-header"},"extra_headers":{"x-own":"SECRET-extra"},` +
+		`"litellm_params":{"api_key":"SECRET-params"},"optional_params":{"api_key":"SECRET-optional"},"proxy_server_request":{"body":{"api_key":"SECRET-request"}}`
+	inputs := map[hook.CallType]string{
+		hook.CallTypeResponses:         `"input":"x"`,
+		hook.CallTypeAnthropicMessages: `"max_tokens":5,"messages":[{"role":"user","content":"x"}]`,
+		hook.CallTypeCompletion:        `"messages":[{"role":"user","content":"x"}]`,
+	}
+	bodies := map[string]string{
+		"body":              credentials,
+		"extra_body":        `"extra_body":{` + credentials + `}`,
+		"fallbacks":         `"fallbacks":[{"model":"%",` + credentials + `}]`,
+		"extra_body of one": `"fallbacks":[{"model":"%","extra_body":{` + credentials + `}}]`,
+		"by group":          `"fallbacks":[{"%":[{"model":"%",` + credentials + `}]}]`,
+		"override":          `"router_settings_override":{"fallbacks":[{"%":[{"model":"%",` + credentials + `}]}]}`,
+		"config":            `"temperature":1`,
+	}
+	blocks := &guard{base: guardrail.Base{Name: "g", DefaultOn: true, Mode: guardrail.Mode{guardrail.PreCall}}, apply: func(guardrail.Inputs, guardrail.InputType) (guardrail.Inputs, error) {
+		return guardrail.Inputs{}, &hook.HTTPError{StatusCode: 400, Detail: "blocked"}
+	}}
+	failed := reply(500, "application/json", `{"error":{"message":"boom"}}`)
+	answered := reply(200, "application/json", `{"id":"r","output":[],"content":[],"choices":[],"usage":{"input_tokens":1,"output_tokens":1,"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	for outcome, tc := range map[string]struct {
+		reply func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error)
+		more  string
+		gs    []guardrail.Guardrail
+	}{
+		"answered":      {reply: answered},
+		"fallen back":   {reply: replies(failed, answered)},
+		"failed":        {reply: failed},
+		"failed stream": {reply: failed, more: `,"stream":true`},
+		"unreachable": {reply: func(context.Context, llm.UpstreamRequest) (*llm.UpstreamResponse, error) {
+			return nil, errors.New("connection refused")
+		}},
+		"blocked":        {reply: answered, gs: []guardrail.Guardrail{blocks}},
+		"wrong type":     {reply: answered, more: `,"timeout":"SECRET-timeout","num_retries":"SECRET-retries"`},
+		"no such model":  {reply: answered, more: `,"model":"nope"`},
+		"wrong fallback": {reply: failed, more: `,"context_window_fallbacks":[7]`},
+	} {
+		for ct, input := range inputs {
+			for _, model := range []string{"gpt", "bedrock"} {
+				for at, body := range bodies {
+					settings := router.DefaultSettings()
+					settings.NumRetries, settings.DisableCooldowns = 0, true
+					if at == "config" {
+						hop := map[string]any{}
+						if err := json.Unmarshal([]byte(`{"model":"`+model+`",`+credentials+`}`), &hop); err != nil {
+							t.Fatal(err)
+						}
+						var err error
+						if settings.Fallbacks, err = router.ParseFallbacks([]any{map[string]any{model: []any{hop}}}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					ds := []llm.Deployment{
+						{ModelName: "gpt", ID: "gpt-dep", Provider: llm.ProviderOpenAI, UpstreamModel: "gpt-4o", APIKey: "dep"},
+						{ModelName: "bedrock", ID: "bedrock-dep", Provider: llm.ProviderBedrock, UpstreamModel: "anthropic.claude-3-haiku-20240307-v1:0", APIKey: "dep"},
+					}
+					r, err := router.New(ds, settings, noWait)
+					if err != nil {
+						t.Fatal(err)
+					}
+					q := &batches{}
+					tracker := spend.NewTracker(spend.NewMemory(), spend.WithQueue(q), spend.WithFlushInterval(time.Hour), spend.WithLogger(slog.New(slog.DiscardHandler)))
+					e := newEnv(t)
+					e.gw.reply = tc.reply
+					e.svc = proxy.New(llm.NewDeployments(ds), e.gw, tc.gs, e.cbs, proxy.WithRouter(r), proxy.WithSpend(tracker, spend.DefaultHeaders()))
+					name := strings.Join([]string{outcome, string(ct), model, at}, ", ")
+					_ = e.svc.Create(t.Context(), proxy.CallInput{CallType: ct, Header: costHeader(),
+						Body: []byte(`{"model":"` + model + `",` + input + `,` + strings.ReplaceAll(body, "%", model) + tc.more + `}`)}, httptest.NewRecorder())
+					if err := tracker.Close(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					e.flush(t)
+					events := slices.Concat(e.rec.successes, e.rec.failures)
+					if len(events) == 0 {
+						t.Errorf("%s: not logged", name)
+					}
+					for _, ev := range events {
+						if b, err := json.Marshal(ev.Payload); err != nil || strings.Contains(string(b), "SECRET") {
+							t.Errorf("%s: logged %s %v", name, b, err)
+						}
+					}
+					if b, err := json.Marshal(q.published); err != nil || strings.Contains(string(b), "SECRET") {
+						t.Errorf("%s: published %s %v", name, b, err)
+					}
+				}
+			}
+		}
+	}
+}
