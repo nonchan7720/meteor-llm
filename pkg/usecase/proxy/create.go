@@ -1079,7 +1079,12 @@ func (c *call) providerError(resp *llm.UpstreamResponse) error {
 		svc.Header.Del("Retry-After")
 	}
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.bridge == nil && provider == llm.ProviderAzure {
+		code := svc.ProviderCode()
 		azureError(svc)
+		if c.deployment.AzureModel {
+			// the openai SDK's error, which LiteLLM logs with the provider's code
+			svc.Code = cmp.Or(svc.Code, code)
+		}
 	}
 	if svc, ok := errors.AsType[*hook.ServiceError](err); ok && c.sys != nil {
 		// LiteLLM maps the provider's error to its exception, which the client gets in the proxy's
@@ -1324,7 +1329,7 @@ func (c *call) fail(ctx context.Context, w Sink, err error) error {
 		// the failure of a stream, answered before its output: LiteLLM answers it with the stream's
 		// logging object, which the stream's start gave a breakdown of zeros
 		c.streamFailed = true
-		setHeaders(w.Header(), cost.StreamHeaders())
+		c.streamCostHeaders(w.Header())
 	case c.stored:
 		// a call that generates nothing: LiteLLM breaks its cost of 0 down (_ZERO_COST_BREAKDOWN)
 		setHeaders(w.Header(), cost.FailedHeaders())
@@ -1453,6 +1458,9 @@ func (c *call) payload(in callback.PayloadInput) *callback.StandardLoggingPayloa
 	p.BuiltInToolsParams = c.builtInTools.Logged()
 	if c.deployment.AzureModel && in.Provider != "" {
 		p.Model = c.deployment.Model()
+		if svc, ok := errors.AsType[*hook.ServiceError](in.Err); ok && p.ErrorInformation.LLMProvider != nil && *p.ErrorInformation.LLMProvider == in.Provider {
+			p.ErrorInformation.LLMProvider = new(svc.Service)
+		}
 		if in.Err != nil || c.req.Stream || c.in.CallType != hook.CallTypeAnthropicMessages {
 			// the answer of a Messages call names the model with the provider it was called through
 			p.HiddenParams.LiteLLMModelName = callback.OptionalString(p.Model)

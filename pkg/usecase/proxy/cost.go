@@ -163,6 +163,10 @@ func (c *call) recordOf(resp map[string]any, cached bool) (cost.Record, bool) {
 	r := cost.Record{
 		API: api, Provider: string(d.Provider), Models: models, BaseModel: d.BaseModel, Request: req, Response: resp, APIBase: c.apiBase(),
 	}
+	if !c.req.Stream {
+		// LiteLLM prices the answer of a Responses API call as of the provider the model's name begins with
+		r.Provider = string(d.ErrorProvider(c.in.CallType))
+	}
 	if len(d.Prices) > 0 {
 		r.Deployment, r.Prices = d.ID, d.Prices
 	}
@@ -219,6 +223,15 @@ func (c *call) costHeaders(h http.Header) {
 		return
 	}
 	setHeaders(h, priced.Headers())
+}
+
+// streamCostHeaders sets the cost headers of a stream that starts: none when nothing can price the deployment's calls
+// (see cost.Map.Unmapped).
+func (c *call) streamCostHeaders(h http.Header) {
+	if d := c.deployment; d.AzureModel && len(d.Prices) == 0 && c.s.costs != nil && c.s.costs.Unmapped(d.UpstreamModel, d.BaseModel) {
+		return
+	}
+	setHeaders(h, cost.StreamHeaders())
 }
 
 func setHeaders(h http.Header, headers []cost.Header) {

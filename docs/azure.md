@@ -29,6 +29,7 @@ model_list:
 - LiteLLM との違い: `azure/responses/<デプロイメント>` の Messages API は Responses API へ送りますが、LiteLLM は Chat Completions 変換の後に Responses API へブリッジするため、上流に送るツールの `strict` などの細部と、ストリームの `message_delta` が少し違います。ほかの違いは `pkg/domain/translate/azurechat` のパッケージ文書にあります。
 - Cohere と Mistral のモデル（LiteLLM のコスト表に載っている名前。`azure/mistral-large-latest`、`azure/command-a-03-2025` など）は、LiteLLM と同じく OpenAI のクライアントの形で送ります。Chat Completions は `<api_base>/chat/completions`、Responses API と Messages API は `<api_base>/responses` へ、`Authorization: Bearer <api_key>` で送り、モデル名は `azure/` を付けたままです。
   - `api_version` や Entra ID の設定は使いません。`api_base` と `api_key` を必ず書いてください。なければ起動時のエラーにします。LiteLLM は、`api_base` がないとキーを OpenAI へ送り、`api_key` がないと `OPENAI_API_KEY` を `api_base` へ送ります。
+  - コスト: LiteLLM と同じく、ストリームでない Responses API は Azure の行で、それ以外は OpenAI の行で計算します。`azure/mistral-large-latest` は Azure の行しかないので、ほかの呼び出しとストリームのコストは 0 です。正しく数えるには `base_model`（`mistral/mistral-large-latest` など）か単価を設定してください。
   - LiteLLM は、Responses API と Messages API のストリームをプロバイダにはストリームなしで頼み、答えを受け取ってからイベントに分けて返します。meteor-llm は、プロバイダからストリームで受け取って返します。
 - まだ対応していないもの: `count_tokens`（400）、`azure_ad_token` の `oidc/` と `azure_username` / `azure_password`（起動時にエラー）、Azure AI Foundry のモデル（`azure_ai/`）。
 - 実機テストはありません（無料の API キーがなく、個人と組織でデプロイメントの形も違うため）。代わりに、LiteLLM 自身を公式イメージで動かして作った期待値（送る URL・ヘッダ・ボディと返す応答・エラー）と、`mise run test:compat` での LiteLLM との突き合わせで確かめています。

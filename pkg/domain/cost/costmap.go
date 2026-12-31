@@ -102,6 +102,12 @@ func (m *Map) AzureThroughOpenAI(model string) bool {
 	return r != nil && r.Provider == "mistral"
 }
 
+// Unmapped is whether LiteLLM can price no call to an azure/ model it calls through its OpenAI provider, not even at 0:
+// its Router registers each model it has no row of, but the row of this one is another provider's.
+func (m *Map) Unmapped(azureModel, base string) bool {
+	return m.rows[azureModel] != nil && m.baseRow("openai", "", base) == nil
+}
+
 // providerRows are the litellm_provider values of the rows that price a provider's models.
 var providerRows = map[string][]string{
 	"openai":    {"openai"},
