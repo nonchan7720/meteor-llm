@@ -45,6 +45,18 @@ func (f CostSpendFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, e
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.CostSpendMutation", m)
 }
 
+// The ResponseItemFunc type is an adapter to allow the use of ordinary
+// function as ResponseItem mutator.
+type ResponseItemFunc func(context.Context, *ent.ResponseItemMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ResponseItemFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ResponseItemMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ResponseItemMutation", m)
+}
+
 // The VirtualKeyFunc type is an adapter to allow the use of ordinary
 // function as VirtualKey mutator.
 type VirtualKeyFunc func(context.Context, *ent.VirtualKeyMutation) (ent.Value, error)

@@ -16,8 +16,18 @@ import (
 // gcmPrefix marks what is encrypted with AES-256-GCM (V2_GCM_PREFIX).
 const gcmPrefix = "v2:gcm:"
 
-// ownKeyContext is what a signing key's own key is derived for.
-const ownKeyContext = "meteor-llm response id with escaped owner"
+// ownKeyContext and itemKeyContext are what the keys of a signing key are derived for.
+const (
+	ownKeyContext  = "meteor-llm response id with escaped owner"
+	itemKeyContext = "meteor-llm response item id"
+)
+
+// keyed is the HMAC-SHA256 of text.
+func keyed(key []byte, text string) [sha256.Size]byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(text))
+	return [sha256.Size]byte(mac.Sum(nil))
+}
 
 // nonceSize is XSalsa20-Poly1305's.
 const nonceSize = 24
@@ -28,7 +38,9 @@ type sealer struct {
 	keys [][sha256.Size]byte
 	// ownKeys are derived from the signing keys for what LiteLLM must not read or write
 	ownKeys [][sha256.Size]byte
-	aesGCM  bool
+	// itemKeys are derived from the signing keys to hash the ids of items (see Item)
+	itemKeys [][sha256.Size]byte
+	aesGCM   bool
 	// random fills a nonce
 	random func([]byte)
 }
@@ -39,9 +51,8 @@ func newSealer(signingKeys []string, aesGCM bool) sealer {
 	for _, k := range signingKeys {
 		if k != "" {
 			s.keys = append(s.keys, sha256.Sum256([]byte(k)))
-			mac := hmac.New(sha256.New, []byte(k))
-			mac.Write([]byte(ownKeyContext))
-			s.ownKeys = append(s.ownKeys, [sha256.Size]byte(mac.Sum(nil)))
+			s.ownKeys = append(s.ownKeys, keyed([]byte(k), ownKeyContext))
+			s.itemKeys = append(s.itemKeys, keyed([]byte(k), itemKeyContext))
 		}
 	}
 	return s
