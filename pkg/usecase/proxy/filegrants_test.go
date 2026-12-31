@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
+	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responsecache"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/responseid"
 	"github.com/nonchan7720/meteor-llm/pkg/usecase/proxy"
@@ -131,5 +132,38 @@ func TestCachedFilesWithoutSecurity(t *testing.T) {
 	}
 	if e.sent() != 1 {
 		t.Errorf("sent %d times: the cached answer is not given", e.sent())
+	}
+}
+
+// A file an auto router's tier or a fallback of the operator's names is not asked of the caller's key, one the client
+// names there is, whatever else the client says.
+func TestFilesOfTheOperators(t *testing.T) {
+	t.Parallel()
+	const named = `"tools":[{"type":"code_interpreter","container":{"type":"auto","file_ids":["file_company"]}}]`
+	tools := map[string]any{"tools": codeIn(map[string]any{"type": "auto", "file_ids": []any{"file_company"}})}
+	security := proxy.WithResponseIDSecurity(responseid.New(responseid.Settings{SigningKeys: []string{"sk-master"}, Items: &itemStore{}, DenyFiles: true}))
+	bob := hook.UserAPIKeyAuth{APIKeyHash: "bob", VirtualKey: true}
+	denied := func(err error) bool {
+		refusal, _ := errors.AsType[*hook.ProxyError](err)
+		return refusal != nil && refusal.Type == "key_file_access_denied"
+	}
+	for _, provider := range []llm.Provider{llm.ProviderOpenAI, llm.ProviderAzure} {
+		e := operatedEnv(t, tiered(provider, tools), nil, nil, security)
+		e.gw.reply = reply(200, "application/json", storedReply)
+		if _, err := e.as(bob, `{"model":"smart","input":"hi"}`); err != nil {
+			t.Errorf("%s: %v", provider, err)
+		}
+		if _, err := e.as(bob, `{"model":"smart","input":"hi",`+named+`}`); !denied(err) || e.sent() != 1 {
+			t.Errorf("%s: the client names the file: sent %d times, %v", provider, e.sent(), err)
+		}
+	}
+	for _, target := range []string{"gpt-az", "gpt"} {
+		for fields, sent := range map[string]int{"": 2, `,"metadata":{"x":"file_company"}`: 2, "," + named: 0, `,"fallbacks":[{"model":"gpt",` + named + `}]`: 0} {
+			e := operatedEnv(t, azureDeployments, []any{map[string]any{"gpt": []any{map[string]any{"model": target, "tools": tools["tools"]}}}}, nil, security)
+			e.gw.reply = replies(reply(500, "application/json", `{"error":{"message":"down"}}`), reply(200, "application/json", storedReply))
+			if _, err := e.as(bob, `{"model":"gpt","input":"x"`+fields+`}`); denied(err) != (sent == 0) || !denied(err) && err != nil || e.sent() != sent {
+				t.Errorf("to %s%s: sent %d times, want %d: %v", target, fields, e.sent(), sent, err)
+			}
+		}
 	}
 }

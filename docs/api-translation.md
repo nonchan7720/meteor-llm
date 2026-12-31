@@ -121,7 +121,7 @@ OpenAI・Azure の `code_interpreter`・`shell` と、Anthropic のコード実�
 | Anthropic のコード実行が作ったファイル（`source.file_id`、`container_upload.file_id`、`input_file.file_id` など） | 送る | 403 | 送る |
 
 - `extra_body` の中と、リクエストの `fallbacks` などが上書きする値も同じように調べます。すべての API の呼び出し（トークン数を数える `POST /v1/messages/count_tokens` も）が対象です。`POST /v1/systemone` だけは、`state` も `questions` もクライアントのデータでしかないので調べません。
-- 運用者が `router_settings.fallbacks` などに書いたコンテナは調べません。その呼び出しをした人の記録にもしません。
+- 運用者が `router_settings.fallbacks` などや、オートルーターの `tiers` の `litellm_params` に書いたコンテナは調べません。その呼び出しをした人の記録にもしません。そこに書いた `previous_response_id` を続けた呼び出しのコンテナも記録しません。
 - 過去の呼び出しのコンテナは、OpenAI が次の `container: {"type": "auto"}` で使い回すことがあります。替えた ID は meteor-llm が作ったもので、プロバイダには該当するコンテナがありません。キーを作り直しても、履歴を送り返して会話を続けられます。
 - 応答の `code_interpreter_call`・`shell_call`・引用（`container_file_citation`）のコンテナと、Messages API の `container`、コード実行の結果にあるファイルを、応答の項目と同じ表 `response_items` に同じ形（ID のハッシュ、持ち主、時刻）で記録します。書き込みは、項目の分と合わせて応答ごとに 1 回です。応答の `tools` がそのまま返す ID と、記録がないままリクエストが指定した ID は記録しません。
 - 応答の取得（`GET`）とキャンセルでは、応答の `tools` が ID で指すコンテナを記録しません。記録するのは、プロバイダが選んだコンテナ（`{"type": "auto"}`・`{"type": "container_auto"}`）か、バックグラウンドの応答のコンテナだけです。応答の項目もコンテナも、読んだ人ではなく、その応答を作った人のものとして記録します（チームの別の人や管理者が先に読んでも同じです）。作った人が分からない応答（暗号化していない ID）からは何も記録しません。

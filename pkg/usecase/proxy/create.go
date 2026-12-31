@@ -145,6 +145,10 @@ type call struct {
 	// deployment that stores any
 	items responseid.Output
 	notes
+	// ownNotes are the notes of the request itself, once an attempt added its own to them
+	ownNotes *notes
+	// tierFields are the fields of the request an auto router's tier set (see pinTierParams)
+	tierFields map[string]any
 	// standIns are the ids the proxy wrote in place of the containers of earlier calls that are not the caller's
 	standIns     map[string]bool
 	itemsRefusal error
@@ -330,9 +334,7 @@ func (c *call) attempt(ctx context.Context, d llm.Deployment, params map[string]
 	if c.itemsRefusal != nil && d.StoresResponses() {
 		return nil, router.Final(c.itemsRefusal)
 	}
-	for _, h := range clientHops(ctx) {
-		c.add(h.notes)
-	}
+	c.startNotes(ctx)
 	c.betas = nil
 	if d.Provider == llm.ProviderLocalJev {
 		// the call's own checks run while its chat calls answer it (they run none of their own). Their
@@ -458,8 +460,10 @@ func (c *call) routerCall(ctx context.Context) (router.Call, error) {
 		if err != nil {
 			return call, badRequest(name + ": " + err.Error())
 		}
-		if err := l.EachTarget(func(t *router.Target) error { return c.authorizeHop(ctx, t) }); err != nil {
-			return call, err
+		if _, operators := c.tierFields[name]; !operators {
+			if err := l.EachTarget(func(t *router.Target) error { return c.authorizeHop(ctx, t) }); err != nil {
+				return call, err
+			}
 		}
 		*dst = &l
 	}
@@ -695,6 +699,7 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 	for _, k := range proxyOnlyFields {
 		delete(body, k)
 	}
+	operators, clients := c.fieldsOf(ctx, body, params)
 	if c.bridge == nil && c.in.CallType == hook.CallTypeResponses {
 		c.comparesUpstream(body)
 		// no parameter of LiteLLM's
@@ -719,7 +724,6 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 			body["stream"] = true
 		}
 	}
-	given := c.operatorNames(ctx, params)
 	rewritten := c.bridge != nil
 	if c.deployment.Provider == llm.ProviderAzure && c.deployment.API(c.in.CallType) == llm.ProviderOpenAI {
 		// what Azure's Responses API refuses, as LiteLLM leaves it out
@@ -732,7 +736,11 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 	// what was made of the client's body can name what the body did not say it does: an item by the id of its own, a
 	// file by a URL, or what a tool keeps in a field that is raised. Converse has no containers, files and vector
 	// stores, and the arguments of a call are any names there.
-	if rewritten && c.upstreamPath() != llm.BedrockConversePath {
+	if c.upstreamPath() == llm.BedrockConversePath {
+		return json.Marshal(body)
+	}
+	given := textsOf(operators)
+	if rewritten {
 		if err := c.s.vectorStores.Authorize(body, c.req.Auth, c.dropsParamsWith(params), false, given); err != nil {
 			return nil, router.Final(err)
 		}
@@ -741,6 +749,7 @@ func (c *call) upstreamBody(ctx context.Context, params map[string]any) ([]byte,
 			return nil, router.Final(cmp.Or(err, items))
 		}
 	}
+	c.noteOperators(operators, clients, body, given)
 	return json.Marshal(body)
 }
 

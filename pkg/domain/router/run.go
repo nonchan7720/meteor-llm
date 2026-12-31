@@ -125,8 +125,9 @@ type Attempting struct {
 	// Recoverable is whether a retry or a fallback may still take over if the attempt fails:
 	// LiteLLM holds back a stream's events until its output only then.
 	Recoverable bool
-	// Tags are those of the fallback targets whose parameters the attempt is sent with.
-	Tags []any
+	// Tags are those of the fallback targets that gave the parameters the attempt is sent with, by parameter: none for
+	// a target without one.
+	Tags map[string]any
 }
 
 type attemptingKey struct{}
@@ -200,8 +201,8 @@ type level struct {
 	group  string
 	order  *int
 	params map[string]any
-	// tags are those of the targets the parameters are of
-	tags   []any
+	// tags are those of the targets the parameters are of, by parameter
+	tags   map[string]any
 	depth  int
 	pinned string
 	// named is the deployment the call names, where group is its id and no group (see Call.Named)
@@ -404,8 +405,13 @@ func (r *Router) runFallbacks(ctx context.Context, w *walk, lv level, steps []st
 			}
 			maps.Copy(merged, s.Params)
 			params = merged
-			if s.Tag != nil {
-				tags = append(slices.Clip(tags), s.Tag)
+			if tags = maps.Clone(tags); tags == nil {
+				tags = map[string]any{}
+			}
+			for k := range s.Params {
+				if tags[k] = s.Tag; s.Tag == nil {
+					delete(tags, k)
+				}
 			}
 		}
 		hop++
