@@ -283,7 +283,7 @@ func (c *call) autoRoute(ctx context.Context, w Sink) error {
 	c.routedGroup = d.Group
 	c.rawModelName = ar.Config.ReturnRawModelName
 	c.req.RoutingDecision = d.Record
-	pinTierParams(c.in.CallType, c.req.Body, d.Params)
+	c.tierFields = pinTierParams(c.in.CallType, c.req.Body, d.Params)
 	if dep, ok := c.s.deployments.Find(d.Group); ok {
 		c.deployment = dep
 	}
@@ -336,10 +336,11 @@ func surfaceOf(ct hook.CallType) complexityrouter.Surface {
 
 // pinTierParams lays the tier's parameters over the request (_pin_tier_params): the output limit
 // under the API's name (max_output_tokens for the Responses API), which replaces the caller's
-// limits, and a reasoning effort, which replaces the caller's thinking and efforts.
-func pinTierParams(ct hook.CallType, body, params map[string]any) {
+// limits, and a reasoning effort, which replaces the caller's thinking and efforts. It returns the
+// fields of the body that are the tier's now.
+func pinTierParams(ct hook.CallType, body, params map[string]any) map[string]any {
 	if len(params) == 0 {
-		return
+		return nil
 	}
 	params = deepCopy(params)
 	if limit, ok := params["max_tokens"]; ok && ct == hook.CallTypeResponses {
@@ -363,6 +364,7 @@ func pinTierParams(ct hook.CallType, body, params map[string]any) {
 		}
 	}
 	maps.Copy(body, params)
+	return params
 }
 
 // answersAsAsked reports whether the response names the model the client asked for
