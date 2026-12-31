@@ -2,18 +2,24 @@ package config
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nonchan7720/meteor-llm/pkg/domain/cost"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/llm"
 	"github.com/nonchan7720/meteor-llm/pkg/domain/router"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // responsesAPICheck is the pre-call check that keeps a previous_response_id on its deployment.
@@ -39,24 +45,25 @@ func (rs RouterSettings) unsupportedChecks() []string {
 
 // RouterSettings are the settings of the router (router_settings), LiteLLM's names.
 type RouterSettings struct {
-	RoutingStrategy        string                    `yaml:"routing_strategy"`
-	NumRetries             *int                      `yaml:"num_retries"`
-	MaxFallbacks           *int                      `yaml:"max_fallbacks"`
-	AllowedFails           *int                      `yaml:"allowed_fails"`
-	CooldownTime           Number                    `yaml:"cooldown_time"`
-	DisableCooldowns       Flag                      `yaml:"disable_cooldowns"`
-	RetryAfter             Number                    `yaml:"retry_after"`
-	Fallbacks              []any                     `yaml:"fallbacks"`
-	DefaultFallbacks       []string                  `yaml:"default_fallbacks"`
-	ContextWindowFallbacks []any                     `yaml:"context_window_fallbacks"`
-	ContentPolicyFallbacks []any                     `yaml:"content_policy_fallbacks"`
-	RetryPolicy            map[string]int            `yaml:"retry_policy"`
-	ModelGroupRetryPolicy  map[string]map[string]int `yaml:"model_group_retry_policy"`
-	AllowedFailsPolicy     map[string]int            `yaml:"allowed_fails_policy"`
+	RoutingStrategy string `yaml:"routing_strategy"`
+	// The numbers are kept as written, as LiteLLM's router keeps them (see lenient and strict).
+	NumRetries             yaml.Node                       `yaml:"num_retries"`
+	MaxFallbacks           yaml.Node                       `yaml:"max_fallbacks"`
+	AllowedFails           yaml.Node                       `yaml:"allowed_fails"`
+	CooldownTime           yaml.Node                       `yaml:"cooldown_time"`
+	DisableCooldowns       Flag                            `yaml:"disable_cooldowns"`
+	RetryAfter             yaml.Node                       `yaml:"retry_after"`
+	Fallbacks              []any                           `yaml:"fallbacks"`
+	DefaultFallbacks       []string                        `yaml:"default_fallbacks"`
+	ContextWindowFallbacks []any                           `yaml:"context_window_fallbacks"`
+	ContentPolicyFallbacks []any                           `yaml:"content_policy_fallbacks"`
+	RetryPolicy            map[string]yaml.Node            `yaml:"retry_policy"`
+	ModelGroupRetryPolicy  map[string]map[string]yaml.Node `yaml:"model_group_retry_policy"`
+	AllowedFailsPolicy     map[string]yaml.Node            `yaml:"allowed_fails_policy"`
 	// RoutingStrategyArgs tune latency- and usage-based routing.
 	RoutingStrategyArgs RoutingStrategyArgs `yaml:"routing_strategy_args"`
 	// DefaultMaxParallelRequests bounds the calls in flight of a deployment with no limit of its own.
-	DefaultMaxParallelRequests *int `yaml:"default_max_parallel_requests"`
+	DefaultMaxParallelRequests yaml.Node `yaml:"default_max_parallel_requests"`
 	// FallbackOnUnsupportedParams is LiteLLM's fallback_on_unsupported_params (default true).
 	FallbackOnUnsupportedParams *bool `yaml:"fallback_on_unsupported_params"`
 	// OptionalPreCallChecks are the router's pre-call checks; of LiteLLM's, the proxy runs
@@ -77,26 +84,135 @@ type RouterSettings struct {
 
 // RoutingStrategyArgs are LiteLLM's RoutingArgs. Like LiteLLM, the proxy ignores any other key.
 type RoutingStrategyArgs struct {
-	TTL                 Number         `yaml:"ttl"`
-	LowestLatencyBuffer Number         `yaml:"lowest_latency_buffer"`
-	MaxLatencyListSize  int            `yaml:"max_latency_list_size"`
-	TTFTPercentile      *float64       `yaml:"ttft_percentile"`
+	TTL                 yaml.Node      `yaml:"ttl"`
+	LowestLatencyBuffer yaml.Node      `yaml:"lowest_latency_buffer"`
+	MaxLatencyListSize  yaml.Node      `yaml:"max_latency_list_size"`
+	TTFTPercentile      yaml.Node      `yaml:"ttft_percentile"`
 	Ignored             map[string]any `yaml:",inline"`
 }
 
-// args are the routing_strategy_args as the router reads them.
-func (a RoutingStrategyArgs) args() (router.StrategyArgs, error) {
-	out := router.StrategyArgs{
-		TTL: seconds(a.TTL), LowestLatencyBuffer: float64(a.LowestLatencyBuffer), MaxLatencyListSize: a.MaxLatencyListSize,
-	}
-	if p := a.TTFTPercentile; p != nil {
-		if *p <= 0 || *p > 1 {
-			return out, errors.New("router_settings.routing_strategy_args.ttft_percentile is not in (0, 1]")
+// args are the routing_strategy_args as the router's strategy reads them. A strategy refuses what it reads
+// and cannot use; what it does not read it leaves out.
+func (a RoutingStrategyArgs) args(strategy string) (router.StrategyArgs, error) {
+	var out router.StrategyArgs
+	var errs []error
+	read := func(name string, n yaml.Node, whole, reads bool) (float64, bool) {
+		if n.IsZero() {
+			return 0, false
 		}
-		out.TTFTPercentile = *p
+		f, ok := strictFloat(&n)
+		what := " is not a number"
+		if whole {
+			var i int
+			i, ok = strictInt(&n)
+			f, what = float64(i), " is not a whole number"
+		}
+		if !ok && reads {
+			errs = append(errs, errors.New("router_settings.routing_strategy_args."+name+what))
+		}
+		return f, ok
 	}
-	return out, nil
+	latency, usage := strategy == router.LatencyBased, strategy == router.UsageBasedV2
+	if f, ok := read("ttl", a.TTL, usage, latency || usage); ok {
+		switch {
+		case f >= 0:
+			out.TTL = seconds(f)
+		case latency || usage:
+			errs = append(errs, errors.New("router_settings.routing_strategy_args.ttl is negative or not a number"))
+		}
+	}
+	if f, ok := read("lowest_latency_buffer", a.LowestLatencyBuffer, false, latency); ok {
+		out.LowestLatencyBuffer = f
+	}
+	if f, ok := read("max_latency_list_size", a.MaxLatencyListSize, true, latency); ok && (f >= 0 || latency) {
+		out.MaxLatencyListSize = int(f)
+	}
+	if a.TTFTPercentile.Tag == "!!null" {
+		return out, errors.Join(errs...)
+	}
+	if f, ok := read("ttft_percentile", a.TTFTPercentile, false, latency); ok {
+		if f > 0 && f <= 1 {
+			out.TTFTPercentile = f
+		} else if latency {
+			errs = append(errs, errors.New("router_settings.routing_strategy_args.ttft_percentile is not in (0, 1]"))
+		}
+	}
+	return out, errors.Join(errs...)
 }
+
+// isSet reports whether a setting is written, and not as null.
+func isSet(n *yaml.Node) bool { return !n.IsZero() && n.Tag != "!!null" }
+
+// strictFloat is n as a pydantic float field reads it: a number, a boolean or a text that holds a number.
+func strictFloat(n *yaml.Node) (float64, bool) {
+	if n.Kind != yaml.ScalarNode {
+		return 0, false
+	}
+	switch n.Tag {
+	case "!!bool", "!!int", "!!float":
+		var v any
+		if n.Decode(&v) != nil {
+			return 0, false
+		}
+		return number(v)
+	case "!!str":
+		return cost.PythonFloat(n.Value)
+	}
+	return 0, false
+}
+
+// wholeText is a text a pydantic int field reads: no exponent, and no fraction but zeros.
+var wholeText = regexp.MustCompile(`^[+-]?[0-9]+(_[0-9]+)*(\.0+)?$`)
+
+// strictInt is n as a pydantic int field reads it.
+func strictInt(n *yaml.Node) (int, bool) {
+	f, ok := strictFloat(n)
+	if n.Tag == "!!str" && !wholeText.MatchString(strings.TrimSpace(n.Value)) {
+		return 0, false
+	}
+	// up to 2^53 every whole number is a float64
+	return int(f), ok && f == math.Trunc(f) && math.Abs(f) <= 1<<53
+}
+
+// lenient is n as LiteLLM's router reads the numbers it keeps as written: also a text that holds one.
+func lenient(n *yaml.Node) (float64, bool) {
+	if n.Tag == "!!binary" {
+		b, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(n.Value), ""))
+		if err != nil {
+			return 0, false
+		}
+		return cost.PythonFloat(string(b))
+	}
+	return strictFloat(n)
+}
+
+// finite is lenient without nan and the infinities, which the router counts with no more than with a text.
+func finite(n *yaml.Node) (float64, bool) {
+	f, ok := lenient(n)
+	return f, ok && !math.IsNaN(f) && !math.IsInf(f, 0)
+}
+
+// count is the first of the settings that is written, as a count; def when none is, or it is no number.
+func count(name string, def int, settings ...*yaml.Node) int {
+	for _, n := range settings {
+		if isSet(n) {
+			if f, ok := finite(n); ok {
+				return clampCount(f)
+			}
+			notNumber(name)
+			break
+		}
+	}
+	return def
+}
+
+// notNumber says that a setting is not used. Its value is not shown: it may be a key written at the wrong place.
+func notNumber(name string) {
+	slog.Warn("a setting of the router is not a number: the default is used", "setting", name)
+}
+
+// clampCount is the whole part of f, from 0 to the most the router counts to.
+func clampCount(f float64) int { return int(min(max(math.Trunc(f), 0), math.MaxUint32)) }
 
 // Router are the router's settings: router_settings, then litellm_settings, then LiteLLM's defaults.
 func (c *Config) Router() (router.Settings, error) {
@@ -105,27 +221,38 @@ func (c *Config) Router() (router.Settings, error) {
 	if rs.RoutingStrategy != "" {
 		s.Strategy = rs.RoutingStrategy
 	}
-	if n := firstSet(rs.NumRetries, ls.NumRetries); n != nil {
-		s.NumRetries = *n
+	s.NumRetries = count("num_retries", s.NumRetries, &rs.NumRetries, &ls.NumRetries)
+	s.MaxFallbacks = count("max_fallbacks", s.MaxFallbacks, &rs.MaxFallbacks, &ls.MaxFallbacks)
+	var errs []error
+	if err := allowedFails(&s, &rs.AllowedFails, &ls.AllowedFails); err != nil {
+		errs = append(errs, err)
 	}
-	if n := firstSet(rs.MaxFallbacks, ls.MaxFallbacks); n != nil {
-		s.MaxFallbacks = *n
-	}
-	// LiteLLM copies litellm_settings.allowed_fails into the router, but counts failures by it only
-	// when the router sets its own (_is_allowed_fails_set_on_router)
-	if n := firstSet(rs.AllowedFails, ls.AllowedFails); n != nil {
-		s.AllowedFails = *n
-	}
-	s.AllowedFailsSet = rs.AllowedFails != nil
-	// a cooldown_time of 0 is LiteLLM's default, not none (disable_cooldowns turns them off)
-	if rs.CooldownTime > 0 {
-		s.CooldownTime = seconds(rs.CooldownTime)
+	if n := &rs.CooldownTime; n.Tag == "!!bool" {
+		errs = append(errs, errors.New("router_settings.cooldown_time is not a number of seconds"))
+	} else if f, ok := finite(n); ok && (f != 0 || n.Tag == "!!str") {
+		// 0 is LiteLLM's default, not none (disable_cooldowns turns them off); a text of 0 is none
+		s.CooldownTime = seconds(max(f, 0))
+	} else if !ok && isSet(n) {
+		notNumber("cooldown_time")
 	}
 	s.DisableCooldowns = bool(rs.DisableCooldowns)
-	if n := rs.DefaultMaxParallelRequests; n != nil {
-		s.DefaultMaxParallelRequests = *n
+	if n := &rs.DefaultMaxParallelRequests; isSet(n) {
+		f, ok := strictFloat(n)
+		if !ok || n.Tag == "!!str" {
+			errs = append(errs, errors.New("router_settings.default_max_parallel_requests is not a number"))
+		}
+		// a limit of n.5 lets n+1 calls in, a negative one none, and 0, nan and inf are no limit
+		if f < 0 {
+			s.DefaultMaxParallelRequests = -1
+		} else if !math.IsNaN(f) && !math.IsInf(f, 0) {
+			s.DefaultMaxParallelRequests = clampCount(math.Ceil(f))
+		}
 	}
-	s.RetryAfter = seconds(rs.RetryAfter)
+	if f, ok := finite(&rs.RetryAfter); ok {
+		s.RetryAfter = seconds(f)
+	} else if isSet(&rs.RetryAfter) {
+		notNumber("retry_after")
+	}
 	if rs.FallbackOnUnsupportedParams != nil {
 		s.FallbackOnUnsupportedParams = *rs.FallbackOnUnsupportedParams
 	}
@@ -136,8 +263,7 @@ func (c *Config) Router() (router.Settings, error) {
 		}
 		s.GroupResponsesAffinity[group] = slices.Contains(checks, responsesAPICheck)
 	}
-	var errs []error
-	args, err := rs.RoutingStrategyArgs.args()
+	args, err := rs.RoutingStrategyArgs.args(s.Strategy)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -158,21 +284,23 @@ func (c *Config) Router() (router.Settings, error) {
 	s.Fallbacks = list("fallbacks", rs.Fallbacks, ls.Fallbacks).WithDefaults(*firstSet(&rs.DefaultFallbacks, &ls.DefaultFallbacks))
 	s.ContextWindowFallbacks = list("context_window_fallbacks", rs.ContextWindowFallbacks, ls.ContextWindowFallbacks)
 	s.ContentPolicyFallbacks = list("content_policy_fallbacks", rs.ContentPolicyFallbacks, ls.ContentPolicyFallbacks)
-	if s.AllowedFailsPolicy, err = countsOf("router_settings.allowed_fails_policy", rs.AllowedFailsPolicy, router.AllowedFailsFields()); err != nil {
+	if s.AllowedFailsPolicy, err = policy("allowed_fails_policy", rs.AllowedFailsPolicy, router.AllowedFailsFields()); err != nil {
 		errs = append(errs, err)
 	}
-	if err := checkRetryPolicy("retry_policy", rs.RetryPolicy); err != nil {
+	p, err := policy("retry_policy", rs.RetryPolicy, router.RetryPolicyFields())
+	if err != nil {
 		errs = append(errs, err)
 	}
-	s.RetryPolicy = router.RetryPolicy(rs.RetryPolicy)
-	for g, p := range rs.ModelGroupRetryPolicy {
-		if err := checkRetryPolicy("model_group_retry_policy."+g, p); err != nil {
+	s.RetryPolicy = p
+	for g, group := range rs.ModelGroupRetryPolicy {
+		p, err := policy("model_group_retry_policy."+g, group, router.RetryPolicyFields())
+		if err != nil {
 			errs = append(errs, err)
 		}
 		if s.GroupRetryPolicy == nil {
 			s.GroupRetryPolicy = map[string]router.RetryPolicy{}
 		}
-		s.GroupRetryPolicy[g] = router.RetryPolicy(p)
+		s.GroupRetryPolicy[g] = p
 	}
 	return s, errors.Join(errs...)
 }
@@ -186,19 +314,51 @@ func firstSet[T any](vs ...*T) *T {
 	return nil
 }
 
-// checkRetryPolicy refuses a field a retry policy does not have.
-func checkRetryPolicy(name string, p map[string]int) error {
-	fields := router.RetryPolicyFields()
-	for k := range p {
-		known := false
-		for _, f := range fields {
-			known = known || f == k
-		}
-		if !known {
-			return fmt.Errorf("router_settings.%s: a name%s is not a retry policy field (%s)", name, shown(k), strings.Join(fields, ", "))
-		}
+// allowedFails sets the failures a deployment is allowed: router_settings', else litellm_settings'. LiteLLM
+// counts failures by them when the router sets its own, and by litellm_settings' when what the router makes of
+// it is not equal to it (_is_allowed_fails_set_on_router): 2 of 2.5, or 3 of "3".
+func allowedFails(s *router.Settings, own, common *yaml.Node) error {
+	s.AllowedFailsSet = isSet(own)
+	if f, ok := finite(own); ok && isSet(own) {
+		s.AllowedFails = clampCount(f)
+		return nil
+	}
+	if s.AllowedFailsSet {
+		notNumber("allowed_fails")
+	}
+	if !isSet(common) {
+		return nil
+	}
+	f, ok := lenient(common)
+	if text := common.Tag == "!!str"; !ok || text && (s.AllowedFailsSet || math.IsNaN(f) || math.IsInf(f, 0)) {
+		return errors.New("litellm_settings.allowed_fails is not a number")
+	} else if !math.IsNaN(f) {
+		s.AllowedFails = clampCount(f)
+		s.AllowedFailsSet = s.AllowedFailsSet || text || f != math.Trunc(f)
 	}
 	return nil
+}
+
+// policy reads a policy of counts by the names of its fields; a null one is not set.
+func policy(name string, p map[string]yaml.Node, fields []string) (map[string]int, error) {
+	if p == nil {
+		return nil, nil
+	}
+	out := map[string]int{}
+	for k, v := range p {
+		if !slices.Contains(fields, k) {
+			return nil, fmt.Errorf("router_settings.%s: a name%s is not a field of it (%s)", name, shown(k), strings.Join(fields, ", "))
+		}
+		if v.Tag == "!!null" {
+			continue
+		}
+		n, ok := strictInt(&v)
+		if !ok || n < 0 || n > math.MaxUint32 {
+			return nil, fmt.Errorf("router_settings.%s.%s is not a count", name, k)
+		}
+		out[k] = n
+	}
+	return out, nil
 }
 
 // countsOf reads a policy of counts by field name (an allowed_fails_policy), refusing a field it
@@ -207,19 +367,8 @@ func countsOf(name string, v any, fields []string) (map[string]int, error) {
 	if v == nil {
 		return nil, nil
 	}
-	var m map[string]any
-	switch x := v.(type) {
-	case map[string]int:
-		if len(x) == 0 {
-			return nil, nil
-		}
-		m = map[string]any{}
-		for k, n := range x {
-			m[k] = n
-		}
-	case map[string]any:
-		m = x
-	default:
+	m, ok := v.(map[string]any)
+	if !ok {
 		return nil, fmt.Errorf("%s: expected a mapping of %s", name, strings.Join(fields, ", "))
 	}
 	out := map[string]int{}
@@ -341,8 +490,7 @@ func number(v any) (float64, bool) {
 		}
 		return 0, true
 	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
-		return f, err == nil
+		return cost.PythonFloat(n)
 	}
 	return 0, false
 }

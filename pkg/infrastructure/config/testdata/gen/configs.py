@@ -4,7 +4,9 @@ includes are directories of files, with the config LiteLLM makes of main.yaml an
 (ProxyConfig._get_config_from_file). deployments are model_list entries whose values YAML 1.1 reads as another
 type than they look, with the name and id the router (ProxyConfig.load_config) serves the deployment under; null
 is one it does not serve: load_config fails, or leaves the deployment out. settings are configs with values and
-keys of the types only YAML has: read is whether load_config takes them.
+keys of the types only YAML has: read is whether load_config takes them. numbers are the settings the router keeps
+as written and reads as numbers: what it makes of each value, as far as it is not what it has without the setting;
+null where it does not start (an infinity or nan is a string: the router's core has no number for it).
 
 Run it inside the pinned LiteLLM image, from the repository root:
 
@@ -17,8 +19,10 @@ Run it inside the pinned LiteLLM image, from the repository root:
 import asyncio
 import json
 import os
+import resource
 import tempfile
 
+import litellm
 from litellm.proxy.proxy_server import ProxyConfig
 
 INCLUDES = {
@@ -66,7 +70,8 @@ DEPLOYMENTS = [
 
 MODEL = "model_list:\n- model_name: m\n  litellm_params: {model: openai/x, api_key: k%s}\n%s"
 VALUES = ("2024-10-21", "2024-10-21T10:11:12+09:00", "!!set {a, b}", "!!set {1, 2}", "!!set {2024-10-21}", "!!binary aGk=", "!!omap [a: 1]", "!!pairs [a: 1]", "!!omap []", ".inf",
-          "123456789012345678901234567890", "{1: a}", "{2.5: a}", "{~: a}", "{yes: a}", "{2024-10-21: a}", "{!!binary aGk= : a}", "{a: {b: {1: c}}}", "[{1: a}]", "[2024-10-21]", "[[~, 1, a, 1.5]]", "0o17")
+          "123456789012345678901234567890", "{1: a}", "{2.5: a}", "{~: a}", "{yes: a}", "{2024-10-21: a}", "{!!binary aGk= : a}", "{a: {b: {1: c}}}", "[{1: a}]", "[2024-10-21]", "[[~, 1, a, 1.5]]", "0o17",
+          "{a: !!binary aGk= }", "[!!binary aGk= ]")
 SETTINGS = [
     *(MODEL % ("", f"{section}: {{something: {v}}}\n") for section in ("litellm_settings", "general_settings", "router_settings") for v in VALUES),
     *(MODEL % ("", f"something: {v}\n") for v in VALUES),
@@ -77,6 +82,22 @@ SETTINGS = [
         "litellm_settings: {1: a}\n", "general_settings: {yes: a}\n", "router_settings: {~: a}\n", "general_settings: {!!binary aGk= : a}\n", "  model_info: {1: a}\n", "  model_info: {!!binary aGk= : a}\n")),
     MODEL % (", 1: a", ""), MODEL % (", ~: a", ""), MODEL % (", !!binary aGk= : a", ""),
 ]
+
+NUMBERS = {
+    **{f"{section}.{name}": f"{section}: {{{name}: %s}}\n" for name in ("num_retries", "max_fallbacks", "allowed_fails") for section in ("router_settings", "litellm_settings")},
+    "both allowed_fails": "router_settings: {allowed_fails: %s}\nlitellm_settings: {allowed_fails: '7'}\n",
+    "router_settings.cooldown_time": "router_settings: {cooldown_time: %s}\n",
+    "router_settings.retry_after": "router_settings: {retry_after: %s}\n",
+    "retry_policy": "router_settings: {retry_policy: {TimeoutErrorRetries: %s}}\n",
+    "model_group_retry_policy": "router_settings: {model_group_retry_policy: {m: {TimeoutErrorRetries: %s}}}\n",
+    "allowed_fails_policy": "router_settings: {allowed_fails_policy: {TimeoutErrorAllowedFails: %s}}\n",
+    **{f"{strategy} {name}": f"router_settings: {{routing_strategy: {strategy}, routing_strategy_args: {{{name}: %s}}}}\n"
+       for strategy, names in {"latency-based-routing": ("ttl", "lowest_latency_buffer", "max_latency_list_size", "ttft_percentile"),
+                               "usage-based-routing-v2": ("ttl",), "simple-shuffle": ("ttl",)}.items() for name in names},
+}
+NUMBER_VALUES = ("3", "3e0", "5e-1", "'5e-1'", "'3'", "' 3 '", "3.0", "'3.0'", "'3.'", "'3.00'", "'+3'", "'03'", "2.5", "'2.5'", "25e-1", "yes", "no", "'yes'", "'x'", "''", "-1", "'-1'",
+                 "0", "'0'", "0e0", "'1_0'", "'1__0'", "'_1'", "0x10", "'0x10'", ".inf", "-.inf", ".nan", "'inf'", "'nan'", "~", "[1]", "{a: 1}", "2024-10-21", "!!binary NQ==", "99999999999", "1e30")
+PROCESS = {name: getattr(litellm, name) for name in ("num_retries", "max_fallbacks", "allowed_fails")}
 
 
 def write(directory, files):
@@ -122,14 +143,49 @@ async def read(text):
     return {"config": text, "read": True}
 
 
+async def numbers(text):
+    for name, value in PROCESS.items():
+        setattr(litellm, name, value)
+    with tempfile.TemporaryDirectory() as directory:
+        try:
+            router, _, _ = await ProxyConfig().load_config(router=None, config_file_path=write(directory, {"main.yaml": MODEL % ("", text)}))
+            settings = next(v for v in vars(router).values() if hasattr(v, "_resolved"))._resolved
+            documents = {**settings.dynamic_document(1, []), **settings.static_document([])}
+        except OSError:
+            raise
+        except Exception:
+            return None
+    names = ("num_retries", "max_fallbacks", "allowed_fails", "allowed_fails_is_default", "cooldown_time", "retry_after", "retry_policy", "model_group_retry_policy", "allowed_fails_policy")
+    out = {name: documents.get(name) for name in names}
+    logger = getattr(router, "lowestlatency_logger", None) or getattr(router, "lowesttpm_logger_v2", None)
+    if logger is not None:
+        out["args"] = logger.routing_args.model_dump(exclude_none=True)
+    return json.loads(json.dumps(out, default=lambda v: v.model_dump(exclude_none=True)), parse_constant=str)
+
+
+async def read_numbers(name, text):
+    without = await numbers("")
+    values = {}
+    for value in NUMBER_VALUES:
+        got = await numbers(text % value)
+        values[value] = got and {k: v for k, v in got.items() if v != without.get(k)}
+    return {"setting": name, "config": MODEL % ("", text), "values": values}
+
+
 async def main():
+    # each router keeps its clients open
+    resource.setrlimit(resource.RLIMIT_NOFILE, (resource.getrlimit(resource.RLIMIT_NOFILE)[1],) * 2)
     out = {
         "includes": [{"name": name, "files": files, "config": await merged(files)} for name, files in INCLUDES.items()],
         "settings": [await read(text) for text in SETTINGS],
         "deployments": [await served(*d) for d in DEPLOYMENTS],
+        "numbers": [await read_numbers(name, text) for name, text in NUMBERS.items()],
     }
     with open("/pkg/testdata/configs.json", "w", encoding="utf-8") as f:
         f.write("{" + ",\n".join(f'"{k}": [\n' + ",\n".join(json.dumps(c) for c in v) + "\n]" for k, v in out.items()) + "}\n")
+
+    # the routers' clients would keep it waiting
+    os._exit(0)
 
 
 asyncio.run(main())

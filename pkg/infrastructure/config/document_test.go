@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,13 +38,17 @@ func readConfigs(t *testing.T) (golden struct {
 		Config string
 		Served *struct{ Name, ID string }
 	}
+	Numbers []struct {
+		Setting, Config string
+		Values          map[string]map[string]any
+	}
 }) {
 	t.Helper()
 	b, err := os.ReadFile("testdata/configs.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(b, &golden); err != nil || len(golden.Includes) == 0 || len(golden.Settings) == 0 || len(golden.Deployments) == 0 {
+	if err := json.Unmarshal(b, &golden); err != nil || len(golden.Includes) == 0 || len(golden.Settings) == 0 || len(golden.Deployments) == 0 || len(golden.Numbers) == 0 {
 		t.Fatal(err)
 	}
 	return golden
@@ -165,12 +172,162 @@ model_list:
 	if d.UpstreamModel != "y" || d.Timeout != 90*time.Second || d.StreamTimeout != time.Second || *d.Routing.RPM != 1000 || *d.Routing.TPM != 8 || !d.DropParams.Always {
 		t.Errorf("%+v", d)
 	}
-	r := cfg.RouterSettings
-	if r.CooldownTime != 60 || r.DisableCooldowns || *r.NumRetries != 16 || cfg.LiteLLMSettings.Cache || cfg.LiteLLMSettings.RequestTimeout != 1000 {
+	r, err := cfg.Router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CooldownTime != time.Minute || r.DisableCooldowns || r.NumRetries != 16 || bool(cfg.LiteLLMSettings.Cache) || cfg.LiteLLMSettings.RequestTimeout != 1000 {
 		t.Errorf("%+v %+v", r, cfg.LiteLLMSettings)
 	}
 	if info, err := json.Marshal(cfg.ModelList[0].ModelInfo); err != nil || string(info) != `{"input_cost_per_token":"1e-6","since":"2024-10-21"}` {
 		t.Errorf("%s %v", info, err)
+	}
+}
+
+// refusedNumber reports the values LiteLLM starts with and this server does not: a group's retry policy that
+// cannot be read, with which the group's failed calls end in another error, and arguments of a strategy that are
+// negative or nan.
+func refusedNumber(setting string, served map[string]any) bool {
+	args, _ := served["args"].(map[string]any)
+	negative := func(name string) bool {
+		f, _ := args[name].(float64)
+		return f < 0 || args[name] == "-Infinity" || args[name] == "NaN"
+	}
+	return setting == "model_group_retry_policy" && len(served) == 0 || negative("ttl") || negative("max_latency_list_size")
+}
+
+// The numbers of the router's settings are what LiteLLM's router makes of them.
+func TestNumbers(t *testing.T) {
+	t.Parallel()
+	float := func(v any) float64 {
+		if s, ok := v.(string); ok {
+			f, _ := strconv.ParseFloat(s, 64)
+			return f
+		}
+		f, _ := v.(float64)
+		return f
+	}
+	seconds := func(v any) time.Duration {
+		if f := float(v) * float64(time.Second); f < math.MaxInt64 {
+			return time.Duration(f)
+		}
+		return math.MaxInt64
+	}
+	for _, tt := range readConfigs(t).Numbers {
+		for value, served := range tt.Values {
+			got := router.Settings{}
+			cfg, err := config.Parse([]byte(strings.Replace(tt.Config, "%s", value, 1)))
+			if err == nil {
+				if got, err = cfg.Router(); err == nil {
+					_, err = router.New(nil, got)
+				}
+			}
+			if refused := served == nil || refusedNumber(tt.Setting, served); refused || err != nil {
+				if err == nil || !refused {
+					t.Errorf("%s: %s: err = %v, LiteLLM has %v", tt.Setting, value, err, served)
+				}
+				continue
+			}
+			want := router.DefaultSettings()
+			want.Strategy, want.AllowedFailsSet = got.Strategy, false
+			for name, v := range served {
+				n, isNumber := v.(float64)
+				m, _ := v.(map[string]any)
+				counts := func(m map[string]any) map[string]int {
+					out := map[string]int{}
+					for k, v := range m {
+						out[k] = int(v.(float64))
+					}
+					return out
+				}
+				switch name {
+				case "num_retries":
+					want.NumRetries = int(n)
+				case "max_fallbacks":
+					want.MaxFallbacks = int(n)
+				case "allowed_fails":
+					if isNumber {
+						want.AllowedFails = int(n)
+					}
+				case "allowed_fails_is_default":
+					// nan is no count: the core has none, and does not count by it
+					want.AllowedFailsSet = served["allowed_fails"] != "NaN"
+				case "cooldown_time":
+					if isNumber {
+						want.CooldownTime = max(seconds(v), 0)
+					}
+				case "retry_after":
+					if isNumber {
+						want.RetryAfter = seconds(v)
+					}
+				case "retry_policy":
+					want.RetryPolicy = counts(m)
+				case "model_group_retry_policy":
+					want.GroupRetryPolicy = map[string]router.RetryPolicy{"m": counts(m["m"].(map[string]any))}
+				case "allowed_fails_policy":
+					want.AllowedFailsPolicy = counts(m)
+				case "args":
+					want.StrategyArgs = router.StrategyArgs{TTL: seconds(m["ttl"])}
+					want.StrategyArgs.LowestLatencyBuffer = float(m["lowest_latency_buffer"])
+					want.StrategyArgs.TTFTPercentile = float(m["ttft_percentile"])
+					want.StrategyArgs.MaxLatencyListSize = int(float(m["max_latency_list_size"]))
+				}
+			}
+			if a := &got.StrategyArgs; got.Strategy == router.LatencyBased {
+				if !strings.HasSuffix(tt.Setting, " ttl") {
+					a.TTL = time.Hour
+				}
+				if !strings.HasSuffix(tt.Setting, "_size") {
+					a.MaxLatencyListSize = 10
+				}
+			} else if got.Strategy == router.SimpleShuffle {
+				*a = router.StrategyArgs{}
+			}
+			// as text, for nan is not equal to itself; an empty policy counts, unlike none
+			policies := func(s router.Settings) string {
+				return fmt.Sprintf("%+v %t %t", s, s.RetryPolicy == nil, s.AllowedFailsPolicy == nil)
+			}
+			if got, want := policies(got), policies(want); got != want {
+				t.Errorf("%s: %s:\n got %s\nwant %s", tt.Setting, value, got, want)
+			}
+		}
+	}
+}
+
+// The numbers of this server's own settings may be texts, too: YAML 1.1 reads 1e-1 as one.
+func TestOwnNumbers(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Parse([]byte(`
+general_settings: {cache_hit_cost_ratio: 5e-1}
+router_settings: {default_max_parallel_requests: 2.5}
+model_list:
+- {model_name: a, litellm_params: {model: openai/x, timeout: 1e1, cooldown_time: 3e0, rpm: 6e1}}
+- model_name: j
+  litellm_params: {model: localjev/a, localjev: {temperature: 1e-1, malformed_retries: 3e0, max_output_tokens: "100", questions_per_call: 4.0, outcomes_per_call: 5}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := cfg.Deployments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := ds[0]; d.Timeout != 10*time.Second || *d.Routing.ParamsCooldownTime != 3*time.Second || *d.Routing.RPM != 60 {
+		t.Errorf("%+v", d)
+	}
+	if j := ds[1].LocalJev; *j.Temperature != 0.1 || *j.MalformedRetries != 3 || *j.MaxTokens != 100 || *j.QuestionsPerCall != 4 || *j.OutcomesPerCall != 5 {
+		t.Errorf("%+v", j)
+	}
+	if r, err := cfg.CacheHitCostRatio(); err != nil || r != 0.5 {
+		t.Errorf("ratio %v %v", r, err)
+	}
+	if r, err := cfg.Router(); err != nil || r.DefaultMaxParallelRequests != 3 {
+		t.Errorf("%+v %v", r, err)
+	}
+	for _, v := range []string{"3.5", "'3.5'", "x", ".inf", "[1]"} {
+		if _, err := config.Parse([]byte("model_list: [{model_name: j, litellm_params: {model: localjev/a, localjev: {malformed_retries: " + v + "}}}]\n")); err == nil || !strings.Contains(err.Error(), "malformed_retries") {
+			t.Errorf("%s: %v", v, err)
+		}
 	}
 }
 
@@ -227,14 +384,16 @@ func TestErrorsDoNotShowValues(t *testing.T) {
 	}
 	for _, body := range []string{
 		"918273: x\n", "model_list: sk-918273\n", "model_list: [sk-918273]\n", "general_settings: sk-918273\n", "general_settings: {918273: x}\n",
-		"router_settings: {num_retries: sk-918273}\n", "router_settings: {cooldown_time: sk-918273}\n", "router_settings: {disable_cooldowns: sk-918273}\n",
+		"litellm_settings: {allowed_fails: sk-918273}\n", "router_settings: {retry_policy: {DefaultRetries: sk-918273}}\n", "router_settings: {disable_cooldowns: sk-918273}\n",
 		"litellm_settings: {drop_params: sk-918273}\n", "litellm_settings: {drop_params: 918273}\n", "litellm_settings: {something: {918273: x}}\n",
 		"include: sk-918273\n", deployment("extra_headers: sk-918273"), deployment("timeout: sk-918273"), deployment("aws_region_name: 918273"), deployment("drop_params: sk-918273"), deployment("918273: x"),
 		deployment("api_key: [sk-918273]"), deployment("api_key: {sk: 918273}"), deployment("weight: sk-918273"), deployment("num_retries: sk-918273"),
 	} {
 		cfg, err := config.Parse([]byte(body))
 		if err == nil {
-			_, err = cfg.Deployments()
+			if _, err = cfg.Deployments(); err == nil {
+				_, err = cfg.Router()
+			}
 		}
 		if err == nil || strings.Contains(err.Error(), "9182") || strings.Contains(err.Error(), "sk-") {
 			t.Errorf("%s: err = %v", body, err)

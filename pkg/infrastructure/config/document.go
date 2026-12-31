@@ -123,7 +123,7 @@ func (d *document) checkMappings() error {
 		}
 	}
 	for _, name := range []string{"litellm_settings", "general_settings", "router_settings"} {
-		if err := checkJSON(field(root, name)); err != nil {
+		if err := checkJSON(field(root, name), 0); err != nil {
 			return fmt.Errorf("%s: %w", name, d.located(err))
 		}
 	}
@@ -154,8 +154,9 @@ func isBig(value string) bool {
 	return ok && !v.IsInt64() && !v.IsUint64()
 }
 
-// checkJSON refuses a date, a list of pairs, and a key that is not a string.
-func checkJSON(n *yaml.Node) error {
+// checkJSON refuses a date, a list of pairs, a key that is not a string, and bytes in a value of a section (n at
+// depth 0).
+func checkJSON(n *yaml.Node, depth int) error {
 	if n == nil {
 		return nil
 	}
@@ -164,14 +165,21 @@ func checkJSON(n *yaml.Node) error {
 		return nodeError{n, "YAML reads the value as a date: quote it"}
 	case tagTuple:
 		return nodeError{n, "an ordered map cannot be a setting"}
+	case "!!binary":
+		if depth > 1 {
+			return nodeError{n, "bytes cannot be in a setting"}
+		}
 	case "!!set":
 	default:
 		if err := checkKeys(n); err != nil {
 			return err
 		}
 	}
-	for _, c := range n.Content {
-		if err := checkJSON(c); err != nil {
+	for i, c := range n.Content {
+		if n.Tag == "!!map" && i%2 == 0 && c.Tag == "!!binary" {
+			continue
+		}
+		if err := checkJSON(c, depth+1); err != nil {
 			return err
 		}
 	}

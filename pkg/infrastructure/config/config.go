@@ -162,11 +162,11 @@ type ModelParams struct {
 // LocalJevParams are how a LocalJev deployment asks its model group, LocalJev's settings by its
 // environment variables' names: unset for LocalJev's defaults.
 type LocalJevParams struct {
-	MalformedRetries   *int           `yaml:"malformed_retries"`
-	MaxOutputTokens    *int           `yaml:"max_output_tokens"`
-	Temperature        *float64       `yaml:"temperature"`
-	QuestionsPerCall   *int           `yaml:"questions_per_call"`
-	OutcomesPerCall    *int           `yaml:"outcomes_per_call"`
+	MalformedRetries   *Whole         `yaml:"malformed_retries"`
+	MaxOutputTokens    *Whole         `yaml:"max_output_tokens"`
+	Temperature        *Number        `yaml:"temperature"`
+	QuestionsPerCall   *Whole         `yaml:"questions_per_call"`
+	OutcomesPerCall    *Whole         `yaml:"outcomes_per_call"`
 	Seed               bool           `yaml:"seed"`
 	ChatTemplateKwargs map[string]any `yaml:"chat_template_kwargs"`
 }
@@ -181,7 +181,7 @@ func (m ModelEntry) localJev(p llm.Provider) (llm.LocalJev, error) {
 	if p != llm.ProviderLocalJev {
 		return llm.LocalJev{}, errors.New("localjev is a setting of localjev/ deployments only")
 	}
-	for name, v := range map[string]*int{"malformed_retries": lj.MalformedRetries, "max_output_tokens": lj.MaxOutputTokens,
+	for name, v := range map[string]*Whole{"malformed_retries": lj.MalformedRetries, "max_output_tokens": lj.MaxOutputTokens,
 		"questions_per_call": lj.QuestionsPerCall, "outcomes_per_call": lj.OutcomesPerCall} {
 		if v != nil && (*v < 0 || *v == 0 && name != "malformed_retries") {
 			return llm.LocalJev{}, fmt.Errorf("localjev.%s is out of range", name)
@@ -191,8 +191,8 @@ func (m ModelEntry) localJev(p llm.Provider) (llm.LocalJev, error) {
 		return llm.LocalJev{}, errors.New("localjev.temperature is not between 0 and 2")
 	}
 	out := llm.LocalJev{
-		MalformedRetries: lj.MalformedRetries, MaxTokens: lj.MaxOutputTokens, Temperature: lj.Temperature,
-		QuestionsPerCall: lj.QuestionsPerCall, OutcomesPerCall: lj.OutcomesPerCall, Seed: lj.Seed,
+		MalformedRetries: (*int)(lj.MalformedRetries), MaxTokens: (*int)(lj.MaxOutputTokens), Temperature: (*float64)(lj.Temperature),
+		QuestionsPerCall: (*int)(lj.QuestionsPerCall), OutcomesPerCall: (*int)(lj.OutcomesPerCall), Seed: lj.Seed,
 	}
 	if lj.ChatTemplateKwargs != nil {
 		b, err := json.Marshal(lj.ChatTemplateKwargs)
@@ -254,11 +254,11 @@ type LiteLLMSettings struct {
 	// credential of their own from DefaultAzureCredential.
 	EnableAzureADTokenRefresh Flag `yaml:"enable_azure_ad_token_refresh"`
 	// The router settings LiteLLM also reads from litellm_settings; router_settings wins.
-	NumRetries       *int     `yaml:"num_retries"`
-	MaxFallbacks     *int     `yaml:"max_fallbacks"`
-	AllowedFails     *int     `yaml:"allowed_fails"`
-	Fallbacks        []any    `yaml:"fallbacks"`
-	DefaultFallbacks []string `yaml:"default_fallbacks"`
+	NumRetries       yaml.Node `yaml:"num_retries"`
+	MaxFallbacks     yaml.Node `yaml:"max_fallbacks"`
+	AllowedFails     yaml.Node `yaml:"allowed_fails"`
+	Fallbacks        []any     `yaml:"fallbacks"`
+	DefaultFallbacks []string  `yaml:"default_fallbacks"`
 
 	ContextWindowFallbacks []any `yaml:"context_window_fallbacks"`
 	ContentPolicyFallbacks []any `yaml:"content_policy_fallbacks"`
@@ -456,12 +456,22 @@ func (n *Number) UnmarshalYAML(node *yaml.Node) error {
 		}
 		return nil
 	}
-	v, err := decodeScalar(node, "a number", func(s string) (float64, bool) {
-		f, err := strconv.ParseFloat(s, 64)
-		return f, err == nil
-	})
+	v, err := decodeScalar(node, "a number", cost.PythonFloat)
 	*n = Number(v)
 	return err
+}
+
+// Whole is a whole number, written as a number or as a string that holds one.
+type Whole int
+
+// UnmarshalYAML reads a whole number, or a string holding one.
+func (w *Whole) UnmarshalYAML(node *yaml.Node) error {
+	var f Number
+	if node.Tag != "!!bool" && f.UnmarshalYAML(node) == nil && float64(f) == math.Trunc(float64(f)) && math.Abs(float64(f)) <= 1<<53 {
+		*w = Whole(f)
+		return nil
+	}
+	return nodeError{node, "is not a whole number"}
 }
 
 // Flag is true or false, written as a boolean or as a string that holds one (as os.environ/NAME
@@ -930,7 +940,14 @@ func (c *Config) dropParams() (llm.DropParams, error) {
 }
 
 func seconds[N ~float64](s N) time.Duration {
-	return time.Duration(float64(s) * float64(time.Second))
+	switch d := float64(s) * float64(time.Second); {
+	case d >= math.MaxInt64:
+		return math.MaxInt64
+	case d <= math.MinInt64:
+		return math.MinInt64
+	default:
+		return time.Duration(d)
+	}
 }
 
 // modelInfo are the model_info flags a System One call reads; one that is not a boolean (a
