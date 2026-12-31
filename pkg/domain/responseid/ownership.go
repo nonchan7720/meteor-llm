@@ -18,8 +18,10 @@ package responseid
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/nonchan7720/meteor-llm/pkg/domain/hook"
@@ -149,6 +151,25 @@ func (s *Security) Authorize(id string, auth hook.UserAPIKeyAuth) (Addressed, er
 // record for the caller would take it from its maker.
 func (s *Security) Proven(a Addressed, auth hook.UserAPIKeyAuth) bool {
 	return !a.Unproven && (s == nil || !s.allowUnmanaged || a.Maker.TeamID == auth.TeamID && itemOwner(a.Maker.Auth()) == itemOwner(auth))
+}
+
+// Mark is kept with an answer in the response cache, under the entry's name, when the call that made it went on from what
+// is its caller's alone (see Proven).
+func (s *Security) Mark(entry string, auth hook.UserAPIKeyAuth) string {
+	if !s.Protects() {
+		return ""
+	}
+	return mark(s.sealer.itemKeys[0], entry, auth)
+}
+
+// Marked is whether mk says so of the entry for this caller. An entry without one, an earlier version's or LiteLLM's,
+// says nothing of its answer.
+func (s *Security) Marked(mk, entry string, auth hook.UserAPIKeyAuth) bool {
+	return s.Protects() && slices.ContainsFunc(s.sealer.itemKeys, func(key [32]byte) bool { return mk == mark(key, entry, auth) })
+}
+
+func mark(key [32]byte, entry string, auth hook.UserAPIKeyAuth) string {
+	return hashItem(key, fmt.Sprintf("answer %q", []string{entry, itemOwner(auth), auth.TeamID}))
 }
 
 // AuthorizeComparison authorizes the response a Responses request compares its prompt cache use with

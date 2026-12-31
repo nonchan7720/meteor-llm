@@ -207,6 +207,10 @@ func MessageCount(body map[string]any) int {
 type Entry struct {
 	Timestamp float64         `json:"timestamp"`
 	Response  json.RawMessage `json:"response"`
+	// Mark says whom the answer is known to be made from their own for (see responseid.Security.Mark), and Operators
+	// are the containers it names that the config named, not the caller. LiteLLM reads neither.
+	Mark      string   `json:"meteor_mark,omitempty"`
+	Operators []string `json:"meteor_operators,omitempty"`
 }
 
 // NewEntry is the entry of a response stored at t.

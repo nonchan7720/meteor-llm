@@ -145,8 +145,8 @@ type call struct {
 	// deployment that stores any
 	items responseid.Output
 	notes
-	// ownNotes are the notes of the request itself, once an attempt added its own to them
-	ownNotes *notes
+	// from is what the attempts start with, once one began
+	from *attemptsFrom
 	// tierFields are the fields of the request an auto router's tier set (see pinTierParams)
 	tierFields map[string]any
 	// standIns are the ids the proxy wrote in place of the containers of earlier calls that are not the caller's
