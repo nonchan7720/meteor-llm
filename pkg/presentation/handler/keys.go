@@ -103,8 +103,10 @@ func (h *Keys) update(w http.ResponseWriter, r *http.Request, who hook.UserAPIKe
 	if err != nil {
 		return err
 	}
-	if v, set := body.object(permissionField)[vectorStoresField]; set && v == nil {
-		return keyBadRequest(permissionField + "." + vectorStoresField + " must be a list: send [] to empty it")
+	for _, f := range permissionFields {
+		if v, set := body.object(permissionField)[f.name]; set && v == nil {
+			return keyBadRequest(permissionField + "." + f.name + " must be a list: send [] to empty it")
+		}
 	}
 	in := keyadmin.UpdateInput{Key: body.str("key"), Metadata: body.object("metadata"), ObjectPermission: body.permission(false), Blocked: body.boolean("blocked"), By: who.UserID,
 		UserID: body.optionalStr("user_id"), TeamID: body.optionalStr("team_id")}
@@ -237,7 +239,11 @@ func keyJSON(k apikey.Key, style timeStyle) map[string]any {
 	var permission any
 	if p := k.ObjectPermission; p.Set() {
 		// LiteLLM shows a list that is not set as an empty one
-		permission = map[string]any{vectorStoresField: append([]string{}, p.VectorStores...)}
+		lists := map[string]any{vectorStoresField: append([]string{}, p.VectorStores...)}
+		if p.Files != nil {
+			lists[filesField] = p.Files
+		}
+		permission = lists
 	}
 	return map[string]any{
 		"token":      k.Token,

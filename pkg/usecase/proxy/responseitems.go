@@ -38,7 +38,7 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 	}
 	named = named.Without(given)
 	v, err := s.AuthorizeNamed(ctx, named, c.req.Auth)
-	if _, refused := errors.AsType[*hook.HTTPError](err); refused {
+	if isRefusal(err) {
 		return nil, err
 	}
 	if err != nil {
@@ -68,11 +68,19 @@ func (c *call) authorizeNamed(ctx context.Context, fields map[string]any, respon
 	return v.Items, nil
 }
 
+// isRefusal is whether err refuses what a caller names, and is no failure to look it up.
+func isRefusal(err error) bool {
+	_, forbidden := errors.AsType[*hook.HTTPError](err)
+	_, notListed := errors.AsType[*hook.ProxyError](err)
+	return forbidden || notListed
+}
+
 // mayGet is whether the caller may be given an answer another call got: it may not when the answer names a container
-// it could not use, or a file made for others. The call is sent to a provider then, for what is its own.
+// it could not use, or a file made for others. The call is sent to a provider then, for what is its own. Without the
+// security of the ids nothing is recorded, and the answer may be anyone's.
 func (c *call) mayGet(ctx context.Context, body map[string]any) bool {
 	made := c.madeBy(body)
-	if len(made.Containers)+len(made.Files) == 0 {
+	if !c.s.responseIDs.Protects() || len(made.Containers)+len(made.Files) == 0 {
 		return true
 	}
 	named := responseid.Named{Files: made.Files}
@@ -82,7 +90,7 @@ func (c *call) mayGet(ctx context.Context, body map[string]any) bool {
 	ctx, cancel := context.WithTimeout(ctx, itemsTimeout)
 	defer cancel()
 	v, err := c.s.responseIDs.AuthorizeNamed(ctx, named, c.req.Auth)
-	if _, refused := errors.AsType[*hook.HTTPError](err); err != nil && !refused {
+	if err != nil && !isRefusal(err) {
 		slog.WarnContext(ctx, "looking up the owner of a container of a cached answer", "err", err)
 	}
 	if err != nil {
